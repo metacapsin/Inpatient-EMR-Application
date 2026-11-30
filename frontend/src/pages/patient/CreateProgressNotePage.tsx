@@ -10,9 +10,19 @@ import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
 import { FollowUpProgressFields } from '../../features/chart-notes/FollowUpProgressFields';
 import { NeurologyHpFields } from '../../features/chart-notes/NeurologyHpFields';
+import { HpHighComplexityFields } from '../../features/chart-notes/HpHighComplexityFields';
+import { TcmInitialVisitFields } from '../../features/chart-notes/TcmInitialVisitFields';
+import { CcmFuStaffTimeFields } from '../../features/chart-notes/CcmFuStaffTimeFields';
+import { CcmOffice99487Fields } from '../../features/chart-notes/CcmOffice99487Fields';
+import { GCodesFields } from '../../features/chart-notes/GCodesFields';
 import { NotesDateInput } from '../../features/chart-notes/NotesDateInput';
 import { composeFollowUpNote } from '../../features/chart-notes/composeFollowUpNote';
 import { composeNeurologyHpNote } from '../../features/chart-notes/composeNeurologyHpNote';
+import { composeHpHighComplexityNote } from '../../features/chart-notes/composeHpHighComplexity';
+import { composeTcmInitialVisitNote } from '../../features/chart-notes/composeTcmInitialVisit';
+import { composeCcmFuStaffTimeNote } from '../../features/chart-notes/composeCcmFuStaffTime';
+import { composeCcmOffice99487Note } from '../../features/chart-notes/composeCcmOffice99487';
+import { composeGCodesNote } from '../../features/chart-notes/composeGCodes';
 import {
     ClinicalFieldLabel,
     ClinicalNoteActionBar,
@@ -36,6 +46,36 @@ import {
     type NeurologyHpData,
 } from '../../features/chart-notes/neurologyHp.types';
 import {
+    emptyHpHighComplexityData,
+    HP_HIGH_COMPLEXITY_NOTE_TYPE,
+    validateHpHighComplexity,
+    type HpHighComplexityData,
+} from '../../features/chart-notes/hpHighComplexity.types';
+import {
+    emptyTcmInitialVisitData,
+    TCM_INITIAL_VISIT_NOTE_TYPE,
+    validateTcmInitialVisit,
+    type TcmInitialVisitData,
+} from '../../features/chart-notes/tcmInitialVisit.types';
+import {
+    emptyCcmFuStaffTimeData,
+    CCM_FU_STAFF_TIME_NOTE_TYPE,
+    validateCcmFuStaffTime,
+    type CcmFuStaffTimeData,
+} from '../../features/chart-notes/ccmFuStaffTime.types';
+import {
+    emptyCcmOffice99487Data,
+    CCM_OFFICE_99487_NOTE_TYPE,
+    validateCcmOffice99487,
+    type CcmOffice99487Data,
+} from '../../features/chart-notes/ccmOffice99487.types';
+import {
+    emptyGCodesData,
+    G_CODES_NOTE_TYPE,
+    validateGCodes,
+    type GCodesData,
+} from '../../features/chart-notes/gCodes.types';
+import {
     NOTE_TYPE_SHORT_LABEL,
     PHASE1_NOTE_TYPES,
     PROGRESS_NOTE_TYPE,
@@ -44,6 +84,7 @@ import {
     fetchProviderOptions,
     getPatientChartNoteById,
     isPhase1NoteType,
+    isStructuredNoteType,
     signPatientChartNote,
     updatePatientChartNote,
     type PatientChartNote,
@@ -106,6 +147,33 @@ function mergeNeurologyPayload(raw: unknown): NeurologyHpData {
     };
 }
 
+function mergeShallowPayload<T extends Record<string, unknown>>(empty: () => T, raw: unknown): T {
+    const base = empty();
+    if (!raw || typeof raw !== 'object') return base;
+    return { ...base, ...(raw as Partial<T>) };
+}
+
+function mergeHpHighComplexityPayload(raw: unknown): HpHighComplexityData {
+    const base = emptyHpHighComplexityData();
+    if (!raw || typeof raw !== 'object') return base;
+    const p = raw as Partial<HpHighComplexityData>;
+    return { ...base, ...p, encounter: { ...base.encounter, ...(p.encounter || {}) } };
+}
+
+function mergeGCodesPayload(raw: unknown): GCodesData {
+    const base = emptyGCodesData();
+    if (!raw || typeof raw !== 'object') return base;
+    const p = raw as Partial<GCodesData>;
+    return {
+        ...base,
+        ...p,
+        g0436: { ...base.g0436, ...(p.g0436 || {}) },
+        g0442: { ...base.g0442, ...(p.g0442 || {}) },
+        g0443: { ...base.g0443, ...(p.g0443 || {}) },
+        g0444: { ...base.g0444, ...(p.g0444 || {}) },
+    };
+}
+
 type Mode = 'create' | 'edit' | 'view';
 
 function displayName(user: { name?: string; firstName?: string; lastName?: string; username?: string; email?: string } | null | undefined): string {
@@ -148,6 +216,11 @@ const CreateProgressNotePage: React.FC = () => {
     const [notesText, setNotesText] = useState('');
     const [followUpData, setFollowUpData] = useState<FollowUpProgressData>(emptyFollowUpProgressData);
     const [neurologyData, setNeurologyData] = useState<NeurologyHpData>(emptyNeurologyHpData);
+    const [hpHighData, setHpHighData] = useState<HpHighComplexityData>(emptyHpHighComplexityData);
+    const [tcmData, setTcmData] = useState<TcmInitialVisitData>(emptyTcmInitialVisitData);
+    const [ccmFuData, setCcmFuData] = useState<CcmFuStaffTimeData>(emptyCcmFuStaffTimeData);
+    const [ccm99487Data, setCcm99487Data] = useState<CcmOffice99487Data>(emptyCcmOffice99487Data);
+    const [gCodesData, setGCodesData] = useState<GCodesData>(emptyGCodesData);
     const [touched, setTouched] = useState<Record<string, boolean>>({});
 
     const [providers, setProviders] = useState<Array<{ id: string; name: string }>>([]);
@@ -165,7 +238,12 @@ const CreateProgressNotePage: React.FC = () => {
     const isReadOnly = mode === 'view' || note?.noteStatus === 'Completed' || note?.noteStatus === 'Marked in Error';
     const isFollowUp = notesType === FOLLOW_UP_NOTE_TYPE;
     const isNeurology = notesType === NEUROLOGY_HP_NOTE_TYPE;
-    const isStructured = isFollowUp || isNeurology;
+    const isHpHigh = notesType === HP_HIGH_COMPLEXITY_NOTE_TYPE;
+    const isTcmInitial = notesType === TCM_INITIAL_VISIT_NOTE_TYPE;
+    const isCcmFu = notesType === CCM_FU_STAFF_TIME_NOTE_TYPE;
+    const isCcm99487 = notesType === CCM_OFFICE_99487_NOTE_TYPE;
+    const isGCodes = notesType === G_CODES_NOTE_TYPE;
+    const isStructured = isStructuredNoteType(notesType);
     const noteStatus = note?.noteStatus || 'In Draft';
     const userId = String(user?.id || user?._id || '');
     const userName = displayName(user);
@@ -182,21 +260,42 @@ const CreateProgressNotePage: React.FC = () => {
     const composedStructured = useMemo(() => {
         if (isFollowUp) return composeFollowUpNote(followUpData);
         if (isNeurology) return composeNeurologyHpNote(neurologyData);
+        if (isHpHigh) return composeHpHighComplexityNote(hpHighData);
+        if (isTcmInitial) return composeTcmInitialVisitNote(tcmData);
+        if (isCcmFu) return composeCcmFuStaffTimeNote(ccmFuData);
+        if (isCcm99487) return composeCcmOffice99487Note(ccm99487Data);
+        if (isGCodes) return composeGCodesNote(gCodesData);
         return '';
-    }, [isFollowUp, isNeurology, followUpData, neurologyData]);
+    }, [
+        isFollowUp,
+        isNeurology,
+        isHpHigh,
+        isTcmInitial,
+        isCcmFu,
+        isCcm99487,
+        isGCodes,
+        followUpData,
+        neurologyData,
+        hpHighData,
+        tcmData,
+        ccmFuData,
+        ccm99487Data,
+        gCodesData,
+    ]);
 
     const errors = useMemo(() => {
         const e: Record<string, string> = {};
         if (!encounterId) e.encounterId = 'Encounter is required.';
         if (!visitDate) e.date = 'Visit Date is required.';
         if (!assignedProviderId) e.assignedProvider = 'Assigned Provider is required.';
-        if (isFollowUp) {
-            Object.assign(e, validateFollowUpProgress(followUpData));
-            if (!composedStructured.trim() || composedStructured.trim().length < 5) {
-                e.notesText = 'Complete the structured sections so the clinical note can be composed.';
-            }
-        } else if (isNeurology) {
-            Object.assign(e, validateNeurologyHp(neurologyData));
+        if (isStructured) {
+            if (isFollowUp) Object.assign(e, validateFollowUpProgress(followUpData));
+            else if (isNeurology) Object.assign(e, validateNeurologyHp(neurologyData));
+            else if (isHpHigh) Object.assign(e, validateHpHighComplexity(hpHighData));
+            else if (isTcmInitial) Object.assign(e, validateTcmInitialVisit(tcmData));
+            else if (isCcmFu) Object.assign(e, validateCcmFuStaffTime(ccmFuData));
+            else if (isCcm99487) Object.assign(e, validateCcmOffice99487(ccm99487Data));
+            else if (isGCodes) Object.assign(e, validateGCodes(gCodesData));
             if (!composedStructured.trim() || composedStructured.trim().length < 5) {
                 e.notesText = 'Complete the structured sections so the clinical note can be composed.';
             }
@@ -211,10 +310,21 @@ const CreateProgressNotePage: React.FC = () => {
         visitDate,
         assignedProviderId,
         notesText,
+        isStructured,
         isFollowUp,
         isNeurology,
+        isHpHigh,
+        isTcmInitial,
+        isCcmFu,
+        isCcm99487,
+        isGCodes,
         followUpData,
         neurologyData,
+        hpHighData,
+        tcmData,
+        ccmFuData,
+        ccm99487Data,
+        gCodesData,
         composedStructured,
     ]);
 
@@ -252,12 +362,19 @@ const CreateProgressNotePage: React.FC = () => {
             setVisitDate(toInputDate(n.date));
             setAssignedProviderId(n.assignedProvider?.id || n.assignedProvider?._id || '');
             setNotesText(n.notesText || '');
-            if (n.notesType === FOLLOW_UP_NOTE_TYPE) {
-                setFollowUpData(mergeFollowUpPayload(n.structuredPayload));
+            if (n.notesType === FOLLOW_UP_NOTE_TYPE) setFollowUpData(mergeFollowUpPayload(n.structuredPayload));
+            if (n.notesType === NEUROLOGY_HP_NOTE_TYPE) setNeurologyData(mergeNeurologyPayload(n.structuredPayload));
+            if (n.notesType === HP_HIGH_COMPLEXITY_NOTE_TYPE) setHpHighData(mergeHpHighComplexityPayload(n.structuredPayload));
+            if (n.notesType === TCM_INITIAL_VISIT_NOTE_TYPE) {
+                setTcmData(mergeShallowPayload(emptyTcmInitialVisitData, n.structuredPayload));
             }
-            if (n.notesType === NEUROLOGY_HP_NOTE_TYPE) {
-                setNeurologyData(mergeNeurologyPayload(n.structuredPayload));
+            if (n.notesType === CCM_FU_STAFF_TIME_NOTE_TYPE) {
+                setCcmFuData(mergeShallowPayload(emptyCcmFuStaffTimeData, n.structuredPayload));
             }
+            if (n.notesType === CCM_OFFICE_99487_NOTE_TYPE) {
+                setCcm99487Data(mergeShallowPayload(emptyCcmOffice99487Data, n.structuredPayload));
+            }
+            if (n.notesType === G_CODES_NOTE_TYPE) setGCodesData(mergeGCodesPayload(n.structuredPayload));
             if (n.noteStatus === 'Completed' || n.noteStatus === 'Marked in Error') setMode('view');
             else if (searchParams.get('mode') === 'edit') setMode('edit');
             else setMode('view');
@@ -284,7 +401,12 @@ const CreateProgressNotePage: React.FC = () => {
         const text = isStructured ? composedStructured.trim() : notesText.trim();
         let structuredPayload: Record<string, unknown> | null = null;
         if (isFollowUp) structuredPayload = followUpData as unknown as Record<string, unknown>;
-        if (isNeurology) structuredPayload = neurologyData as unknown as Record<string, unknown>;
+        else if (isNeurology) structuredPayload = neurologyData as unknown as Record<string, unknown>;
+        else if (isHpHigh) structuredPayload = hpHighData as unknown as Record<string, unknown>;
+        else if (isTcmInitial) structuredPayload = tcmData as unknown as Record<string, unknown>;
+        else if (isCcmFu) structuredPayload = ccmFuData as unknown as Record<string, unknown>;
+        else if (isCcm99487) structuredPayload = ccm99487Data as unknown as Record<string, unknown>;
+        else if (isGCodes) structuredPayload = gCodesData as unknown as Record<string, unknown>;
         return {
             patientId: patientId!,
             encounterId,
@@ -459,6 +581,11 @@ const CreateProgressNotePage: React.FC = () => {
                                     setNotesType(next);
                                     if (next === FOLLOW_UP_NOTE_TYPE) setFollowUpData(emptyFollowUpProgressData());
                                     if (next === NEUROLOGY_HP_NOTE_TYPE) setNeurologyData(emptyNeurologyHpData());
+                                    if (next === HP_HIGH_COMPLEXITY_NOTE_TYPE) setHpHighData(emptyHpHighComplexityData());
+                                    if (next === TCM_INITIAL_VISIT_NOTE_TYPE) setTcmData(emptyTcmInitialVisitData());
+                                    if (next === CCM_FU_STAFF_TIME_NOTE_TYPE) setCcmFuData(emptyCcmFuStaffTimeData());
+                                    if (next === CCM_OFFICE_99487_NOTE_TYPE) setCcm99487Data(emptyCcmOffice99487Data());
+                                    if (next === G_CODES_NOTE_TYPE) setGCodesData(emptyGCodesData());
                                 }
                             }}
                         />
@@ -536,6 +663,51 @@ const CreateProgressNotePage: React.FC = () => {
                 <NeurologyHpFields
                     value={neurologyData}
                     onChange={setNeurologyData}
+                    readOnly={isReadOnly}
+                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                />
+            ) : null}
+
+            {isHpHigh ? (
+                <HpHighComplexityFields
+                    value={hpHighData}
+                    onChange={setHpHighData}
+                    readOnly={isReadOnly}
+                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                />
+            ) : null}
+
+            {isTcmInitial ? (
+                <TcmInitialVisitFields
+                    value={tcmData}
+                    onChange={setTcmData}
+                    readOnly={isReadOnly}
+                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                />
+            ) : null}
+
+            {isCcmFu ? (
+                <CcmFuStaffTimeFields
+                    value={ccmFuData}
+                    onChange={setCcmFuData}
+                    readOnly={isReadOnly}
+                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                />
+            ) : null}
+
+            {isCcm99487 ? (
+                <CcmOffice99487Fields
+                    value={ccm99487Data}
+                    onChange={setCcm99487Data}
+                    readOnly={isReadOnly}
+                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                />
+            ) : null}
+
+            {isGCodes ? (
+                <GCodesFields
+                    value={gCodesData}
+                    onChange={setGCodesData}
                     readOnly={isReadOnly}
                     errors={touched.notesText || Object.keys(touched).length ? errors : {}}
                 />

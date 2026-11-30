@@ -23,6 +23,11 @@ const ALLOWED_NOTE_TYPES = [
     'Phone Note',
     'Follow-Up Progress Note (99212-99215/99308-99310/99347-99350)',
     'Neurology H&P',
+    'H&P High Complexity (99205/99345)',
+    'Transitional care Management (TCM) Initial Visit',
+    'CCM Follow-Up Visit Staff Time',
+    'CCM Initial MD Visit Office 99487',
+    'G-Codes (Preventive Services)',
 ];
 const DEFAULT_NOTE_TYPE = ALLOWED_NOTE_TYPES[0];
 const authors = requireRole('physician', 'nurse', 'staff');
@@ -142,6 +147,11 @@ const createBody = z.object({
             'Phone Note',
             'Follow-Up Progress Note (99212-99215/99308-99310/99347-99350)',
             'Neurology H&P',
+            'H&P High Complexity (99205/99345)',
+            'Transitional care Management (TCM) Initial Visit',
+            'CCM Follow-Up Visit Staff Time',
+            'CCM Initial MD Visit Office 99487',
+            'G-Codes (Preventive Services)',
         ])
         .default(DEFAULT_NOTE_TYPE),
     notesText: z.string().trim().min(5, 'Input should be more than 5 characters').max(100000),

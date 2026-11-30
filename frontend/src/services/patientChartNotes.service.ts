@@ -2,6 +2,11 @@ import api from './api';
 
 import { FOLLOW_UP_NOTE_TYPE } from '../features/chart-notes/followUpProgress.types';
 import { NEUROLOGY_HP_NOTE_TYPE } from '../features/chart-notes/neurologyHp.types';
+import { HP_HIGH_COMPLEXITY_NOTE_TYPE } from '../features/chart-notes/hpHighComplexity.types';
+import { TCM_INITIAL_VISIT_NOTE_TYPE } from '../features/chart-notes/tcmInitialVisit.types';
+import { CCM_FU_STAFF_TIME_NOTE_TYPE } from '../features/chart-notes/ccmFuStaffTime.types';
+import { CCM_OFFICE_99487_NOTE_TYPE } from '../features/chart-notes/ccmOffice99487.types';
+import { G_CODES_NOTE_TYPE } from '../features/chart-notes/gCodes.types';
 
 /** Free-text / light types + structured CPT forms enabled in facesheet Notes. */
 export const PROGRESS_NOTE_TYPE = 'Office Note Free Text Progress Note' as const;
@@ -11,7 +16,15 @@ export const CCM_NOTE_TYPE = 'Office Note Free Text CCM Note' as const;
 export const OFFICE_FORM_NOTE_TYPE = 'Office Form' as const;
 export const WORK_NOTE_TYPE = 'Work Note' as const;
 export const PHONE_NOTE_TYPE = 'Phone Note' as const;
-export { FOLLOW_UP_NOTE_TYPE, NEUROLOGY_HP_NOTE_TYPE };
+export {
+    FOLLOW_UP_NOTE_TYPE,
+    NEUROLOGY_HP_NOTE_TYPE,
+    HP_HIGH_COMPLEXITY_NOTE_TYPE,
+    TCM_INITIAL_VISIT_NOTE_TYPE,
+    CCM_FU_STAFF_TIME_NOTE_TYPE,
+    CCM_OFFICE_99487_NOTE_TYPE,
+    G_CODES_NOTE_TYPE,
+};
 
 export const PHASE1_NOTE_TYPES = [
     PROGRESS_NOTE_TYPE,
@@ -23,6 +36,11 @@ export const PHASE1_NOTE_TYPES = [
     PHONE_NOTE_TYPE,
     FOLLOW_UP_NOTE_TYPE,
     NEUROLOGY_HP_NOTE_TYPE,
+    HP_HIGH_COMPLEXITY_NOTE_TYPE,
+    TCM_INITIAL_VISIT_NOTE_TYPE,
+    CCM_FU_STAFF_TIME_NOTE_TYPE,
+    CCM_OFFICE_99487_NOTE_TYPE,
+    G_CODES_NOTE_TYPE,
 ] as const;
 export type Phase1NoteType = (typeof PHASE1_NOTE_TYPES)[number];
 
@@ -36,9 +54,22 @@ export const NOTE_TYPE_SHORT_LABEL: Record<Phase1NoteType, string> = {
     [PHONE_NOTE_TYPE]: 'Phone Note',
     [FOLLOW_UP_NOTE_TYPE]: 'Follow-Up Progress',
     [NEUROLOGY_HP_NOTE_TYPE]: 'Neurology H&P',
+    [HP_HIGH_COMPLEXITY_NOTE_TYPE]: 'H&P High Complexity',
+    [TCM_INITIAL_VISIT_NOTE_TYPE]: 'TCM Initial Visit',
+    [CCM_FU_STAFF_TIME_NOTE_TYPE]: 'CCM Staff Time',
+    [CCM_OFFICE_99487_NOTE_TYPE]: 'CCM 99487',
+    [G_CODES_NOTE_TYPE]: 'G-Codes',
 };
 
-export const STRUCTURED_NOTE_TYPES = [FOLLOW_UP_NOTE_TYPE, NEUROLOGY_HP_NOTE_TYPE] as const;
+export const STRUCTURED_NOTE_TYPES = [
+    FOLLOW_UP_NOTE_TYPE,
+    NEUROLOGY_HP_NOTE_TYPE,
+    HP_HIGH_COMPLEXITY_NOTE_TYPE,
+    TCM_INITIAL_VISIT_NOTE_TYPE,
+    CCM_FU_STAFF_TIME_NOTE_TYPE,
+    CCM_OFFICE_99487_NOTE_TYPE,
+    G_CODES_NOTE_TYPE,
+] as const;
 
 export function isStructuredNoteType(value: string): boolean {
     return (STRUCTURED_NOTE_TYPES as readonly string[]).includes(value);

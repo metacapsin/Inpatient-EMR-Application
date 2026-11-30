@@ -44,6 +44,12 @@
   line-height: 1.25rem;
 }
 
+/* Structured form fields stay full-width on mobile */
+.notes-module .p-inputtextarea {
+  width: 100%;
+  max-width: 100%;
+}
+
 /* Final clinical note — tall editor (autoResize was collapsing empty state) */
 .notes-module .notes-final-note-textarea.p-inputtextarea,
 .notes-module textarea.notes-final-note-textarea {
