@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DemoDataBanner } from '../../../components/shared/DemoDataBanner';
 import { useSelector } from 'react-redux';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { Loader2 } from 'lucide-react';
 import { AppModal } from '../../../components/shared/AppModal';
 import { patientDataAPI } from '../../../services/api';

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Mail, Lock, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import AuthInputField from '../../components/auth/AuthInputField';
 import { platformAuthAPI } from '../../services/platformApi';

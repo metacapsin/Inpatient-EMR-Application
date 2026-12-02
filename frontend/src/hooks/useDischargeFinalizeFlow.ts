@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { useDispatch } from 'react-redux';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { AppDispatch } from '../store';
 import type { DischargeReadinessView, ReadinessGate } from '../types/dischargeReadiness';
 import { fetchDischargeFinalizeReadiness } from '../services/dischargeFinalizeReadiness.service';

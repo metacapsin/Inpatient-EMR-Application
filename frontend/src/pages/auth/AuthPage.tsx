@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { setToken, setUser, setRole, setPatientData } from '../../store/authSlice';
 import { IRootState } from '../../store';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 // CSRF disabled because JWT-based authentication is used
 // import { patientAPI, securityAPI } from '../../services/api';
 import { patientAPI } from '../../services/api';

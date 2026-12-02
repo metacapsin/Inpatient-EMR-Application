@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Plus, RefreshCw, ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import PlatformShell from './PlatformShell';
 import DeleteTenantModal from './DeleteTenantModal';

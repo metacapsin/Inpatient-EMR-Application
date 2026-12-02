@@ -4,21 +4,43 @@ import { AlertTriangle, CheckCircle2, Pencil } from 'lucide-react';
 import type { ChartNoteStatus } from '../../services/patientChartNotes.service';
 import './notesModule.css';
 
-/** Keep overlay panel width equal to the trigger control. */
+/** Sync overlay min-width to the trigger; panel may grow for long CPT labels. */
 export function syncOverlayWidth(trigger: HTMLElement | null | undefined, panelSelector: string, cssVar: string) {
     requestAnimationFrame(() => {
-        const panel = document.querySelector(panelSelector) as HTMLElement | null;
-        if (!trigger || !panel) return;
-        const w = `${Math.max(trigger.offsetWidth, 120)}px`;
+        if (!trigger) return;
+        const panels = Array.from(document.querySelectorAll(panelSelector)) as HTMLElement[];
+        const panel =
+            panels.find((p) => p.offsetParent !== null || p.getClientRects().length > 0) ||
+            panels[panels.length - 1];
+        if (!panel) return;
+        const w = `${Math.max(trigger.offsetWidth, 160)}px`;
         panel.style.setProperty(cssVar, w);
-        panel.style.width = w;
         panel.style.minWidth = w;
-        panel.style.maxWidth = w;
+        panel.style.removeProperty('width');
+        panel.style.removeProperty('max-width');
     });
 }
 
+function splitDdLabel(label: string): { code: string; desc?: string } {
+    const sep = label.includes(' — ') ? ' — ' : label.includes(' – ') ? ' – ' : label.includes(' · ') ? ' · ' : null;
+    if (!sep) return { code: label };
+    const [code, ...rest] = label.split(sep);
+    const desc = rest.join(sep).trim();
+    return desc ? { code: code.trim(), desc } : { code: label };
+}
+
+/** Panel item: code + wrapped description (US EMR CPT pattern). */
 export function notesDropdownOptionTemplate(option: { label?: string; value?: string } | string) {
     const label = typeof option === 'string' ? option : option?.label || String(option?.value ?? '');
+    const { code, desc } = splitDdLabel(label);
+    if (desc) {
+        return (
+            <span className="notes-dd-option notes-dd-option--stack" title={label}>
+                <span className="notes-dd-option__code">{code}</span>
+                <span className="notes-dd-option__desc">{desc}</span>
+            </span>
+        );
+    }
     return (
         <span className="notes-dd-option" title={label}>
             {label}
@@ -26,14 +48,20 @@ export function notesDropdownOptionTemplate(option: { label?: string; value?: st
     );
 }
 
+/** Trigger value stays single-line with ellipsis. */
 export function notesDropdownValueTemplate(
     option: { label?: string; value?: string } | string | null,
     props: { placeholder?: string },
 ) {
     if (option == null || option === '') {
-        return <span className="notes-dd-option p-placeholder">{props.placeholder || 'Select'}</span>;
+        return <span className="notes-dd-option notes-dd-option--ellipsis p-placeholder">{props.placeholder || 'Select'}</span>;
     }
-    return notesDropdownOptionTemplate(option);
+    const label = typeof option === 'string' ? option : option?.label || String(option?.value ?? '');
+    return (
+        <span className="notes-dd-option notes-dd-option--ellipsis" title={label}>
+            {label}
+        </span>
+    );
 }
 
 export function noteStatusSeverity(status: ChartNoteStatus | string): 'success' | 'warning' | 'danger' | 'info' {
@@ -65,20 +93,20 @@ export function NoteStatusTag({ status }: { status: ChartNoteStatus | string }) 
 /** Shared clinical section chrome — listing/create/edit consistency. */
 export function ClinicalNoteSection({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
     return (
-        <section className={`mb-4 overflow-visible rounded-xl border border-emr-border/80 bg-white shadow-sm dark:border-white/10 dark:bg-[#0e1726] ${className}`}>
-            <header className="rounded-t-xl border-b border-emr-border/70 bg-[#faf8f6] px-4 py-2.5 dark:border-white/10 dark:bg-[#161311]">
-                <h4 className="text-sm font-semibold tracking-tight text-gray-900 dark:text-white">{title}</h4>
+        <section className={`mb-3 overflow-visible rounded-lg border border-emr-border/80 bg-white shadow-sm dark:border-white/10 dark:bg-[#0e1726] ${className}`}>
+            <header className="rounded-t-lg border-b border-emr-border/70 bg-[#f7f4f0] px-3.5 py-2 dark:border-white/10 dark:bg-[#161311]">
+                <h4 className="text-[0.8125rem] font-semibold tracking-tight text-gray-900 dark:text-white">{title}</h4>
             </header>
-            <div className="space-y-3 overflow-visible p-4">{children}</div>
+            <div className="space-y-3 overflow-visible p-3.5">{children}</div>
         </section>
     );
 }
 
 export function ClinicalFieldLabel({ children, required }: { children: ReactNode; required?: boolean }) {
     return (
-        <label className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-200">
+        <label className="mb-1 block text-[0.6875rem] font-semibold uppercase tracking-[0.04em] text-emr-muted dark:text-gray-400">
             {children}
-            {required ? <span className="text-danger"> *</span> : null}
+            {required ? <span className="ml-0.5 text-emr-danger normal-case tracking-normal">*</span> : null}
         </label>
     );
 }
@@ -90,7 +118,7 @@ export function ClinicalFieldLabel({ children, required }: { children: ReactNode
 export function ClinicalNoteActionBar({ children }: { children: ReactNode }) {
     return (
         <div className="mt-6 -mx-1 border-t border-emr-border/80 bg-white pt-4 dark:border-white/10 dark:bg-[#0e1726]">
-            <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-emr-border/80 bg-[#faf8f6] px-3 py-3 shadow-sm dark:border-white/10 dark:bg-[#161311]">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-xl border border-emr-border/80 bg-[#faf8f6] px-4 py-3.5 shadow-sm dark:border-white/10 dark:bg-[#161311]">
                 {children}
             </div>
         </div>

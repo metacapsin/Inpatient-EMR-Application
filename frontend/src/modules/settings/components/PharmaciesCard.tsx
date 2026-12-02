@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Plus, Trash2, Star } from 'lucide-react';
 import { SettingsCardHeader } from './SettingsCardHeader';
 import { settingsFieldLabelClass, settingsGhostButtonClass, settingsSecondaryCardClass } from '../../../styles/settingsPageClasses';

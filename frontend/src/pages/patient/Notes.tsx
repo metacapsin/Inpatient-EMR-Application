@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { Button } from 'primereact/button';
 import { Dropdown } from 'primereact/dropdown';
 import { InputText } from 'primereact/inputtext';
@@ -215,9 +215,14 @@ const Notes: React.FC = () => {
                         Encounter documentation, signatures, and chart notes for this patient.
                     </p>
                 </div>
-                <div className="notes-header-actions">
+                <div className="notes-header-actions shrink-0">
                     <Link to={`${facesheetBase}/create`} className="inline-flex">
-                        <Button label="Create note" icon={<FilePlus2 className="mr-1.5 h-4 w-4" />} className="p-button-sm" />
+                        <Button
+                            type="button"
+                            label="Create note"
+                            icon={<FilePlus2 className="mr-1.5 h-4 w-4" aria-hidden />}
+                            className="notes-action-btn !px-4 !py-2.5 !text-sm !font-semibold shadow-sm"
+                        />
                     </Link>
                 </div>
             </div>

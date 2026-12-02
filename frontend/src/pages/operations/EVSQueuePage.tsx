@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { EVSAssignModal } from '../../components/evs/EVSAssignModal';
 import { EVSEmptyState } from '../../components/evs/EVSEmptyState';
 import { EVSMetricsBar } from '../../components/evs/EVSMetricsBar';

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import IconMail from '../../components/Icon/IconMail';
 import { patientAPI } from '../../services/api';
 

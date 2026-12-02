@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSelector } from 'react-redux';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { HAIEncounterTimeline } from '../../components/hai/HAIEncounterTimeline';
 import { AddInfectionModal } from '../../components/infection/AddInfectionModal';
 import { InfectionCard } from '../../components/infection/InfectionCard';

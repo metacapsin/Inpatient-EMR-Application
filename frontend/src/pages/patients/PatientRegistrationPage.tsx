@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { AlertTriangle, Camera, ExternalLink, ShieldCheck, Trash2, UserPlus, UserRoundPen } from 'lucide-react';
 import {
     clearPatientPhoto,

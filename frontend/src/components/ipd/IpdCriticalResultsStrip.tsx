@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertOctagon } from 'lucide-react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { acknowledgeResult } from '../../services/labs.service';
 import { ReadBackAcknowledgeDialog } from '../labs/ReadBackAcknowledgeDialog';
 import type { IpdCriticalResult } from '../../types/ipdDashboard';

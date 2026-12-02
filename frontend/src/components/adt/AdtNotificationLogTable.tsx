@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { RefreshCw, FileText } from 'lucide-react';
 import { AppModal } from '../shared/AppModal';
 import { ADT_EVENT_LABELS, deliverNow, TRANSPORT_LABELS, type AdtNotificationLogRow } from '../../services/adtNotifications.service';

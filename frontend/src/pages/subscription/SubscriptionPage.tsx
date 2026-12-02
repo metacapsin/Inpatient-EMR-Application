@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { IRootState } from '../../store';
 import { setPremiumSubscription } from '../../store/authSlice';
 import { patientSubscriptionAPI } from '../../services/api';

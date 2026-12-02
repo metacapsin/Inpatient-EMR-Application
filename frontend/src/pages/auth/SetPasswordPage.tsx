@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 import AuthCard from '../../components/auth/AuthCard';
 import AuthInputField from '../../components/auth/AuthInputField';

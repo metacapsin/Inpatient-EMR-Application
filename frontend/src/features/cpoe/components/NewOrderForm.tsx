@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Loader2 } from 'lucide-react';
 import { placeOrder } from '../../../services/cpoeOrders.service';
 import { checkInteractions, cdsAlertsFromError } from '../../../services/cds.service';

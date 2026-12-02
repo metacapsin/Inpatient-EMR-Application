@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { getPatientsList, type PatientListItem } from '../../../services/patient.service';
 import { listActiveEncounters, type ActiveEncounterRow } from '../../../services/adt.service';
 import { MarTab } from './MarTab';

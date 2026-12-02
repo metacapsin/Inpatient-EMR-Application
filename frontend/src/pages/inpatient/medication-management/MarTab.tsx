@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { getApiErrorMessage } from '../../../lib/httpError';
 import * as medApi from '../../../services/medicationManagement.service';
 import type { MarRow, PatientMedicationRow } from '../../../types/medicationManagement';

@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { SettingsCardHeader } from './SettingsCardHeader';
 import { settingsFieldLabelClass, settingsSecondaryCardClass } from '../../../styles/settingsPageClasses';
 import { clearSeverityOverride, listCdsRules, setSeverityOverride } from '../../../services/cds.service';

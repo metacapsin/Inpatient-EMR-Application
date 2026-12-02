@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from
 import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { IRootState } from '../../store';
 import type { User } from '../../store/authSlice';
 import SearchableSelect from '../../components/ui/SearchableSelect';

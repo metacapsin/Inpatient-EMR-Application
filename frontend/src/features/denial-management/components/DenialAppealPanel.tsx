@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Sidebar } from 'primereact/sidebar';
 import { InputNumber } from 'primereact/inputnumber';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Button } from '../../../components/ui/button';
 import {
     FlowsheetLabeledDropdown,

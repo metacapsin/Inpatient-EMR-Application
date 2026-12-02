@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import AppButton from '../../../components/ui/AppButton';
 import {
     FlowsheetLabeledDropdown,

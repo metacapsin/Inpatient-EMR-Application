@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useFieldArray, useForm, type FieldErrors, type Path } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Loader2 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { getApiErrorMessage } from '../../../lib/httpError';

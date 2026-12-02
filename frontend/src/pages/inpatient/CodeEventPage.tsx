@@ -1,6 +1,6 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { MockFlagBanner } from '../../components/shared/MockFlagBanner';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { useCodeEvent } from '../../features/code-event/hooks/useCodeEvent';
 import { CodeEventLiveHeader } from '../../features/code-event/components/CodeEventLiveHeader';
 import { CodeEventTimelinePanel } from '../../features/code-event/components/CodeEventTimelinePanel';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Loader2, Plus, Trash2, Send, Printer, Ban, PenLine } from 'lucide-react';
 import { getApiErrorMessage } from '../../../lib/httpError';
 import { cn } from '../../../lib/utils';

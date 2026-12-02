@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DemoDataBanner } from '../../../components/shared/DemoDataBanner';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import AppButton from '../../../components/ui/AppButton';
 import { Button } from '../../../components/ui/button';
 import NewDropdown from '../../../components/ui/NewDropdown';

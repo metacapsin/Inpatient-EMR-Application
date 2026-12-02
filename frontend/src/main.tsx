@@ -38,10 +38,8 @@ import { SettingsProvider } from './contexts/SettingsContext';
 import { SidebarProvider } from './contexts/SidebarContext';
 import { InfectionControlProvider } from './contexts/InfectionControlContext';
 
-// Toast
-import { Toaster } from 'sonner';
-import { ToastContainer } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css';
+// Single global toast surface (Sonner)
+import { GlobalToaster } from './lib/toast';
 
 const queryClient = new QueryClient({
     defaultOptions: {
@@ -59,14 +57,12 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
                         <InfectionControlProvider>
                             <SidebarProvider>
                                 <RouterProvider router={router} />
-                            <Toaster position="top-right" />
-                            <ToastContainer position="top-right" />
+                                <GlobalToaster />
                             </SidebarProvider>
                         </InfectionControlProvider>
                     </SettingsProvider>
                 </Provider>
             </QueryClientProvider>
         </Suspense>
-    </React.StrictMode>
+    </React.StrictMode>,
 );
-

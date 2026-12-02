@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import type { CodeEventOutcome, CodePostEventDisposition, CloseCodeEventPayload } from '../../../types/codeEvent';
 import { CODE_EVENT_DISPOSITIONS, CODE_EVENT_OUTCOMES } from '../constants/codeEventOptions';
 import { CODE_EVENT_SECTION_CARD_CLASS } from '../constants/codeEventLayout';

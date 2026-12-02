@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Building2, UserPlus, CheckCircle2, ChevronRight } from 'lucide-react';
 import api, { userAPI } from '../../services/api';
 import AuthInputField from '../../components/auth/AuthInputField';

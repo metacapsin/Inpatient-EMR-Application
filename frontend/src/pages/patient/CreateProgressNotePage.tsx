@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { Button } from 'primereact/button';
 import { Dropdown } from 'primereact/dropdown';
 import { InputTextarea } from 'primereact/inputtextarea';
-import { CheckCircle2, FileText, Pencil, Save, Signature } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, Pencil, Save, Signature } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
@@ -91,6 +91,51 @@ import {
     type Phase1NoteType,
 } from '../../services/patientChartNotes.service';
 
+const FIELD_ERROR_LABELS: Record<string, string> = {
+    encounterId: 'Encounter',
+    date: 'Visit Date',
+    assignedProvider: 'Assigned Provider',
+    notesText: 'Final Clinical Note',
+    visitType: 'Visit type',
+    chiefComplaint: 'Chief complaint',
+    hpi: 'HPI',
+    assessmentPlan: 'Assessment & plan',
+    cptCode: 'CPT code',
+    visitSetting: 'Visit setting',
+    bp: 'Blood pressure',
+    hr: 'Heart rate',
+    ros: 'Review of systems',
+    gCodeType: 'G-Code type',
+    tobaccoStatus: 'Tobacco use status',
+    counselingProvided: 'Counseling provided',
+    timeSpent: 'Time spent',
+    toolUsed: 'Tool used',
+    score: 'Score',
+    result: 'Result',
+    plan: 'Plan',
+    planIfPositive: 'Plan if positive',
+    positiveScreeningAddressed: 'Positive screening addressed',
+};
+
+function touchAllErrorKeys(errs: Record<string, string>): Record<string, boolean> {
+    const next: Record<string, boolean> = {
+        encounterId: true,
+        date: true,
+        assignedProvider: true,
+        notesText: true,
+        visitType: true,
+        chiefComplaint: true,
+        hpi: true,
+        assessmentPlan: true,
+        cptCode: true,
+        bp: true,
+        hr: true,
+        ros: true,
+    };
+    for (const key of Object.keys(errs)) next[key] = true;
+    return next;
+}
+
 function mergeFollowUpPayload(raw: unknown): FollowUpProgressData {
     const base = emptyFollowUpProgressData();
     if (!raw || typeof raw !== 'object') return base;
@@ -160,16 +205,44 @@ function mergeHpHighComplexityPayload(raw: unknown): HpHighComplexityData {
     return { ...base, ...p, encounter: { ...base.encounter, ...(p.encounter || {}) } };
 }
 
+function asCounselingText(v: unknown): string {
+    if (typeof v === 'boolean') return v ? 'Counseling documented.' : '';
+    return v == null ? '' : String(v);
+}
+
 function mergeGCodesPayload(raw: unknown): GCodesData {
     const base = emptyGCodesData();
     if (!raw || typeof raw !== 'object') return base;
-    const p = raw as Partial<GCodesData>;
+    const p = raw as Partial<GCodesData> & {
+        g0436?: Partial<GCodesData['g0436']> & { counselingProvided?: string | boolean };
+        g0443?: Partial<GCodesData['g0443']> & {
+            counselingProvided?: string | boolean;
+            positiveScreeningAddressed?: string | boolean;
+        };
+    };
+    const g0436In = p.g0436 || {};
+    const g0443In = p.g0443 || {};
     return {
         ...base,
         ...p,
-        g0436: { ...base.g0436, ...(p.g0436 || {}) },
+        gCodeType: p.gCodeType || base.gCodeType,
+        g0436: {
+            ...base.g0436,
+            ...g0436In,
+            counselingProvided: asCounselingText(g0436In.counselingProvided),
+        },
         g0442: { ...base.g0442, ...(p.g0442 || {}) },
-        g0443: { ...base.g0443, ...(p.g0443 || {}) },
+        g0443: {
+            ...base.g0443,
+            ...g0443In,
+            counselingProvided: asCounselingText(g0443In.counselingProvided),
+            positiveScreeningAddressed:
+                typeof g0443In.positiveScreeningAddressed === 'boolean'
+                    ? g0443In.positiveScreeningAddressed
+                        ? 'Positive screening addressed.'
+                        : ''
+                    : g0443In.positiveScreeningAddressed || '',
+        },
         g0444: { ...base.g0444, ...(p.g0444 || {}) },
     };
 }
@@ -222,6 +295,7 @@ const CreateProgressNotePage: React.FC = () => {
     const [ccm99487Data, setCcm99487Data] = useState<CcmOffice99487Data>(emptyCcmOffice99487Data);
     const [gCodesData, setGCodesData] = useState<GCodesData>(emptyGCodesData);
     const [touched, setTouched] = useState<Record<string, boolean>>({});
+    const [submitAttempted, setSubmitAttempted] = useState(false);
 
     const [providers, setProviders] = useState<Array<{ id: string; name: string }>>([]);
     const [encounters, setEncounters] = useState<Array<{ id: string; label: string }>>([]);
@@ -229,6 +303,7 @@ const CreateProgressNotePage: React.FC = () => {
     const noteTypeDdRef = useRef<Dropdown>(null);
     const providerDdRef = useRef<Dropdown>(null);
     const encounterDdRef = useRef<Dropdown>(null);
+    const validationBannerRef = useRef<HTMLDivElement>(null);
 
     const onDropdownShow = (ref: React.RefObject<Dropdown | null>, panelClass: string) => () => {
         syncOverlayWidth(ref.current?.getElement?.() ?? null, `.${panelClass}`, '--notes-dd-w');
@@ -256,6 +331,11 @@ const CreateProgressNotePage: React.FC = () => {
         Boolean(assignedProviderId) &&
         (role === 'admin' ||
             ((role === 'physician' || role === 'nurse') && userId === assignedProviderId));
+
+    const noActiveEncounter = mode === 'create' && encounters.length === 0;
+    const createBlockReason = noActiveEncounter
+        ? 'Cannot create note: this patient has no active encounter. Admit the patient from ADT first.'
+        : null;
 
     const composedStructured = useMemo(() => {
         if (isFollowUp) return composeFollowUpNote(followUpData);
@@ -419,27 +499,38 @@ const CreateProgressNotePage: React.FC = () => {
         };
     };
 
-    const handleSave = async () => {
-        setTouched({
-            encounterId: true,
-            date: true,
-            assignedProvider: true,
-            notesText: true,
-            cptCode: true,
-            chiefComplaint: true,
-            bp: true,
-            hr: true,
-            ros: true,
-            assessmentPlan: true,
+    const revealValidationErrors = (errs: Record<string, string>) => {
+        setSubmitAttempted(true);
+        setTouched(touchAllErrorKeys(errs));
+        const messages = Object.entries(errs).map(([key, msg]) => {
+            const label = FIELD_ERROR_LABELS[key] || key;
+            return `${label}: ${msg}`;
         });
+        const first = messages[0] || 'Please fix the required fields.';
+        toast.error(first);
+        requestAnimationFrame(() => {
+            validationBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+    };
+
+    const handleSave = async () => {
+        if (createBlockReason) {
+            setSubmitAttempted(true);
+            toast.error(createBlockReason);
+            requestAnimationFrame(() => {
+                validationBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+            return;
+        }
         if (Object.keys(errors).length) {
-            toast.error('Please fix the required fields');
+            revealValidationErrors(errors);
             return;
         }
         if (!patientId) {
             toast.error('Patient ID is required');
             return;
         }
+        setSubmitAttempted(false);
         setSaving(true);
         try {
             if (mode === 'create') {
@@ -462,19 +553,7 @@ const CreateProgressNotePage: React.FC = () => {
     const handleSign = async () => {
         if (!note?.id) return;
         if (Object.keys(errors).length) {
-            setTouched({
-                encounterId: true,
-                date: true,
-                assignedProvider: true,
-                notesText: true,
-                cptCode: true,
-                chiefComplaint: true,
-                bp: true,
-                hr: true,
-                ros: true,
-                assessmentPlan: true,
-            });
-            toast.error('Please fix the required fields before signing');
+            revealValidationErrors(errors);
             return;
         }
         setSaving(true);
@@ -551,14 +630,44 @@ const CreateProgressNotePage: React.FC = () => {
                 </div>
             </header>
 
-            {encounters.length === 0 && mode === 'create' ? (
-                <div
-                    className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-200"
-                    role="status"
-                >
-                    No active encounter for this patient. Admit the patient from ADT before creating a note.
-                </div>
-            ) : null}
+            <div ref={validationBannerRef}>
+                {noActiveEncounter ? (
+                    <div
+                        className="mb-4 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-200"
+                        role="alert"
+                    >
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                        <div>
+                            <p className="font-semibold">Cannot create note yet</p>
+                            <p className="mt-0.5">
+                                No active encounter for this patient. Admit the patient from ADT, then select the
+                                encounter above.
+                            </p>
+                        </div>
+                    </div>
+                ) : null}
+
+                {submitAttempted && Object.keys(errors).length > 0 ? (
+                    <div
+                        className="mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-gray-800 dark:border-red-900/40 dark:bg-red-950/20 dark:text-gray-100"
+                        role="alert"
+                    >
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />
+                        <div className="min-w-0">
+                            <p className="font-semibold text-danger">Please complete required fields</p>
+                            <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs text-gray-700 dark:text-gray-300">
+                                {Object.entries(errors).map(([key, msg]) => (
+                                    <li key={key}>
+                                        <span className="font-medium">{FIELD_ERROR_LABELS[key] || key}</span>
+                                        {' — '}
+                                        {msg}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    </div>
+                ) : null}
+            </div>
 
             <ClinicalNoteSection title="Visit metadata">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -599,7 +708,9 @@ const CreateProgressNotePage: React.FC = () => {
                             onChange={setVisitDate}
                             onBlur={() => markTouched('date')}
                         />
-                        {touched.date && errors.date ? <p className="mt-1 text-xs text-danger">{errors.date}</p> : null}
+                        {(submitAttempted || touched.date) && errors.date ? (
+                            <p className="mt-1 text-xs text-danger">{errors.date}</p>
+                        ) : null}
                     </div>
                     <div className="min-w-0">
                         <ClinicalFieldLabel required>Assigned Provider</ClinicalFieldLabel>
@@ -621,11 +732,11 @@ const CreateProgressNotePage: React.FC = () => {
                                 markTouched('assignedProvider');
                             }}
                         />
-                        {touched.assignedProvider && errors.assignedProvider ? (
+                        {(submitAttempted || touched.assignedProvider) && errors.assignedProvider ? (
                             <p className="mt-1 text-xs text-danger">{errors.assignedProvider}</p>
                         ) : null}
                     </div>
-                    <div className="min-w-0 md:col-span-3">
+                    <div className="min-w-0">
                         <ClinicalFieldLabel required>Encounter</ClinicalFieldLabel>
                         <Dropdown
                             ref={encounterDdRef}
@@ -643,7 +754,7 @@ const CreateProgressNotePage: React.FC = () => {
                                 markTouched('encounterId');
                             }}
                         />
-                        {touched.encounterId && errors.encounterId ? (
+                        {(submitAttempted || touched.encounterId) && errors.encounterId ? (
                             <p className="mt-1 text-xs text-danger">{errors.encounterId}</p>
                         ) : null}
                     </div>
@@ -655,7 +766,7 @@ const CreateProgressNotePage: React.FC = () => {
                     value={followUpData}
                     onChange={setFollowUpData}
                     readOnly={isReadOnly}
-                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                    errors={submitAttempted || Object.keys(touched).length ? errors : {}}
                 />
             ) : null}
 
@@ -664,7 +775,7 @@ const CreateProgressNotePage: React.FC = () => {
                     value={neurologyData}
                     onChange={setNeurologyData}
                     readOnly={isReadOnly}
-                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                    errors={submitAttempted || Object.keys(touched).length ? errors : {}}
                 />
             ) : null}
 
@@ -673,7 +784,7 @@ const CreateProgressNotePage: React.FC = () => {
                     value={hpHighData}
                     onChange={setHpHighData}
                     readOnly={isReadOnly}
-                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                    errors={submitAttempted || Object.keys(touched).length ? errors : {}}
                 />
             ) : null}
 
@@ -682,7 +793,7 @@ const CreateProgressNotePage: React.FC = () => {
                     value={tcmData}
                     onChange={setTcmData}
                     readOnly={isReadOnly}
-                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                    errors={submitAttempted || Object.keys(touched).length ? errors : {}}
                 />
             ) : null}
 
@@ -691,7 +802,7 @@ const CreateProgressNotePage: React.FC = () => {
                     value={ccmFuData}
                     onChange={setCcmFuData}
                     readOnly={isReadOnly}
-                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                    errors={submitAttempted || Object.keys(touched).length ? errors : {}}
                 />
             ) : null}
 
@@ -700,7 +811,7 @@ const CreateProgressNotePage: React.FC = () => {
                     value={ccm99487Data}
                     onChange={setCcm99487Data}
                     readOnly={isReadOnly}
-                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                    errors={submitAttempted || Object.keys(touched).length ? errors : {}}
                 />
             ) : null}
 
@@ -709,7 +820,7 @@ const CreateProgressNotePage: React.FC = () => {
                     value={gCodesData}
                     onChange={setGCodesData}
                     readOnly={isReadOnly}
-                    errors={touched.notesText || Object.keys(touched).length ? errors : {}}
+                    errors={submitAttempted || Object.keys(touched).length ? errors : {}}
                 />
             ) : null}
 
@@ -735,7 +846,7 @@ const CreateProgressNotePage: React.FC = () => {
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        {touched.notesText && errors.notesText ? (
+                        {(submitAttempted || touched.notesText) && errors.notesText ? (
                             <p className="text-xs text-danger">{errors.notesText}</p>
                         ) : (
                             <p className="text-xs text-gray-500">
@@ -760,15 +871,26 @@ const CreateProgressNotePage: React.FC = () => {
                 </div>
             ) : null}
 
+            {createBlockReason || (submitAttempted && Object.keys(errors).length > 0) ? (
+                <div className="mb-3 flex items-start gap-2 rounded-lg border border-danger/25 bg-danger/5 px-3 py-2.5 text-xs text-danger dark:border-red-900/40 dark:bg-red-950/20">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span>
+                        {createBlockReason ||
+                            `Fix ${Object.keys(errors).length} required field${Object.keys(errors).length === 1 ? '' : 's'} before saving.`}
+                    </span>
+                </div>
+            ) : null}
+
             <ClinicalNoteActionBar>
                 <Link to={facesheetBase}>
-                    <Button type="button" label="Back" outlined />
+                    <Button type="button" label="Back" outlined className="notes-action-btn" />
                 </Link>
                 {mode === 'view' && noteStatus !== 'Completed' && noteStatus !== 'Marked in Error' ? (
                     <Button
                         type="button"
                         label="Edit"
                         outlined
+                        className="notes-action-btn"
                         icon={<Pencil className="mr-1.5 h-4 w-4" />}
                         onClick={() => setMode('edit')}
                     />
@@ -777,6 +899,7 @@ const CreateProgressNotePage: React.FC = () => {
                     <Button
                         type="button"
                         label="Sign"
+                        className="notes-action-btn notes-action-btn--sign"
                         icon={<Signature className="mr-1.5 h-4 w-4" />}
                         disabled={saving}
                         loading={saving}
@@ -787,9 +910,11 @@ const CreateProgressNotePage: React.FC = () => {
                     <Button
                         type="button"
                         label={mode === 'create' ? 'Create Note' : 'Update Note'}
+                        className="notes-action-btn"
                         icon={<Save className="mr-1.5 h-4 w-4" />}
-                        disabled={saving || (mode === 'create' && encounters.length === 0)}
+                        disabled={saving}
                         loading={saving}
+                        title={createBlockReason || undefined}
                         onClick={handleSave}
                     />
                 ) : null}

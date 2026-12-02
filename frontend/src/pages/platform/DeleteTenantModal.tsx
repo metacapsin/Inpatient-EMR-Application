@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
 import { platformTenantsAPI, type Tenant } from '../../services/platformApi';
 

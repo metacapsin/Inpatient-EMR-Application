@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Pencil } from 'lucide-react';
 import { practiceAPI } from '../../../services/api';
 import { US_STATES } from '../../../constants/patientReference';
