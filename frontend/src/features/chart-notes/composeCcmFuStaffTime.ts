@@ -17,6 +17,9 @@ export function composeCcmFuStaffTimeNote(data: CcmFuStaffTimeData | null | unde
             data.billingCpt && `CPT: ${t(data.billingCpt)}`,
             data.treatingPhysician && `Treating physician: ${t(data.treatingPhysician)}`,
             data.careManager && `Care manager: ${t(data.careManager)}`,
+            data.eligConsentOnFile && 'Eligibility: consent on file',
+            data.eligChronicConditions && 'Eligibility: ≥2 chronic conditions',
+            data.eligCarePlanReviewed && 'Eligibility: care plan reviewed',
         ]
             .filter(Boolean)
             .join('\n'),

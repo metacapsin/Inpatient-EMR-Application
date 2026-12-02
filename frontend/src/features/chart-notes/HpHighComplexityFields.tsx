@@ -37,8 +37,10 @@ export function HpHighComplexityFields({ value, onChange, readOnly, errors = {} 
                     />
                     <LineField
                         label="Attending physician"
+                        required
                         value={value.encounter.attendingPhysician}
                         readOnly={readOnly}
+                        error={errors.attendingPhysician}
                         onChange={(v) => patchEnc({ attendingPhysician: v })}
                     />
                     <LineField
@@ -84,8 +86,25 @@ export function HpHighComplexityFields({ value, onChange, readOnly, errors = {} 
             </Section>
             <Section title="IV — ROS & exam">
                 <div className="space-y-3">
-                    <TextField label="Review of systems" value={value.ros} readOnly={readOnly} rows={4} onChange={(v) => patch({ ros: v })} />
-                    <TextField label="Physical exam" value={value.physicalExam} readOnly={readOnly} rows={4} onChange={(v) => patch({ physicalExam: v })} />
+                    <TextField
+                        label="Review of systems"
+                        required
+                        value={value.ros}
+                        readOnly={readOnly}
+                        error={errors.ros}
+                        rows={4}
+                        placeholder="Document multiple systems (constitutional, CV, resp, neuro…)"
+                        onChange={(v) => patch({ ros: v })}
+                    />
+                    <TextField
+                        label="Physical exam"
+                        required
+                        value={value.physicalExam}
+                        readOnly={readOnly}
+                        error={errors.physicalExam}
+                        rows={4}
+                        onChange={(v) => patch({ physicalExam: v })}
+                    />
                     <TextField label="Labs / studies" value={value.labs} readOnly={readOnly} onChange={(v) => patch({ labs: v })} />
                 </div>
             </Section>
@@ -100,7 +119,14 @@ export function HpHighComplexityFields({ value, onChange, readOnly, errors = {} 
                         rows={5}
                         onChange={(v) => patch({ assessmentPlan: v })}
                     />
-                    <TextField label="MDM summary" value={value.mdmSummary} readOnly={readOnly} onChange={(v) => patch({ mdmSummary: v })} />
+                    <TextField
+                        label="MDM summary"
+                        required
+                        value={value.mdmSummary}
+                        readOnly={readOnly}
+                        error={errors.mdmSummary}
+                        onChange={(v) => patch({ mdmSummary: v })}
+                    />
                     <TextField label="Preventive care" value={value.preventiveCare} readOnly={readOnly} onChange={(v) => patch({ preventiveCare: v })} />
                     <TextField label="Advance care planning" value={value.advanceCarePlanning} readOnly={readOnly} onChange={(v) => patch({ advanceCarePlanning: v })} />
                 </div>

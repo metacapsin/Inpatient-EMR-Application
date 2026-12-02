@@ -243,21 +243,23 @@ export function FollowUpProgressFields({ value, onChange, readOnly, errors = {} 
                     {value.assessmentPlan.map((row, index) => (
                         <div key={index} className="grid grid-cols-1 gap-2 rounded-lg border border-white-light p-3 dark:border-[#191e3a] md:grid-cols-12">
                             <div className="md:col-span-4">
-                                <FieldLabel>Diagnosis</FieldLabel>
+                                <FieldLabel required>Diagnosis</FieldLabel>
                                 <input
                                     className="form-input w-full"
                                     disabled={readOnly}
                                     value={row.dx}
                                     onChange={(e) => setAp(index, { ...row, dx: e.target.value })}
+                                    placeholder="Diagnosis"
                                 />
                             </div>
                             <div className="md:col-span-2">
-                                <FieldLabel>ICD-10</FieldLabel>
+                                <FieldLabel required>ICD-10</FieldLabel>
                                 <input
                                     className="form-input w-full"
                                     disabled={readOnly}
                                     value={row.icd10}
                                     onChange={(e) => setAp(index, { ...row, icd10: e.target.value })}
+                                    placeholder="ICD-10"
                                 />
                             </div>
                             <div className="md:col-span-5">

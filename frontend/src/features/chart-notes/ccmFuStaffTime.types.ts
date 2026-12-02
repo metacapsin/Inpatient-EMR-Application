@@ -1,4 +1,4 @@
-/** CCM Follow-Up Visit Staff Time — inpatient v1 billing + time + care coordination. */
+/** CCM Follow-Up Visit Staff Time — EMR-ng core requireds without full FormArrays. */
 
 export const CCM_FU_STAFF_TIME_NOTE_TYPE = 'CCM Follow-Up Visit Staff Time' as const;
 
@@ -14,6 +14,10 @@ export type CcmFuStaffTimeData = {
     treatingPhysician: string;
     careManager: string;
     billingCpt: string;
+    /** EMR-ng eligibility attestations (requiredTrue) — kept lean. */
+    eligConsentOnFile: boolean;
+    eligChronicConditions: boolean;
+    eligCarePlanReviewed: boolean;
     chronicConditions: string;
     contactsSummary: string;
     medicationReview: string;
@@ -31,6 +35,9 @@ export function emptyCcmFuStaffTimeData(): CcmFuStaffTimeData {
         treatingPhysician: '',
         careManager: '',
         billingCpt: '99490',
+        eligConsentOnFile: false,
+        eligChronicConditions: false,
+        eligCarePlanReviewed: false,
         chronicConditions: '',
         contactsSummary: '',
         medicationReview: '',
@@ -47,7 +54,17 @@ export function validateCcmFuStaffTime(data: CcmFuStaffTimeData): Record<string,
     const e: Record<string, string> = {};
     if (!data.billingMonth.trim()) e.billingMonth = 'Billing month is required.';
     if (!data.billingCpt) e.billingCpt = 'Billing CPT is required.';
+    if (!data.treatingPhysician.trim()) e.treatingPhysician = 'Treating physician is required.';
+    if (!data.careManager.trim()) e.careManager = 'Care manager is required.';
+    if (!data.eligConsentOnFile) e.eligConsentOnFile = 'Consent on file must be attested.';
+    if (!data.eligChronicConditions) e.eligChronicConditions = '≥2 chronic conditions eligibility must be attested.';
+    if (!data.eligCarePlanReviewed) e.eligCarePlanReviewed = 'Care plan review eligibility must be attested.';
     if (!data.chronicConditions.trim()) e.chronicConditions = 'Qualifying chronic conditions are required.';
+    const activityOk =
+        data.contactsSummary.trim() || data.medicationReview.trim() || data.carePlanReview.trim();
+    if (!activityOk) {
+        e.contactsSummary = 'Document at least one activity (contacts, medication review, or care plan).';
+    }
     if (!data.timeLog.trim() && !data.totalMinutes.trim()) {
         e.timeLog = 'Time log or total minutes is required.';
     }

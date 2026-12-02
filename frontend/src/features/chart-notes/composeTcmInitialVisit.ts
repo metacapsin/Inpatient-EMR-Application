@@ -6,7 +6,9 @@ function t(v: unknown) {
 
 export function composeTcmInitialVisitNote(data: TcmInitialVisitData | null | undefined): string {
     if (!data) return '';
-    const out: string[] = ['TRANSITIONAL CARE MANAGEMENT — INITIAL VISIT (99496)'];
+    const out: string[] = [
+        `TRANSITIONAL CARE MANAGEMENT — INITIAL VISIT (${t(data.mdmLevel) || '99496'})`,
+    ];
     const push = (title: string, body: string) => {
         if (t(body)) out.push(`\n${title}\n${t(body)}`);
     };
@@ -16,6 +18,7 @@ export function composeTcmInitialVisitNote(data: TcmInitialVisitData | null | un
             data.dischargeFacility && `Facility: ${t(data.dischargeFacility)}`,
             data.dischargeDate && `Date: ${t(data.dischargeDate)}`,
             data.primaryDischargeDx && `Primary dx: ${t(data.primaryDischargeDx)}`,
+            data.mdmLevel && `MDM/CPT: ${t(data.mdmLevel)}`,
         ]
             .filter(Boolean)
             .join('\n'),

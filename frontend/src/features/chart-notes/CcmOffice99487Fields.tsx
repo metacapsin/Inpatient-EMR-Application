@@ -36,9 +36,11 @@ export function CcmOffice99487Fields({ value, onChange, readOnly, errors = {} }:
                     />
                     <LineField
                         label="Consent date"
+                        required={value.consentObtained}
                         type="date"
                         value={value.consentDate}
                         readOnly={readOnly}
+                        error={errors.consentDate}
                         onChange={(v) => patch({ consentDate: v })}
                     />
                 </div>
@@ -46,11 +48,12 @@ export function CcmOffice99487Fields({ value, onChange, readOnly, errors = {} }:
             <Section title="2 — Conditions & history">
                 <div className="space-y-3">
                     <TextField
-                        label="Chronic conditions (≥2)"
+                        label="Chronic conditions (≥2, comma or line separated)"
                         required
                         value={value.chronicConditions}
                         readOnly={readOnly}
                         error={errors.chronicConditions}
+                        placeholder="e.g. CHF&#10;Diabetes mellitus type 2"
                         onChange={(v) => patch({ chronicConditions: v })}
                     />
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -71,7 +74,14 @@ export function CcmOffice99487Fields({ value, onChange, readOnly, errors = {} }:
                         onChange={(v) => patch({ carePlanGoals: v })}
                     />
                     <TextField label="Care plan problems" value={value.carePlanProblems} readOnly={readOnly} onChange={(v) => patch({ carePlanProblems: v })} />
-                    <TextField label="Education / self-management" value={value.education} readOnly={readOnly} onChange={(v) => patch({ education: v })} />
+                    <TextField
+                        label="Education / self-management"
+                        required
+                        value={value.education}
+                        readOnly={readOnly}
+                        error={errors.education}
+                        onChange={(v) => patch({ education: v })}
+                    />
                     <TextField label="Preventive gaps" value={value.preventiveGaps} readOnly={readOnly} onChange={(v) => patch({ preventiveGaps: v })} />
                     <TextField label="Advance care planning" value={value.advanceCarePlanning} readOnly={readOnly} onChange={(v) => patch({ advanceCarePlanning: v })} />
                 </div>

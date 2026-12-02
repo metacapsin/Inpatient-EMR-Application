@@ -55,6 +55,8 @@ export type NeurologyHpData = {
         adls: string;
         drivingStatus: string;
     };
+    /** Free-text ROS (EMR-ng uses ≥10 systems; narrative proxy here). */
+    ros: string;
     physicalExam: {
         vitalSigns: { bp: string; hr: string; rr: string; temp: string; o2sat: string };
         general: string;
@@ -117,6 +119,7 @@ export function emptyNeurologyHpData(): NeurologyHpData {
             adls: '',
             drivingStatus: '',
         },
+        ros: '',
         physicalExam: {
             vitalSigns: { bp: '', hr: '', rr: '', temp: '', o2sat: '' },
             general: '',
@@ -150,6 +153,9 @@ export function validateNeurologyHp(data: NeurologyHpData): Record<string, strin
         data.hpi.location.trim() ||
         data.hpi.additionalNarrative.trim();
     if (!hpiOk) e.hpi = 'Enter at least one HPI detail (onset, course, duration, location, or narrative).';
+    if (!data.ros.trim() || data.ros.trim().length < 40) {
+        e.ros = 'Review of systems is required (document multiple systems).';
+    }
     if (!data.physicalExam.vitalSigns.bp.trim()) e.bp = 'BP is required.';
     if (!data.physicalExam.vitalSigns.hr.trim()) e.hr = 'HR is required.';
     if (!data.assessment.problemList.trim()) e.problemList = 'Problem list / assessment is required.';

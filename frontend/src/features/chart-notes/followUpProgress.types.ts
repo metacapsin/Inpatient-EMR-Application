@@ -151,8 +151,9 @@ export function validateFollowUpProgress(data: FollowUpProgressData): Record<str
     if (!data.chiefComplaint.patientWords.trim()) e.chiefComplaint = 'Chief complaint is required.';
     if (!data.vitals.bp.trim()) e.bp = 'BP is required.';
     if (!data.vitals.hr.trim()) e.hr = 'HR is required.';
-    const apOk = data.assessmentPlan.some((r) => r.dx.trim() || r.plan.trim());
-    if (!apOk) e.assessmentPlan = 'Add at least one assessment / plan row.';
+    // EMR-ng: ≥1 A&P row with diagnosis + ICD-10
+    const apOk = data.assessmentPlan.some((r) => r.dx.trim() && r.icd10.trim());
+    if (!apOk) e.assessmentPlan = 'Add at least one row with diagnosis and ICD-10.';
     const rosFilled = ROS_SYSTEMS.filter((s) => (data.ros[`${s.key}Notes`] || '').trim()).length;
     if (rosFilled < 4) e.ros = 'Document at least 4 ROS systems.';
     return e;

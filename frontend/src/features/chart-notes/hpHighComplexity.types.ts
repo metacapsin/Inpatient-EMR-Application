@@ -55,8 +55,19 @@ export function emptyHpHighComplexityData(): HpHighComplexityData {
 export function validateHpHighComplexity(data: HpHighComplexityData): Record<string, string> {
     const e: Record<string, string> = {};
     if (!data.encounter.visitType) e.visitType = 'Visit / CPT type is required.';
+    if (!data.encounter.attendingPhysician.trim()) {
+        e.attendingPhysician = 'Attending physician is required.';
+    }
     if (!data.chiefComplaint.trim()) e.chiefComplaint = 'Chief complaint is required.';
     if (!data.hpi.trim() || data.hpi.trim().length < 5) e.hpi = 'HPI is required (min 5 characters).';
+    // EMR-ng requires ≥10 ROS systems; free-text proxy = substantial ROS narrative
+    if (!data.ros.trim() || data.ros.trim().length < 40) {
+        e.ros = 'Review of systems is required (document multiple systems).';
+    }
+    if (!data.physicalExam.trim() || data.physicalExam.trim().length < 20) {
+        e.physicalExam = 'Physical exam is required.';
+    }
     if (!data.assessmentPlan.trim()) e.assessmentPlan = 'Assessment & plan is required.';
+    if (!data.mdmSummary.trim()) e.mdmSummary = 'MDM summary is required for high-complexity visits.';
     return e;
 }

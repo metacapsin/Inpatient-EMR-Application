@@ -1,5 +1,5 @@
 import type { TcmInitialVisitData } from './tcmInitialVisit.types';
-import { TCM_CONTACT_MODE_OPTIONS } from './tcmInitialVisit.types';
+import { TCM_CONTACT_MODE_OPTIONS, TCM_MDM_OPTIONS } from './tcmInitialVisit.types';
 import { ClinicalNoteSection as Section } from './notesUi';
 import { LineField, SelectField, TextField } from './structuredFieldKit';
 
@@ -42,9 +42,18 @@ export function TcmInitialVisitFields({ value, onChange, readOnly, errors = {} }
                             onChange={(v) => patch({ primaryDischargeDx: v })}
                         />
                     </div>
+                    <SelectField
+                        label="MDM / CPT level"
+                        required
+                        value={value.mdmLevel}
+                        options={TCM_MDM_OPTIONS}
+                        readOnly={readOnly}
+                        error={errors.mdmLevel}
+                        onChange={(v) => patch({ mdmLevel: v })}
+                    />
                 </div>
             </Section>
-            <Section title="2 — Interactive contact (≤2 business days)">
+            <Section title="2 — Interactive contact (≤2 days)">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <LineField
                         label="Contact date"
@@ -57,9 +66,11 @@ export function TcmInitialVisitFields({ value, onChange, readOnly, errors = {} }
                     />
                     <SelectField
                         label="Contact mode"
+                        required
                         value={value.contactMode}
                         options={TCM_CONTACT_MODE_OPTIONS}
                         readOnly={readOnly}
+                        error={errors.contactMode}
                         onChange={(v) => patch({ contactMode: v })}
                     />
                     <LineField

@@ -78,6 +78,7 @@ import {
 import {
     NOTE_TYPE_SHORT_LABEL,
     PHASE1_NOTE_TYPES,
+    PHONE_NOTE_TYPE,
     PROGRESS_NOTE_TYPE,
     createPatientChartNote,
     fetchActiveEncountersForPatient,
@@ -97,14 +98,44 @@ const FIELD_ERROR_LABELS: Record<string, string> = {
     assignedProvider: 'Assigned Provider',
     notesText: 'Final Clinical Note',
     visitType: 'Visit type',
+    attendingPhysician: 'Attending physician',
     chiefComplaint: 'Chief complaint',
     hpi: 'HPI',
     assessmentPlan: 'Assessment & plan',
+    mdmSummary: 'MDM summary',
+    physicalExam: 'Physical exam',
     cptCode: 'CPT code',
     visitSetting: 'Visit setting',
     bp: 'Blood pressure',
     hr: 'Heart rate',
     ros: 'Review of systems',
+    problemList: 'Problem list',
+    localization: 'Localization',
+    plan: 'Plan',
+    dischargeDate: 'Discharge date',
+    primaryDischargeDx: 'Primary discharge diagnosis',
+    mdmLevel: 'MDM / CPT level',
+    interactiveContactDate: 'Contact date',
+    contactMode: 'Contact mode',
+    contactSummary: 'Contact summary',
+    medicationReconciliation: 'Medication reconciliation',
+    faceToFaceDate: 'Face-to-face date',
+    billingMonth: 'Billing month',
+    billingCpt: 'Billing CPT',
+    treatingPhysician: 'Treating physician',
+    careManager: 'Care manager',
+    eligConsentOnFile: 'Consent on file',
+    eligChronicConditions: 'Chronic conditions eligibility',
+    eligCarePlanReviewed: 'Care plan reviewed',
+    chronicConditions: 'Chronic conditions',
+    contactsSummary: 'Contacts / activities',
+    timeLog: 'Time log',
+    totalMinutes: 'Total minutes',
+    consentObtained: 'CCM consent',
+    consentDate: 'Consent date',
+    carePlanGoals: 'Care plan goals',
+    education: 'Education',
+    physicianAttestation: 'Physician attestation',
     gCodeType: 'G-Code type',
     tobaccoStatus: 'Tobacco use status',
     counselingProvided: 'Counseling provided',
@@ -112,7 +143,6 @@ const FIELD_ERROR_LABELS: Record<string, string> = {
     toolUsed: 'Tool used',
     score: 'Score',
     result: 'Result',
-    plan: 'Plan',
     planIfPositive: 'Plan if positive',
     positiveScreeningAddressed: 'Positive screening addressed',
 };
@@ -179,6 +209,7 @@ function mergeNeurologyPayload(raw: unknown): NeurologyHpData {
         psh: { ...base.psh, ...(p.psh || {}) },
         familyHistory: { ...base.familyHistory, ...(p.familyHistory || {}) },
         socialHistory: { ...base.socialHistory, ...(p.socialHistory || {}) },
+        ros: typeof p.ros === 'string' ? p.ros : base.ros,
         physicalExam: {
             ...base.physicalExam,
             ...(p.physicalExam || {}),
@@ -380,9 +411,12 @@ const CreateProgressNotePage: React.FC = () => {
                 e.notesText = 'Complete the structured sections so the clinical note can be composed.';
             }
         } else if (!notesText.trim()) {
-            e.notesText = 'Notes text is required.';
+            e.notesText =
+                notesType === PHONE_NOTE_TYPE ? 'Phone discussion is required.' : 'Notes text is required.';
         } else if (notesText.trim().length < 5) {
             e.notesText = 'Input should be more than 5 characters.';
+        } else if (notesType === PHONE_NOTE_TYPE && notesText.trim().length > 1000) {
+            e.notesText = 'Phone discussion cannot exceed 1000 characters.';
         }
         return e;
     }, [
@@ -390,6 +424,7 @@ const CreateProgressNotePage: React.FC = () => {
         visitDate,
         assignedProviderId,
         notesText,
+        notesType,
         isStructured,
         isFollowUp,
         isNeurology,
@@ -824,11 +859,15 @@ const CreateProgressNotePage: React.FC = () => {
                 />
             ) : null}
 
-            <ClinicalNoteSection title="Final Clinical Note *">
+            <ClinicalNoteSection
+                title={notesType === PHONE_NOTE_TYPE ? 'Phone discussion *' : 'Final Clinical Note *'}
+            >
                 <p className="text-xs text-gray-500 dark:text-gray-400">
                     {isStructured
                         ? 'Auto-composed from the structured sections above. This is what gets signed.'
-                        : 'This is what gets signed and saved to the chart. Required.'}
+                        : notesType === PHONE_NOTE_TYPE
+                          ? 'Document the phone encounter discussion (required, max 1000 characters). Visit date is above.'
+                          : 'This is what gets signed and saved to the chart. Required.'}
                 </p>
                 <InputTextarea
                     id="notesTextChartNote"
@@ -837,7 +876,9 @@ const CreateProgressNotePage: React.FC = () => {
                     placeholder={
                         isStructured
                             ? 'Fill the structured sections — the narrative appears here…'
-                            : 'Compose or paste the final clinical note here…'
+                            : notesType === PHONE_NOTE_TYPE
+                              ? 'Document counseling / discussion from the phone visit…'
+                              : 'Compose or paste the final clinical note here…'
                     }
                     value={isStructured ? composedStructured : notesText}
                     disabled={isReadOnly || isStructured}

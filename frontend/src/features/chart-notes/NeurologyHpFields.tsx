@@ -147,7 +147,19 @@ export function NeurologyHpFields({ value, onChange, readOnly, errors = {} }: Pr
                 </div>
             </Section>
 
-            <Section title="IV–IX — History">
+            <Section title="IV — Review of systems">
+                <FieldLabel required>ROS (multiple systems)</FieldLabel>
+                <textarea
+                    className="form-textarea min-h-[88px] w-full text-sm"
+                    disabled={readOnly}
+                    value={value.ros}
+                    onChange={(e) => patch({ ros: e.target.value })}
+                    placeholder="Constitutional, HEENT, CV, respiratory, GI, neuro, psych…"
+                />
+                {errors.ros ? <p className="mt-1 text-xs text-danger">{errors.ros}</p> : null}
+            </Section>
+
+            <Section title="V–IX — History">
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <div>
                         <FieldLabel>Neurologic PMH</FieldLabel>

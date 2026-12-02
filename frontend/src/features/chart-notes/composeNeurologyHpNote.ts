@@ -33,6 +33,7 @@ export function composeNeurologyHpNote(data: NeurologyHpData | null | undefined)
     );
 
     section('CHIEF COMPLAINT', txt(data.chiefComplaint) ? `"${txt(data.chiefComplaint)}"` : '');
+    section('REVIEW OF SYSTEMS', txt(data.ros));
 
     const hpi = data.hpi || ({} as NeurologyHpData['hpi']);
     const hpiParts = (

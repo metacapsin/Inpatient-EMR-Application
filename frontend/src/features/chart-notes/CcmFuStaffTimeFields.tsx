@@ -1,7 +1,7 @@
 import type { CcmFuStaffTimeData } from './ccmFuStaffTime.types';
 import { CCM_CPT_OPTIONS } from './ccmFuStaffTime.types';
 import { ClinicalNoteSection as Section } from './notesUi';
-import { LineField, SelectField, TextField } from './structuredFieldKit';
+import { CheckField, LineField, SelectField, TextField } from './structuredFieldKit';
 
 type Props = {
     value: CcmFuStaffTimeData;
@@ -35,8 +35,45 @@ export function CcmFuStaffTimeFields({ value, onChange, readOnly, errors = {} }:
                         error={errors.billingCpt}
                         onChange={(v) => patch({ billingCpt: v })}
                     />
-                    <LineField label="Treating physician" value={value.treatingPhysician} readOnly={readOnly} onChange={(v) => patch({ treatingPhysician: v })} />
-                    <LineField label="Care manager" value={value.careManager} readOnly={readOnly} onChange={(v) => patch({ careManager: v })} />
+                    <LineField
+                        label="Treating physician"
+                        required
+                        value={value.treatingPhysician}
+                        readOnly={readOnly}
+                        error={errors.treatingPhysician}
+                        onChange={(v) => patch({ treatingPhysician: v })}
+                    />
+                    <LineField
+                        label="Care manager"
+                        required
+                        value={value.careManager}
+                        readOnly={readOnly}
+                        error={errors.careManager}
+                        onChange={(v) => patch({ careManager: v })}
+                    />
+                </div>
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <CheckField
+                        label="Consent on file"
+                        checked={value.eligConsentOnFile}
+                        readOnly={readOnly}
+                        error={errors.eligConsentOnFile}
+                        onChange={(v) => patch({ eligConsentOnFile: v })}
+                    />
+                    <CheckField
+                        label="≥2 chronic conditions"
+                        checked={value.eligChronicConditions}
+                        readOnly={readOnly}
+                        error={errors.eligChronicConditions}
+                        onChange={(v) => patch({ eligChronicConditions: v })}
+                    />
+                    <CheckField
+                        label="Care plan reviewed"
+                        checked={value.eligCarePlanReviewed}
+                        readOnly={readOnly}
+                        error={errors.eligCarePlanReviewed}
+                        onChange={(v) => patch({ eligCarePlanReviewed: v })}
+                    />
                 </div>
             </Section>
             <Section title="2 — Clinical coordination">
@@ -49,7 +86,13 @@ export function CcmFuStaffTimeFields({ value, onChange, readOnly, errors = {} }:
                         error={errors.chronicConditions}
                         onChange={(v) => patch({ chronicConditions: v })}
                     />
-                    <TextField label="Patient / caregiver contacts" value={value.contactsSummary} readOnly={readOnly} onChange={(v) => patch({ contactsSummary: v })} />
+                    <TextField
+                        label="Patient / caregiver contacts"
+                        value={value.contactsSummary}
+                        readOnly={readOnly}
+                        error={errors.contactsSummary}
+                        onChange={(v) => patch({ contactsSummary: v })}
+                    />
                     <TextField label="Medication review" value={value.medicationReview} readOnly={readOnly} onChange={(v) => patch({ medicationReview: v })} />
                     <TextField label="Care plan review" value={value.carePlanReview} readOnly={readOnly} onChange={(v) => patch({ carePlanReview: v })} />
                     <TextField label="Education provided" value={value.educationProvided} readOnly={readOnly} onChange={(v) => patch({ educationProvided: v })} />
