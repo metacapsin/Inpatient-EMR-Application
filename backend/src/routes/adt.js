@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { ApiError, conflict, h, notFound, parse } from '../lib/http.js';
-import { requireRole, requireClinicalRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { assertBedFree, fulfillReservations, lockBed, performTransfer, vacateBed } from '../lib/bedManagement.js';
 import { recordAdtEvent } from '../lib/adtNotify.js';
 import { computeDischargeGates } from '../lib/dischargeGates.js';
@@ -28,7 +28,13 @@ async function notifyStaff(req, action, message, metadata) {
 }
 
 export const adtRouter = Router();
-const clinical = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: one key per ADT movement (matrix §5). Registration and admin admit; charge nurses,
+// bed managers and admin transfer; physicians, nurses and admin initiate a discharge (confirm is
+// additionally physician-only inside the handler); AMA/death records are physician attestations.
+const viewers = requirePermission('adt.view');
+const admitters = requirePermission('adt.admit');
+const transferrers = requirePermission('adt.transfer');
+const dischargers = requirePermission('adt.discharge');
 
 const encounterOut = (e) => ({
     id: e.id,
@@ -52,7 +58,7 @@ const success = (res, message, data, code = 200) => res.status(code).json({ stat
 
 // GET /api/physicians — minimal active-physician list for pickers (attending, pronouncing physician on
 // a death record, etc.). Open to any clinical role, unlike the admin-only /tenants/users directory.
-adtRouter.get('/api/physicians', clinical, h(async (req, res) => {
+adtRouter.get('/api/physicians', viewers, h(async (req, res) => {
     const r = await query(
         `SELECT id, first_name || ' ' || last_name AS name FROM users WHERE tenant_id = $1 AND is_active AND role = 'physician' ORDER BY last_name, first_name`,
         [req.user.tenantId],
@@ -61,7 +67,7 @@ adtRouter.get('/api/physicians', clinical, h(async (req, res) => {
 }));
 
 // POST /api/admissions
-adtRouter.post('/api/admissions', clinical, h(async (req, res) => {
+adtRouter.post('/api/admissions', admitters, h(async (req, res) => {
     const b = parse(
         z.object({
             patientId: z.string().min(1),
@@ -107,7 +113,9 @@ adtRouter.post('/api/admissions', clinical, h(async (req, res) => {
 }));
 
 // GET /api/admissions/active?patientId=&bedId=
-adtRouter.get('/api/admissions/active', h(async (req, res) => {
+// RBAC Phase A: active encounters carry patient identity; patients.view is the floor (chart pages for
+// pharmacy, lab, radiology, HIM and quality all resolve the current encounter through this list).
+adtRouter.get('/api/admissions/active', requirePermission('patients.view'), h(async (req, res) => {
     const params = [req.user.tenantId];
     let sql = `SELECT e.*, p.first_name || ' ' || p.last_name AS patient_name
                FROM encounters e JOIN patients p ON p.id = e.patient_id
@@ -119,7 +127,7 @@ adtRouter.get('/api/admissions/active', h(async (req, res) => {
 }));
 
 // POST /api/transfers — the vacated bed goes to 'dirty' and into the EVS queue (see lib/bedManagement.js).
-adtRouter.post('/api/transfers', clinical, h(async (req, res) => {
+adtRouter.post('/api/transfers', transferrers, h(async (req, res) => {
     const b = parse(
         z.object({
             encounterId: z.string().min(1),
@@ -198,19 +206,19 @@ const dischargeSchema = z.object({
 });
 
 // POST /api/discharges   { phase: 'initiate' | 'confirm' }
-adtRouter.post('/api/discharges', clinical, h(async (req, res) => {
+adtRouter.post('/api/discharges', dischargers, h(async (req, res) => {
     const b = parse(dischargeSchema, req.body);
     return b.phase === 'initiate' ? initiate(req, res, b) : confirm(req, res, b);
 }));
 
 // POST /api/discharges/confirm
-adtRouter.post('/api/discharges/confirm', clinical, h(async (req, res) => {
+adtRouter.post('/api/discharges/confirm', dischargers, h(async (req, res) => {
     const b = parse(z.object({ encounterId: z.string().min(1) }), req.body);
     return confirm(req, res, b);
 }));
 
 // SEC-17-style: recording an AMA discharge or a death is a clinical attestation — not an admin act.
-const dischargeAttestor = requireClinicalRole('physician');
+const dischargeAttestor = requirePermission('discharge.finalize');
 
 // POST /api/encounters/:id/ama-discharge — required before confirm when disposition is AMA ('07').
 adtRouter.post('/api/encounters/:id/ama-discharge', dischargeAttestor, h(async (req, res) => {

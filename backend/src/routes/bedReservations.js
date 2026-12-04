@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, created, h, notFound, ok, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import {
     activeIsolationSql,
     expireStaleReservationsForBed,
@@ -13,7 +13,9 @@ import {
 } from '../lib/bedManagement.js';
 
 export const bedReservationsRouter = Router();
-const clinical = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: reserving/extending/cancelling a bed hold is beds.reserve (registration, charge
+// nurse, bed manager, admin); reads stay open to any authenticated staff.
+const clinical = requirePermission('beds.reserve');
 
 const DEFAULT_HOLD_MINUTES = 120;
 const MAX_HOLD_MINUTES = 24 * 60;

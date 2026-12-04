@@ -15,6 +15,7 @@ import {
     listUnifiedOrders,
 } from '../../services/unifiedOrders.service';
 import type { UnifiedOrderRow } from '../../types/unifiedOrders';
+import { usePermissions } from '../../auth/usePermissions';
 
 const SEARCH_DEBOUNCE_MS = 350;
 const DEFAULT_PAGE_SIZE = 25;
@@ -64,6 +65,9 @@ export default function OrderDashboardPage() {
     const [cancelTarget, setCancelTarget] = useState<UnifiedOrderRow | null>(null);
 
     const staffName = useMemo(() => displayStaffName(), []);
+    const { can } = usePermissions();
+    const canAcknowledge = can('orders.acknowledge');
+    const canCancel = can('orders.cancel');
 
     useEffect(() => {
         const t = window.setTimeout(() => setDebouncedSearch(filters.patientSearch.trim()), SEARCH_DEBOUNCE_MS);
@@ -207,6 +211,8 @@ export default function OrderDashboardPage() {
                         setPageSize(n);
                         setPage(1);
                     }}
+                    canAcknowledge={canAcknowledge}
+                    canCancel={canCancel}
                     onAcknowledge={(row) => void handleAcknowledge(row)}
                     onCancel={(row) => setCancelTarget(row)}
                 />

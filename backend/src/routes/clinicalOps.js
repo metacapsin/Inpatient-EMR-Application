@@ -2,16 +2,20 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole, requireClinicalRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
 
 // Radiology orders (/api/Radiology/*) and code events (/api/CodeEvent/*).
 export const clinicalOpsRouter = Router();
-const orderer = requireRole('physician');
-const clinical = requireRole('physician', 'nurse');
-// SEC-17: flagging/clearing a critical radiology value is a clinical attestation, same bucket as
-// acknowledging a critical lab result — an admin account cannot do this on someone else's behalf.
-const criticalFlaggers = requireClinicalRole('physician', 'nurse');
+// RBAC Phase A: radiology orders follow the CPOE keys (place / acknowledge / cancel); entering the
+// read is imaging.result.finalize (radiologist = physician); flagging a critical finding is the
+// imaging.critical.acknowledge attestation; code events are codeevent.manage (physician, nurses).
+const orderer = requirePermission('orders.radiology.place');
+const acknowledgers = requirePermission('orders.acknowledge');
+const resulters = requirePermission('imaging.result.finalize');
+const cancellers = requirePermission('orders.cancel');
+const criticalFlaggers = requirePermission('imaging.critical.acknowledge');
+const clinical = requirePermission('codeevent.manage');
 
 const ts = (v) => (v ? v.toISOString() : undefined);
 const optText = (max = 500) => z.string().trim().max(max).optional().nullable();
@@ -116,7 +120,7 @@ clinicalOpsRouter.get('/api/Radiology/order/:orderId', h(async (req, res) => {
 
 const CLOSED = ['Final', 'Amended', 'Cancelled'];
 
-clinicalOpsRouter.put('/api/Radiology/order/:orderId/acknowledge', clinical, h(async (req, res) => {
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/acknowledge', acknowledgers, h(async (req, res) => {
     const out = await withTx(async (db) => {
         const o = await loadRad(req, req.params.orderId, db);
         if (CLOSED.includes(o.status)) throw conflict(`Order is already ${o.status}`);
@@ -130,7 +134,7 @@ clinicalOpsRouter.put('/api/Radiology/order/:orderId/acknowledge', clinical, h(a
     ok(res, radOut(out));
 }));
 
-clinicalOpsRouter.put('/api/Radiology/order/:orderId/result', orderer, h(async (req, res) => {
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/result', resulters, h(async (req, res) => {
     const b = parse(
         z.object({
             impression: optText(4000),
@@ -168,7 +172,7 @@ clinicalOpsRouter.put('/api/Radiology/order/:orderId/result', orderer, h(async (
     ok(res, radOut(out));
 }));
 
-clinicalOpsRouter.put('/api/Radiology/order/:orderId/cancel', orderer, h(async (req, res) => {
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/cancel', cancellers, h(async (req, res) => {
     const out = await withTx(async (db) => {
         const o = await loadRad(req, req.params.orderId, db);
         if (CLOSED.includes(o.status)) throw conflict(`Order is already ${o.status}`);
@@ -219,7 +223,7 @@ clinicalOpsRouter.put('/api/Radiology/order/:orderId/critical', criticalFlaggers
             } else {
                 await db.query(
                     `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata, created_by)
-                     SELECT $1, id, 'radiology', 'critical_result', $2, $3::jsonb, $4 FROM users WHERE tenant_id = $1 AND is_active AND role IN ('physician','nurse')`,
+                     SELECT $1, id, 'radiology', 'critical_result', $2, $3::jsonb, $4 FROM users WHERE tenant_id = $1 AND is_active AND role IN ('physician','nurse','charge_nurse')`,
                     [req.user.tenantId, msg, metadata, req.user.id],
                 );
             }

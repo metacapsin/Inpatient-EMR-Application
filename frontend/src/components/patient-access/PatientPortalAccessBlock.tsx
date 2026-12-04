@@ -3,10 +3,12 @@ import { toast } from 'sonner';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { deactivatePortalAccount, getPortalAccount, invitePortalAccount } from '../../services/patientAccess.service';
 import type { PatientAccountStatus } from '../../types/patientAccess';
+import { usePermissions } from '../../auth/usePermissions';
 
 type Props = { patientId: string; defaultEmail?: string };
 
 export function PatientPortalAccessBlock({ patientId, defaultEmail = '' }: Props) {
+    const { can } = usePermissions();
     const [account, setAccount] = useState<PatientAccountStatus | null>(null);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
@@ -82,6 +84,7 @@ export function PatientPortalAccessBlock({ patientId, defaultEmail = '' }: Props
                             Always sent to the patient's email on file — it can't be redirected elsewhere from here.
                         </p>
                     </div>
+                    {can('patients.portal.manage') ? (
                     <div className="flex flex-wrap gap-2">
                         {status === 'active' ? (
                             <p className="text-xs text-gray-500">
@@ -108,6 +111,7 @@ export function PatientPortalAccessBlock({ patientId, defaultEmail = '' }: Props
                             </button>
                         ) : null}
                     </div>
+                    ) : null}
                 </div>
             )}
             <ConfirmDialog

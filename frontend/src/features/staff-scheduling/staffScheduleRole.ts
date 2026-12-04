@@ -1,14 +1,10 @@
-import type { IRootState } from '../../store';
-import { normalizeRoles } from '../clinical-workflows/clinicalRole';
+import { hasAnyPermission } from '../../auth/usePermissions';
 
-export function canViewStaffSchedule(role: string | null | undefined, user: IRootState['auth']['user']): boolean {
-    const roles = normalizeRoles(role, user);
-    return roles.length > 0;
+/** Staffing screen visibility mirrors staffing.js: staffing.view to look, staffing.manage to edit. */
+export function canViewStaffSchedule(permissions: readonly string[]): boolean {
+    return hasAnyPermission(permissions, 'staffing.view');
 }
 
-export function canManageStaffSchedule(role: string | null | undefined, user: IRootState['auth']['user']): boolean {
-    const roles = normalizeRoles(role, user);
-    return roles.some((r) =>
-        ['admin', 'super-admin', 'non-clinical-staff'].includes(r)
-    );
+export function canManageStaffSchedule(permissions: readonly string[]): boolean {
+    return hasAnyPermission(permissions, 'staffing.manage');
 }

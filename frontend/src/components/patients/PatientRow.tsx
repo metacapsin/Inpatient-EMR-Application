@@ -7,6 +7,7 @@ import type { IRootState } from '../../store';
 import { selectAdtEncounter } from '../../store/adtEncounterSlice';
 import type { AdtWorkflowIntent } from '../adt/AdtPatientWorkflowModal';
 import { hasValidAdtBedForDischarge } from '../../services/adt.service';
+import { usePermissions } from '../../auth/usePermissions';
 
 interface PatientRowProps {
     patient: PatientListItem;
@@ -66,6 +67,7 @@ function InpatientAdtCell({
     layout?: 'stacked' | 'inline';
 }) {
     const navigate = useNavigate();
+    const { can } = usePermissions();
     const session = useSelector((s: IRootState) => selectAdtEncounter(s, chartId));
     const pid = chartId.trim();
     const serverAdmitted = Boolean(pid && serverActivePatientIds?.has(pid));
@@ -144,35 +146,39 @@ function InpatientAdtCell({
 
     const actions = onOpenAdt ? (
         <div className="flex flex-wrap gap-1">
-            {!hideAdmit ? (
+            {!hideAdmit && can('adt.admit') ? (
                 <ActionIconTooltip label="Admit">
                     <button type="button" aria-label="Admit" onClick={open('admit')} className={btnClass}>
                         <UserPlus className="h-3.5 w-3.5" aria-hidden />
                     </button>
                 </ActionIconTooltip>
             ) : null}
-            <ActionIconTooltip label="Transfer">
-                <button
-                    type="button"
-                    aria-label="Transfer"
-                    disabled={!encounterReady || dischargePending}
-                    onClick={open('transfer')}
-                    className={btnClass}
-                >
-                    <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden />
-                </button>
-            </ActionIconTooltip>
-            <ActionIconTooltip label={dischargeTip}>
-                <button
-                    type="button"
-                    aria-label={dischargeAria}
-                    disabled={!encounterReady || (!bedReadyForDischarge && !dischargePending)}
-                    onClick={startDischarge}
-                    className={btnClass}
-                >
-                    <DoorOpen className="h-3.5 w-3.5" aria-hidden />
-                </button>
-            </ActionIconTooltip>
+            {can('adt.transfer') ? (
+                <ActionIconTooltip label="Transfer">
+                    <button
+                        type="button"
+                        aria-label="Transfer"
+                        disabled={!encounterReady || dischargePending}
+                        onClick={open('transfer')}
+                        className={btnClass}
+                    >
+                        <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                </ActionIconTooltip>
+            ) : null}
+            {can('adt.discharge') ? (
+                <ActionIconTooltip label={dischargeTip}>
+                    <button
+                        type="button"
+                        aria-label={dischargeAria}
+                        disabled={!encounterReady || (!bedReadyForDischarge && !dischargePending)}
+                        onClick={startDischarge}
+                        className={btnClass}
+                    >
+                        <DoorOpen className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                </ActionIconTooltip>
+            ) : null}
         </div>
     ) : null;
 

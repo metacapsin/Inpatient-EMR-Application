@@ -442,6 +442,7 @@ const DischargeSummaryTabInner = forwardRef<DischargeSummaryTabHandle, Props>(fu
                         'Save draft'
                     )}
                 </AppButton>
+                {canSign ? (
                 <span className={cn('inline-flex', signTitle && 'cursor-help')} title={signTitle ?? undefined}>
                     <Button
                         type="button"
@@ -480,10 +481,8 @@ const DischargeSummaryTabInner = forwardRef<DischargeSummaryTabHandle, Props>(fu
                         )}
                     </Button>
                 </span>
+                ) : null}
             </div>
-            {!canEdit && !dischargeSummarySigned ? (
-                <p className="text-sm text-gray-500">Your role cannot edit the discharge summary.</p>
-            ) : null}
         </div>
     );
 });

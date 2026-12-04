@@ -2,18 +2,24 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { ApiError, badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole, requireClinicalRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { medLineSchema, medLineOut } from '../lib/medLine.js';
 import * as erx from '../lib/erx.js';
 
 export const medicationRouter = Router();
-const nurseOrMd = requireRole('physician', 'nurse');
-const medReaders = requireRole('physician', 'nurse', 'pharmacist');
-// SEC-17: signing/transmitting a prescription and dispensing via MAR are clinical attestations — an
-// admin account cannot do these on someone else's behalf, unlike every other requireRole() gate here.
-const prescriberSign = requireClinicalRole('physician');
-const prescriberTransmit = requireClinicalRole('physician', 'pharmacist');
-const dispensers = requireClinicalRole('pharmacist', 'physician');
+// RBAC Phase A: permission keys (lib/permissions.js, matrix §5). Physicians prescribe/sign,
+// nurses administer on the MAR, pharmacists verify/dispense, everyone clinical reads; signing,
+// dispensing and administering are attestations an admin never holds (SEC-17 lives in the map).
+const medReaders = requirePermission('meds.view');
+const marReaders = requirePermission('mar.view');
+const administrators = requirePermission('mar.administer');
+const prescribers = requirePermission('meds.prescribe');
+const prescriberSign = requirePermission('meds.sign');
+const prescriberTransmit = requirePermission('meds.sign', 'meds.verify');
+const prescriptionCancellers = requirePermission('meds.prescribe', 'meds.verify');
+const dispensers = requirePermission('meds.dispense');
+const medListEditors = requirePermission('medrec.edit');
+const pharmacyAdmins = requirePermission('settings.integrations');
 const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? undefined);
 const ts = z.string().datetime({ offset: true }).or(z.string().datetime({ local: true }));
 
@@ -35,7 +41,7 @@ medicationRouter.get('/api/patients/:patientId/medications', medReaders, h(async
     ok(res, r.rows.map(medOut));
 }));
 
-medicationRouter.post('/api/patients/:patientId/medications', requireRole('physician'), h(async (req, res) => {
+medicationRouter.post('/api/patients/:patientId/medications', prescribers, h(async (req, res) => {
     const b = parse(
         z.object({ name: z.string().trim().min(1).max(200), dose: z.string().max(100).optional(), route: z.string().max(50).optional(), frequency: z.string().max(100).optional(), nextScheduledTime: ts.optional() }),
         req.body,
@@ -48,7 +54,7 @@ medicationRouter.post('/api/patients/:patientId/medications', requireRole('physi
     created(res, medOut(r.rows[0]));
 }));
 
-medicationRouter.delete('/api/patients/:patientId/medications/:id', requireRole('physician'), h(async (req, res) => {
+medicationRouter.delete('/api/patients/:patientId/medications/:id', prescribers, h(async (req, res) => {
     const r = await query(`UPDATE medications SET is_active = false WHERE id = $1 AND patient_id = $2 AND tenant_id = $3`, [req.params.id, req.params.patientId, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Medication not found');
     res.json({ status: 'success', message: 'Medication discontinued' });
@@ -69,9 +75,9 @@ const marOut = (m) => ({
 const listMar = async (req, patientId) =>
     (await query(`SELECT * FROM mar_entries WHERE tenant_id = $1 AND patient_id = $2 ORDER BY scheduled_time`, [req.user.tenantId, patientId])).rows.map(marOut);
 
-medicationRouter.get('/api/mar/:patientId', medReaders, h(async (req, res) => ok(res, await listMar(req, req.params.patientId))));
+medicationRouter.get('/api/mar/:patientId', marReaders, h(async (req, res) => ok(res, await listMar(req, req.params.patientId))));
 
-medicationRouter.post('/api/mar', nurseOrMd, h(async (req, res) => {
+medicationRouter.post('/api/mar', administrators, h(async (req, res) => {
     const b = parse(
         z.object({
             patientId: z.string().min(1),
@@ -125,7 +131,7 @@ medicationRouter.get('/api/prn-stat/:patientId', medReaders, h(async (req, res) 
     ok(res, r.rows.map(prnOut));
 }));
 
-medicationRouter.post('/api/prn-stat', nurseOrMd, h(async (req, res) => {
+medicationRouter.post('/api/prn-stat', administrators, h(async (req, res) => {
     const b = parse(
         z.object({
             patientId: z.string().min(1),
@@ -234,7 +240,7 @@ medicationRouter.get('/api/prescriptions/by-id/:id', medReaders, h(async (req, r
 }));
 
 // POST /api/prescriptions → draft
-medicationRouter.post('/api/prescriptions', requireRole('physician'), h(async (req, res) => {
+medicationRouter.post('/api/prescriptions', prescribers, h(async (req, res) => {
     const b = parse(
         z.object({
             patientId: z.string().min(1),
@@ -297,7 +303,7 @@ medicationRouter.post('/api/prescriptions/:id/transmit', prescriberTransmit, h(a
 }));
 
 // POST /api/prescriptions/:id/print — paper fallback (signed → printed)
-medicationRouter.post('/api/prescriptions/:id/print', requireRole('physician', 'nurse', 'pharmacist'), h(async (req, res) => {
+medicationRouter.post('/api/prescriptions/:id/print', medReaders, h(async (req, res) => {
     await withTx(async (db) => {
         const rx = await loadRx(db, req, req.params.id, true);
         if (!['signed', 'error'].includes(rx.status)) throw conflict(`Only signed prescriptions can be printed (status: ${rx.status})`);
@@ -307,7 +313,7 @@ medicationRouter.post('/api/prescriptions/:id/print', requireRole('physician', '
 }));
 
 // POST /api/prescriptions/:id/cancel
-medicationRouter.post('/api/prescriptions/:id/cancel', requireRole('physician', 'pharmacist'), h(async (req, res) => {
+medicationRouter.post('/api/prescriptions/:id/cancel', prescriptionCancellers, h(async (req, res) => {
     const b = parse(z.object({ reason: z.string().max(500).optional() }), req.body ?? {});
     await withTx(async (db) => {
         const rx = await loadRx(db, req, req.params.id, true);
@@ -373,7 +379,7 @@ medicationRouter.get('/api/pharmacies', h(async (req, res) => {
     ok(res, r.rows.map(pharmacyOut));
 }));
 
-medicationRouter.post('/api/pharmacies', requireRole(), h(async (req, res) => {
+medicationRouter.post('/api/pharmacies', pharmacyAdmins, h(async (req, res) => {
     const b = parse(pharmacyBody, req.body);
     const r = await withTx(async (db) => {
         if (b.isDefault) await db.query('UPDATE pharmacies SET is_default = false WHERE tenant_id = $1', [req.user.tenantId]);
@@ -385,7 +391,7 @@ medicationRouter.post('/api/pharmacies', requireRole(), h(async (req, res) => {
     created(res, pharmacyOut(r.rows[0]));
 }));
 
-medicationRouter.put('/api/pharmacies/:id', requireRole(), h(async (req, res) => {
+medicationRouter.put('/api/pharmacies/:id', pharmacyAdmins, h(async (req, res) => {
     const b = parse(pharmacyBody.partial(), req.body);
     const r = await withTx(async (db) => {
         if (b.isDefault) await db.query('UPDATE pharmacies SET is_default = false WHERE tenant_id = $1 AND id <> $2', [req.user.tenantId, req.params.id]);
@@ -400,7 +406,7 @@ medicationRouter.put('/api/pharmacies/:id', requireRole(), h(async (req, res) =>
     ok(res, pharmacyOut(r.rows[0]));
 }));
 
-medicationRouter.delete('/api/pharmacies/:id', requireRole(), h(async (req, res) => {
+medicationRouter.delete('/api/pharmacies/:id', pharmacyAdmins, h(async (req, res) => {
     const r = await query('UPDATE pharmacies SET active = false, is_default = false, updated_at = now() WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Pharmacy not found');
     res.json({ status: 'success', message: 'Pharmacy deactivated' });
@@ -431,7 +437,7 @@ medicationRouter.get('/api/discharge/:patientId', medReaders, h(async (req, res)
     ok(res, dischargeOut(r.rows[0], { patientId: req.params.patientId }));
 }));
 
-medicationRouter.post('/api/discharge', nurseOrMd, h(async (req, res) => {
+medicationRouter.post('/api/discharge', medListEditors, h(async (req, res) => {
     const b = parse(dischargeBody.extend({ patientId: z.string().min(1) }), req.body);
     await assertPatient(req, b.patientId);
     const r = await query(
@@ -453,7 +459,7 @@ medicationRouter.get('/api/discharges/:encounterId/medications', medReaders, h(a
     ok(res, dischargeOut(null, { patientId: enc.rows[0].patient_id, encounterId: req.params.encounterId }));
 }));
 
-medicationRouter.post('/api/discharges/:encounterId/medications', nurseOrMd, h(async (req, res) => {
+medicationRouter.post('/api/discharges/:encounterId/medications', medListEditors, h(async (req, res) => {
     const b = parse(dischargeBody, req.body);
     const enc = (await query('SELECT patient_id, status FROM encounters WHERE id = $1 AND tenant_id = $2', [req.params.encounterId, req.user.tenantId])).rows[0];
     if (!enc) throw notFound('Encounter not found');

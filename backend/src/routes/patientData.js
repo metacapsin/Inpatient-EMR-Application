@@ -2,10 +2,15 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 
 export const patientDataRouter = Router();
-const clinical = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: vitals carry vitals.view/vitals.record; visitors and family contacts carry
+// patients.contacts.view/manage (matrix §5).
+const vitalsReaders = requirePermission('vitals.view');
+const vitalsRecorders = requirePermission('vitals.record');
+const contactReaders = requirePermission('patients.contacts.view');
+const contactEditors = requirePermission('patients.contacts.manage');
 
 async function assertPatient(req, patientId) {
     const r = await query('SELECT 1 FROM patients WHERE id = $1 AND tenant_id = $2', [patientId, req.user.tenantId]);
@@ -26,7 +31,7 @@ const metricOut = (m) => ({
     recordedAt: m.recorded_at.toISOString(),
 });
 
-patientDataRouter.post('/api/health/metrics/add', clinical, h(async (req, res) => {
+patientDataRouter.post('/api/health/metrics/add', vitalsRecorders, h(async (req, res) => {
     const b = parse(
         z.object({
             patientId: z.string().min(1),
@@ -47,7 +52,7 @@ patientDataRouter.post('/api/health/metrics/add', clinical, h(async (req, res) =
     created(res, metricOut(r.rows[0]));
 }));
 
-patientDataRouter.get('/api/health/metrics/patient/:patientId', clinical, h(async (req, res) => {
+patientDataRouter.get('/api/health/metrics/patient/:patientId', vitalsReaders, h(async (req, res) => {
     const r = await query(
         `SELECT * FROM health_metrics WHERE tenant_id = $1 AND patient_id = $2 ORDER BY recorded_at DESC LIMIT 1000`,
         [req.user.tenantId, req.params.patientId],
@@ -56,7 +61,7 @@ patientDataRouter.get('/api/health/metrics/patient/:patientId', clinical, h(asyn
 }));
 
 // Latest reading per metric type, keyed by metric type.
-patientDataRouter.get('/api/health/metrics/latest', clinical, h(async (req, res) => {
+patientDataRouter.get('/api/health/metrics/latest', vitalsReaders, h(async (req, res) => {
     const { patientId } = parse(z.object({ patientId: z.string().min(1) }), req.query);
     const r = await query(
         `SELECT DISTINCT ON (metric_type) * FROM health_metrics
@@ -66,7 +71,7 @@ patientDataRouter.get('/api/health/metrics/latest', clinical, h(async (req, res)
     ok(res, Object.fromEntries(r.rows.map((m) => [m.metric_type, metricOut(m)])));
 }));
 
-patientDataRouter.get('/api/health/metrics/trend', clinical, h(async (req, res) => {
+patientDataRouter.get('/api/health/metrics/trend', vitalsReaders, h(async (req, res) => {
     const q = parse(
         z.object({ patientId: z.string().min(1), metricType: z.enum(METRICS), period: z.coerce.number().int().min(1).max(365).default(30) }),
         req.query,
@@ -109,7 +114,7 @@ const visitorBody = z.object({
     status: z.string().trim().max(30).default('scheduled'),
 });
 
-patientDataRouter.get('/Visitors/getVisitorList', clinical, h(async (req, res) => {
+patientDataRouter.get('/Visitors/getVisitorList', contactReaders, h(async (req, res) => {
     const pid = req.query.patientId ?? req.query.PatientId;
     const params = [req.user.tenantId];
     let sql = 'SELECT * FROM visitors WHERE tenant_id = $1';
@@ -117,7 +122,7 @@ patientDataRouter.get('/Visitors/getVisitorList', clinical, h(async (req, res) =
     ok(res, (await query(`${sql} ORDER BY created_at DESC`, params)).rows.map(visitorOut));
 }));
 
-patientDataRouter.post('/Visitors/CreateVisitor', clinical, h(async (req, res) => {
+patientDataRouter.post('/Visitors/CreateVisitor', contactEditors, h(async (req, res) => {
     const b = parse(visitorBody, req.body);
     await assertPatient(req, b.patientId);
     const r = await query(
@@ -128,7 +133,7 @@ patientDataRouter.post('/Visitors/CreateVisitor', clinical, h(async (req, res) =
     created(res, visitorOut(r.rows[0]));
 }));
 
-patientDataRouter.put('/Visitors/updateVisitorById', clinical, h(async (req, res) => {
+patientDataRouter.put('/Visitors/updateVisitorById', contactEditors, h(async (req, res) => {
     const b = parse(visitorBody.extend({ id: z.string().optional(), _id: z.string().optional() }), req.body);
     const id = b.id ?? b._id;
     if (!id) throw parse(z.object({ id: z.string().min(1) }), {});
@@ -141,7 +146,7 @@ patientDataRouter.put('/Visitors/updateVisitorById', clinical, h(async (req, res
     ok(res, visitorOut(r.rows[0]));
 }));
 
-patientDataRouter.delete('/Visitors/deleteVisitorById/:id', clinical, h(async (req, res) => {
+patientDataRouter.delete('/Visitors/deleteVisitorById/:id', contactEditors, h(async (req, res) => {
     const r = await query('DELETE FROM visitors WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Visitor not found');
     res.json({ status: 'success', message: 'Visitor deleted' });
@@ -174,7 +179,7 @@ const familyBody = z.object({
     status: z.boolean().default(true),
 });
 
-patientDataRouter.get('/PatientFamily/getFamilyContactList', clinical, h(async (req, res) => {
+patientDataRouter.get('/PatientFamily/getFamilyContactList', contactReaders, h(async (req, res) => {
     const pid = req.query.patientId ?? req.query.PatientId;
     const params = [req.user.tenantId];
     let sql = 'SELECT * FROM family_contacts WHERE tenant_id = $1 AND is_active';
@@ -182,7 +187,7 @@ patientDataRouter.get('/PatientFamily/getFamilyContactList', clinical, h(async (
     ok(res, (await query(`${sql} ORDER BY is_emergency_contact DESC, created_at`, params)).rows.map(familyOut));
 }));
 
-patientDataRouter.post('/PatientFamily/CreateFamilyContact', clinical, h(async (req, res) => {
+patientDataRouter.post('/PatientFamily/CreateFamilyContact', contactEditors, h(async (req, res) => {
     const b = parse(familyBody, req.body);
     await assertPatient(req, b.patientId);
     const r = await query(
@@ -194,7 +199,7 @@ patientDataRouter.post('/PatientFamily/CreateFamilyContact', clinical, h(async (
     created(res, familyOut(r.rows[0]));
 }));
 
-patientDataRouter.put('/PatientFamily/updateFamilyContactById', clinical, h(async (req, res) => {
+patientDataRouter.put('/PatientFamily/updateFamilyContactById', contactEditors, h(async (req, res) => {
     const b = parse(familyBody.extend({ id: z.string().optional(), _id: z.string().optional() }), req.body);
     const id = b.id ?? b._id;
     if (!id) throw parse(z.object({ id: z.string().min(1) }), {});
@@ -208,7 +213,7 @@ patientDataRouter.put('/PatientFamily/updateFamilyContactById', clinical, h(asyn
     ok(res, familyOut(r.rows[0]));
 }));
 
-patientDataRouter.delete('/PatientFamily/deleteFamilyContactById/:id', clinical, h(async (req, res) => {
+patientDataRouter.delete('/PatientFamily/deleteFamilyContactById/:id', contactEditors, h(async (req, res) => {
     const r = await query('DELETE FROM family_contacts WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Family contact not found');
     res.json({ status: 'success', message: 'Family contact deleted' });

@@ -16,6 +16,8 @@ interface LiveAssignmentsHeaderControlsProps {
     nurses: NurseAssignmentRow[];
     totalPatients: number;
     onChange: (patch: Partial<LiveAssignmentsHeaderValue>) => void;
+    /** staffing.manage — changing the charge nurse persists the board, so the selector is read-only without it. */
+    canManage?: boolean;
 }
 
 export function LiveAssignmentsHeaderControls({
@@ -24,6 +26,7 @@ export function LiveAssignmentsHeaderControls({
     nurses,
     totalPatients,
     onChange,
+    canManage = true,
 }: LiveAssignmentsHeaderControlsProps) {
     const wardOptions = [
         { value: '', label: 'Select unit' },
@@ -74,16 +77,25 @@ export function LiveAssignmentsHeaderControls({
                 />
             </div>
             <div className="min-w-0 flex-1 md:min-w-[10rem] md:max-w-[16rem]">
-                <NewDropdown
-                    id="live-assign-charge"
-                    label="Charge nurse"
-                    options={chargeOptions}
-                    value={value.chargeNurseId}
-                    placeholder="Select charge"
-                    className="w-full"
-                    appendMenuToBody
-                    onChange={(v) => onChange({ chargeNurseId: String(v) })}
-                />
+                {canManage ? (
+                    <NewDropdown
+                        id="live-assign-charge"
+                        label="Charge nurse"
+                        options={chargeOptions}
+                        value={value.chargeNurseId}
+                        placeholder="Select charge"
+                        className="w-full"
+                        appendMenuToBody
+                        onChange={(v) => onChange({ chargeNurseId: String(v) })}
+                    />
+                ) : (
+                    <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Charge nurse</p>
+                        <p className="mt-1 text-sm font-medium text-gray-900 dark:text-white">
+                            {chargeOptions.find((o) => o.value === value.chargeNurseId)?.label ?? '—'}
+                        </p>
+                    </div>
+                )}
             </div>
             <div className="flex shrink-0 flex-col justify-end md:ml-auto">
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">

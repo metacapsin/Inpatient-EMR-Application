@@ -2,11 +2,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { badRequest, conflict, created, h, notFound, ok, parse, row, rows } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 
 export const problemsRouter = Router();
 
-const clinicalWriters = requireRole('physician', 'nurse');
+// RBAC Phase A: problems.view (physician, nurse, charge nurse, pharmacist, HIM, quality, admin) and
+// problems.write (physician, nurse, charge nurse).
+const problemReaders = requirePermission('problems.view');
+const clinicalWriters = requirePermission('problems.write');
 const STATUSES = ['active', 'inactive', 'resolved', 'entered_in_error'];
 const CHRONICITIES = ['acute', 'chronic'];
 // UB-04/CMS Present On Admission indicator set: Y yes, N no, U documentation insufficient to
@@ -77,7 +80,7 @@ problemsRouter.get('/api/icd10/search', h(async (req, res) => {
 }));
 
 // ------------------------------------------------------------ list problems
-problemsRouter.get('/api/patients/:patientId/problems', clinicalWriters, h(async (req, res) => {
+problemsRouter.get('/api/patients/:patientId/problems', problemReaders, h(async (req, res) => {
     await assertPatient(req, req.params.patientId);
     const includeResolved =
         String(req.query.includeResolved ?? '').toLowerCase() === 'true' ||

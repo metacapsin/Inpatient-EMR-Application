@@ -6,9 +6,7 @@ import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
 import { format } from 'date-fns';
 import { FaFlask } from 'react-icons/fa';
 import IconSearch from '../../components/Icon/IconSearch';
-import { useSelector } from 'react-redux';
-import type { IRootState } from '../../store';
-import { canNursingActions, normalizeRoles } from '../../features/clinical-workflows/clinicalRole';
+import { usePermissions } from '../../auth/usePermissions';
 import { LabOrderResultsPanel, LAB_STATUS_CLASS } from '../../components/labs/LabOrderResultsPanel';
 
 interface LabOrder {
@@ -38,9 +36,11 @@ const orDash = (v: unknown): string => {
 const LabOrders: React.FC = () => {
   const patientId = usePatientId();
   const { moduleSurfaceClass } = useFacesheetChartLayout();
-  const authRole = useSelector((s: IRootState) => s.auth.role);
-  const authUser = useSelector((s: IRootState) => s.auth.user);
-  const canClinical = canNursingActions(normalizeRoles(authRole, authUser));
+  // Mirrors labs.js: nurses/lab techs collect, lab techs enter results, physicians/nurses acknowledge.
+  const { can } = usePermissions();
+  const canCollect = can('labs.collect');
+  const canResult = can('labs.result.enter');
+  const canAcknowledge = can('labs.critical.acknowledge');
   const [labOrdersList, setLabOrdersList] = useState<LabOrder[]>([]);
   const [paginatedCardList, setPaginatedCardList] = useState<LabOrder[]>([]);
   const [filteredCardList, setFilteredCardList] = useState<LabOrder[]>([]);
@@ -310,9 +310,9 @@ const LabOrders: React.FC = () => {
                       accessionNumber={labOrder.accessionNumber}
                       specimenType={labOrder.specimenType}
                       collectedAt={labOrder.collectedAt}
-                      canCollect={canClinical}
-                      canResult={canClinical}
-                      canAcknowledge={canClinical}
+                      canCollect={canCollect}
+                      canResult={canResult}
+                      canAcknowledge={canAcknowledge}
                       onChanged={getPatientLabOrders}
                     />
                   </div>

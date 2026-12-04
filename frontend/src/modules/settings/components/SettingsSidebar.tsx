@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { useSelector } from 'react-redux';
 import { Search } from 'lucide-react';
 import {
     SETTINGS_NAV_ITEMS,
@@ -11,8 +10,7 @@ import {
     settingsSidebarClass,
     settingsSidebarLabelClass,
 } from '../../../styles/settingsPageClasses';
-import { hasRole } from '../../../components/auth/RoleGuard';
-import type { IRootState } from '../../../store';
+import { usePermissions } from '../../../auth/usePermissions';
 
 interface SettingsSidebarProps {
     activeId: SettingsNavId;
@@ -21,16 +19,16 @@ interface SettingsSidebarProps {
 
 export function SettingsSidebar({ activeId, onNavigate }: SettingsSidebarProps) {
     const [search, setSearch] = useState('');
-    const role = useSelector((state: IRootState) => state.auth.role);
+    const { canAny } = usePermissions();
 
     const filteredItems = useMemo(() => {
         const q = search.trim().toLowerCase();
         return SETTINGS_NAV_ITEMS.filter((item) => {
-            if (item.roles && !hasRole(role, item.roles)) return false;
+            if (!canAny(item.permission)) return false;
             if (!q) return true;
             return item.label.toLowerCase().includes(q) || item.description.toLowerCase().includes(q);
         });
-    }, [search, role]);
+    }, [search, canAny]);
 
     return (
         <aside className={settingsSidebarClass} aria-label="Settings navigation">

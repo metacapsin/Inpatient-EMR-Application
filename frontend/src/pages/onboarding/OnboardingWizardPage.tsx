@@ -5,10 +5,12 @@ import { Building2, UserPlus, CheckCircle2, ChevronRight } from 'lucide-react';
 import api, { userAPI } from '../../services/api';
 import AuthInputField from '../../components/auth/AuthInputField';
 import AuthButton from '../../components/auth/AuthButton';
+import { ROLES, ROLE_LABELS, type Role } from '../../auth/permissions';
 
 const STEPS = ['Facility setup', 'Invite staff', 'Done'] as const;
 
-const ROLE_OPTIONS = ['physician', 'nurse', 'pharmacist', 'billing', 'staff'] as const;
+/** Every department role except the administrator seat the wizard's own user already holds. */
+const ROLE_OPTIONS = ROLES.filter((r): r is Exclude<Role, 'admin'> => r !== 'admin');
 
 interface StaffInvite {
   email: string;
@@ -125,7 +127,7 @@ const OnboardingWizardPage = () => {
                 <UserPlus className="h-4 w-4 text-violet-600" />
                 <h2 className="text-sm font-semibold text-slate-800">Invite your staff</h2>
               </div>
-              <p className="text-xs text-slate-500">Optional — add a physician, nurse, or anyone else. Leave blank and continue to skip.</p>
+              <p className="text-xs text-slate-500">Optional — add physicians, nurses, lab and radiology staff, records, registration, billing or housekeeping. Leave blank and continue; you can manage everyone later in Settings → Users &amp; Roles.</p>
               {invites.map((inv, i) => (
                 <div key={i} className="grid grid-cols-[1fr_1fr_120px] gap-2">
                   <AuthInputField label={i === 0 ? 'Email' : ''} type="email" value={inv.email} onChange={(e) => updateInvite(i, { email: e.target.value })} />
@@ -139,7 +141,7 @@ const OnboardingWizardPage = () => {
                     >
                       {ROLE_OPTIONS.map((r) => (
                         <option key={r} value={r}>
-                          {r}
+                          {ROLE_LABELS[r]}
                         </option>
                       ))}
                     </select>

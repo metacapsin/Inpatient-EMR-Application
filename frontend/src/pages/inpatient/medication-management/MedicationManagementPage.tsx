@@ -9,7 +9,7 @@ import { PrnStatTab } from './PrnStatTab';
 import { PharmacyTab } from './PharmacyTab';
 import { DischargeMedsTab } from './DischargeMedsTab';
 import { ReconciliationTab } from './ReconciliationTab';
-import { canNursingActions, canSignPhysicianNote, normalizeRoles } from '../../../features/clinical-workflows/clinicalRole';
+import { usePermissions } from '../../../auth/usePermissions';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { CodeHeaderButton } from '../../../features/code-event/components/CodeHeaderButton';
 import type { IRootState } from '../../../store';
@@ -50,11 +50,16 @@ export default function MedicationManagementPage() {
     const [encountersLoading, setEncountersLoading] = useState(false);
 
     const adtSession = useSelector((s: IRootState) => selectAdtEncounter(s, patientId));
-    const authRole = useSelector((s: IRootState) => s.auth.role);
-    const authUser = useSelector((s: IRootState) => s.auth.user);
-    const rolesNorm = useMemo(() => normalizeRoles(authRole, authUser), [authRole, authUser]);
-    const canReconcile = canNursingActions(rolesNorm) || rolesNorm.includes('pharmacist');
-    const canPrescribe = canSignPhysicianNote(rolesNorm);
+    const { can } = usePermissions();
+    const canReconcile = can('medrec.complete');
+    const canEditMedRec = can('medrec.edit');
+    const canPrescribe = can('meds.prescribe');
+    const canSignRx = can('meds.sign');
+    const canTransmitRx = can('meds.sign', 'meds.verify');
+    const canPrintRx = can('meds.view');
+    const canCancelRx = can('meds.prescribe', 'meds.verify');
+    const canDispense = can('meds.dispense');
+    const canAdminister = can('mar.administer');
 
     const staffName = useMemo(() => displayStaffName(), []);
 
@@ -255,12 +260,22 @@ export default function MedicationManagementPage() {
                         ))}
                     </div>
 
-                    {tab === 'mar' ? <MarTab patientId={patientId} defaultGivenBy={staffName} /> : null}
-                    {tab === 'prn' ? <PrnStatTab patientId={patientId} defaultGivenBy={staffName} /> : null}
-                    {tab === 'reconciliation' ? <ReconciliationTab patientId={patientId} encounterId={encounterId.trim() || undefined} canEdit={canReconcile} /> : null}
-                    {tab === 'pharmacy' ? <PharmacyTab patientId={patientId} encounterId={encounterId.trim() || undefined} defaultDispensedBy={staffName} canPrescribe={canPrescribe} /> : null}
+                    {tab === 'mar' ? <MarTab patientId={patientId} defaultGivenBy={staffName} canAdminister={canAdminister} /> : null}
+                    {tab === 'prn' ? <PrnStatTab patientId={patientId} defaultGivenBy={staffName} canAdminister={canAdminister} /> : null}
+                    {tab === 'reconciliation' ? <ReconciliationTab patientId={patientId} encounterId={encounterId.trim() || undefined} canEdit={canEditMedRec} canComplete={canReconcile} /> : null}
+                    {tab === 'pharmacy' ? <PharmacyTab
+                            patientId={patientId}
+                            encounterId={encounterId.trim() || undefined}
+                            defaultDispensedBy={staffName}
+                            canPrescribe={canPrescribe}
+                            canSign={canSignRx}
+                            canTransmit={canTransmitRx}
+                            canPrint={canPrintRx}
+                            canCancel={canCancelRx}
+                            canDispense={canDispense}
+                        /> : null}
                     {tab === 'discharge' ? (
-                        <DischargeMedsTab patientId={patientId} encounterId={encounterId.trim() || undefined} />
+                        <DischargeMedsTab patientId={patientId} encounterId={encounterId.trim() || undefined} canEdit={canEditMedRec} />
                     ) : null}
                 </div>
             ) : (

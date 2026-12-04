@@ -33,7 +33,7 @@ export async function sweepUnacknowledgedCriticals() {
             // completely unescalated.
             await query(
                 `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata)
-                 SELECT $1, id, 'lab', 'critical_result_escalated', $2, $3::jsonb FROM users WHERE tenant_id = $1 AND is_active AND role IN ('physician','nurse')`,
+                 SELECT $1, id, 'lab', 'critical_result_escalated', $2, $3::jsonb FROM users WHERE tenant_id = $1 AND is_active AND role IN ('physician','nurse','charge_nurse')`,
                 [r.tenant_id, msg, metadata],
             );
         }

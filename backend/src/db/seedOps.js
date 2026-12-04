@@ -2,6 +2,40 @@
 // Idempotent: does nothing when the tenant already has service locations. Called by seed.js (fresh seed and re-runs).
 import bcrypt from 'bcryptjs';
 
+/**
+ * One demo login per department role (RBAC Phase A, A7). Password convention: every demo user shares
+ * SEED_ADMIN_PASSWORD from backend/.env (same as the original physician/nurse/pharmacist/billing
+ * users); the local part of the email is the department (lab@, radiology@, him@, charge@, beds@,
+ * evs@, quality@, registration@) on the admin's domain. Idempotent: existing emails are skipped, so
+ * re-running `npm run db:seed` on an already-seeded database adds the roles introduced later.
+ */
+export const ROLE_DEMO_USERS = [
+    ['charge', 'charge_nurse', 'Maria', 'Okafor'],
+    ['lab', 'lab_tech', 'Dev', 'Raman'],
+    ['radiology', 'radiology_tech', 'Lena', 'Fischer'],
+    ['him', 'him', 'Grace', 'Mwangi'],
+    ['registration', 'staff', 'Tom', 'Alvarez'],
+    ['beds', 'bed_manager', 'Nadia', 'Hussain'],
+    ['evs', 'evs', 'Luis', 'Ortega'],
+    ['quality', 'quality', 'Hana', 'Sato'],
+];
+
+export async function seedRoleUsers(db, tenantId, { password, domain }) {
+    const hash = await bcrypt.hash(password, 10);
+    let added = 0;
+    for (const [local, role, first, last] of ROLE_DEMO_USERS) {
+        const email = `${local}@${domain}`;
+        const exists = await db.query('SELECT 1 FROM users WHERE lower(email) = lower($1)', [email]);
+        if (exists.rowCount) continue;
+        await db.query(
+            'INSERT INTO users (tenant_id,email,username,password_hash,first_name,last_name,role) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+            [tenantId, email, local, hash, first, last, role],
+        );
+        added += 1;
+    }
+    return added;
+}
+
 export async function seedOpsDemo(db, tenantId, { password }) {
     if ((await db.query('SELECT 1 FROM service_locations WHERE tenant_id = $1', [tenantId])).rowCount) return false;
     const one = async (sql, params) => (await db.query(sql, params)).rows[0];

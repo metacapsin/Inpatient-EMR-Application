@@ -2,11 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { h, notFound, ok, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { isValidNpi } from '../lib/npi.js';
 
 export const tenantProfileRouter = Router();
-const admin = requireRole(); // admin always passes anyway; stated for clarity
+const admin = requirePermission('settings.facility'); // RBAC Phase A: practice information is facility administration
 
 // Regexes ported 1:1 from PracticeInformationCard.tsx so client and server agree.
 const namePattern = /^(?!\s)(?!.*\s$).+$/;

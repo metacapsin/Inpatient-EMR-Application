@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { ApiError, badRequest, conflict, h, notFound, ok, created, parse, row } from '../lib/http.js';
-import { requireRole, requireClinicalRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
+import { roleHas, orderTypeScopeForRole } from '../lib/permissions.js';
 import { checkInteractions, recordCdsAlerts } from '../lib/cds/check.js';
 import { requiresOverride } from '../lib/cds/policy.js';
 import { cdsOverrideSchema } from '../lib/cds/schemas.js';
@@ -15,12 +16,17 @@ const TERMINAL_STATUSES = ['completed', 'discontinued', 'cancelled'];
 // therapy_orders / procedure_orders / consult_orders / nursing_orders) plus a row in the `orders`
 // ledger that points at it, so every order type becomes queryable together by encounter.
 export const ordersRouter = Router();
-const readers = requireRole('physician', 'nurse', 'pharmacist');
-const writers = requireRole('physician', 'nurse');
+// RBAC Phase A: permission keys (lib/permissions.js). Physicians, nurses and charge nurses place
+// orders (verbal/telephone orders still need the physician co-sign below); pharmacists, lab and
+// radiology techs, quality and admin read; co-sign stays physician-only (SEC-17: admin excluded by map).
+const readers = requirePermission('orders.view');
+const writers = requirePermission('orders.place');
+const acknowledgers = requirePermission('orders.acknowledge');
+const cancellers = requirePermission('orders.cancel');
 // A verbal order's read-back is performed by whoever takes the call (nurse); the physician
 // co-sign that follows is a genuine clinical attestation — admin must not be able to do it on
 // someone else's behalf, same reasoning as clinical-note co-sign (SEC-17 family).
-const cosigners = requireClinicalRole('physician');
+const cosigners = requirePermission('orders.cosign');
 
 const optText = (max = 500) => z.string().trim().max(max).optional().nullable();
 const ts = z.string().datetime({ offset: true }).or(z.string().datetime({ local: true }));
@@ -297,7 +303,7 @@ ordersRouter.post('/api/orders', writers, h(async (req, res) => {
 
     // Radiology stays physician-only, same as /api/Radiology/order — the router-level gate above
     // is the union of what all order types allow, so this rule applies only here.
-    if (b.orderType === 'radiology' && req.user.role !== 'physician' && req.user.role !== 'admin') {
+    if (b.orderType === 'radiology' && !roleHas(req.user.role, 'orders.radiology.place')) {
         throw new ApiError(403, 'You do not have permission to perform this action');
     }
 
@@ -342,15 +348,27 @@ async function hydrateDetails(req, ledgerRows) {
     return ledgerRows.map((o) => ({ ...row(o), detail: row(detailById.get(`${o.order_type}:${o.ref_id}`)) ?? null }));
 }
 
+// RBAC Phase A (plan §3.4): department roles see only their slice of the ledger — lab techs lab
+// orders, radiology techs imaging orders, pharmacists medication orders — applied in SQL, not by the
+// client. `null` means unrestricted (every role that can place orders, admin, quality).
+const scopeSql = (req, params, column = 'order_type') => {
+    const scope = orderTypeScopeForRole(req.user.role);
+    if (!scope) return '';
+    params.push(scope);
+    return ` AND ${column} = ANY($${params.length}::text[])`;
+};
+
 ordersRouter.get('/api/encounters/:encounterId/orders', readers, h(async (req, res) => {
     const enc = await query('SELECT 1 FROM encounters WHERE id = $1 AND tenant_id = $2', [req.params.encounterId, req.user.tenantId]);
     if (!enc.rowCount) throw notFound('Encounter not found');
-    const ledger = await query('SELECT * FROM orders WHERE encounter_id = $1 AND tenant_id = $2 ORDER BY ordered_at DESC', [req.params.encounterId, req.user.tenantId]);
+    const params = [req.params.encounterId, req.user.tenantId];
+    const ledger = await query(`SELECT * FROM orders WHERE encounter_id = $1 AND tenant_id = $2${scopeSql(req, params)} ORDER BY ordered_at DESC`, params);
     ok(res, await hydrateDetails(req, ledger.rows));
 }));
 
 ordersRouter.get('/api/orders/:id', readers, h(async (req, res) => {
-    const r = await query('SELECT * FROM orders WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
+    const params = [req.params.id, req.user.tenantId];
+    const r = await query(`SELECT * FROM orders WHERE id = $1 AND tenant_id = $2${scopeSql(req, params)}`, params);
     if (!r.rowCount) throw notFound('Order not found');
     const [out] = await hydrateDetails(req, r.rows);
     ok(res, out);
@@ -381,7 +399,7 @@ ordersRouter.put('/api/orders/:id/status', writers, h(async (req, res) => {
 // Nurse (or physician/pharmacist) acknowledgement that an order was seen — not a clinical
 // attestation like co-sign, just an "I'm aware of this" flag the dashboard's Acknowledge action
 // actually has somewhere to call now (closes BUG-02).
-ordersRouter.post('/api/orders/:id/acknowledge', readers, h(async (req, res) => {
+ordersRouter.post('/api/orders/:id/acknowledge', acknowledgers, h(async (req, res) => {
     const out = await withTx(async (db) => {
         const o = await loadOrderForUpdate(db, req, req.params.id);
         if (o.status !== 'active') throw conflict('Only an active order can be acknowledged');
@@ -392,7 +410,7 @@ ordersRouter.post('/api/orders/:id/acknowledge', readers, h(async (req, res) => 
     ok(res, hydrated);
 }));
 // Same alias style the dashboard already expects.
-ordersRouter.post('/api/inpatient/orders/:id/acknowledge', readers, h(async (req, res) => {
+ordersRouter.post('/api/inpatient/orders/:id/acknowledge', acknowledgers, h(async (req, res) => {
     const out = await withTx(async (db) => {
         const o = await loadOrderForUpdate(db, req, req.params.id);
         if (o.status !== 'active') throw conflict('Only an active order can be acknowledged');
@@ -568,7 +586,7 @@ ordersRouter.post('/api/order-sets/:id/place', writers, h(async (req, res) => {
         const results = [];
         for (const item of items) {
             const orderBodyForItem = { ...row(item).detail, orderType: item.order_type, patientId: b.patientId, encounterId: b.encounterId };
-            if (item.order_type === 'radiology' && req.user.role !== 'physician' && req.user.role !== 'admin') {
+            if (item.order_type === 'radiology' && !roleHas(req.user.role, 'orders.radiology.place')) {
                 throw new ApiError(403, 'Only a physician can place the radiology order in this set');
             }
             const { refTable, detail, cdsAlerts, cdsOverrideReason } = await insertOrderDetail(db, req, orderBodyForItem);
@@ -729,6 +747,9 @@ ordersRouter.get('/api/inpatient/orders', readers, h(async (req, res) => {
     }
     if (q.dateFrom) add('o.ordered_at >= ?::date', q.dateFrom);
     if (q.dateTo) add(`o.ordered_at < (?::date + 1)`, q.dateTo);
+    // Department scoping (plan §3.4) is applied on top of whatever type filter the client asked for.
+    const roleScope = orderTypeScopeForRole(req.user.role);
+    if (roleScope) add('o.order_type = ANY(?::text[])', roleScope);
 
     // BUG-09: status/priority now filter in SQL too, so a unit with >2000 orders in the lookback
     // window can't silently drop matching older rows (and `total` is now the true matching count).
@@ -761,7 +782,7 @@ ordersRouter.get('/api/inpatient/orders', readers, h(async (req, res) => {
     ok(res, { items: items.slice(start, start + q.limit), total, page: q.page, limit: q.limit });
 }));
 
-ordersRouter.post('/api/inpatient/orders/:id/cancel', writers, h(async (req, res) => {
+ordersRouter.post('/api/inpatient/orders/:id/cancel', cancellers, h(async (req, res) => {
     const b = parse(z.object({ reason: optText(500) }), req.body);
     await withTx(async (db) => {
         const o = (await db.query('SELECT status FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [req.params.id, req.user.tenantId])).rows[0];

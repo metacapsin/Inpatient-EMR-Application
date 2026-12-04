@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
 import { useInfectionControl } from '../../contexts/InfectionControlContext';
 import usePatientId from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
+import { usePermissions } from '../../auth/usePermissions';
 import { haiEventFromInfectionChange } from '../../lib/haiEventFromInfection';
 import { hasFormErrors, validateInfectionForm } from '../../lib/infectionControlUtils';
 import { recordLocalHaiEvent } from '../../services/haiEvent.service';
@@ -34,6 +35,9 @@ export default function InfectionControlSection({ patientIdOverride }: Infection
     const encounter = useSelector((s: IRootState) => (patientId ? selectAdtEncounter(s, patientId) : null));
     const encounterId = encounter?.encounterId?.trim() || DEMO_ENCOUNTER;
     const { getByPatientId, addRecord, updateRecord, deleteRecord } = useInfectionControl();
+    const { can } = usePermissions();
+    // Infection records feed HAI events (POST /api/HAIEvent) — writes need quality.infection.write.
+    const canWrite = can('quality.infection.write');
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<InfectionRecord | null>(null);
@@ -144,14 +148,14 @@ export default function InfectionControlSection({ patientIdOverride }: Infection
 
     return (
         <div className={moduleRootClass}>
-            <InfectionHeader onAdd={openAdd} />
+            <InfectionHeader onAdd={canWrite ? openAdd : undefined} />
 
             {records.length === 0 ? (
                 <InfectionEmptyState />
             ) : (
                 <div className="space-y-3">
                     {records.map((record) => (
-                        <InfectionCard key={record.id} record={record} onEdit={openEdit} onDelete={handleDelete} />
+                        <InfectionCard key={record.id} record={record} onEdit={canWrite ? openEdit : undefined} onDelete={canWrite ? handleDelete : undefined} />
                     ))}
                 </div>
             )}
@@ -160,6 +164,8 @@ export default function InfectionControlSection({ patientIdOverride }: Infection
                 <HAIEncounterTimeline encounterId={encounterId} />
             </div>
 
+            {canWrite ? (
+                <>
             <AddInfectionModal open={modalOpen} editing={editing} onClose={closeModal} onSave={handleSave} />
 
             <ConfirmDialog
@@ -172,6 +178,8 @@ export default function InfectionControlSection({ patientIdOverride }: Infection
                 onCancel={() => setDeleteTarget(null)}
                 onConfirm={confirmDelete}
             />
+                </>
+            ) : null}
         </div>
     );
 }

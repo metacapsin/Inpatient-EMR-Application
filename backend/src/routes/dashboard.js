@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { query } from '../db/pool.js';
+import { requirePermission } from '../middleware/auth.js';
 import { h, notFound, ok } from '../lib/http.js';
 
 export const dashboardRouter = Router();
@@ -7,7 +8,8 @@ export const dashboardRouter = Router();
 const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? null);
 
 // Inpatient dashboard: KPIs, bed board and alerts derived from live beds/encounters.
-dashboardRouter.get('/dashboard/ipd', h(async (req, res) => {
+// RBAC Phase A: the operations board carries patient names per bed — an ADT view (matrix §5).
+dashboardRouter.get('/dashboard/ipd', requirePermission('adt.view'), h(async (req, res) => {
     const t = req.user.tenantId;
     const board = await query(
         `SELECT b.id AS bed_id, b.label, b.status AS bed_status, r.room_number, w.name AS ward_name,

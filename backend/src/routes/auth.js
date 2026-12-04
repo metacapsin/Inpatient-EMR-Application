@@ -6,8 +6,9 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { config, isProd, devTokensAllowed } from '../config.js';
 import { query, withTx } from '../db/pool.js';
-import { ApiError, conflict, forbidden, h, notFound, ok, parse, created } from '../lib/http.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { ApiError, badRequest, conflict, forbidden, h, notFound, ok, parse, created } from '../lib/http.js';
+import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { ROLES as PERMISSION_ROLES, ROLE_LABELS, ROLE_DEPARTMENTS, permissionsForRole, landingRouteForRole } from '../lib/permissions.js';
 import { isValidNpi } from '../lib/npi.js';
 import { recordAuditEvent } from '../lib/audit.js';
 import { sendEmail } from '../lib/email.js';
@@ -20,7 +21,8 @@ export const authRouter = Router();
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
-const ROLES = ['admin', 'physician', 'nurse', 'pharmacist', 'billing', 'staff'];
+// RBAC Phase A: the 13 department roles live in lib/permissions.js (single source of truth).
+const ROLES = [...PERMISSION_ROLES];
 /** Prescriber identity (e-prescribing): NPI with the real Luhn check digit; DEA = 2 letters + 7 digits. Blank clears. */
 const npiField = z.preprocess((v) => (v === null || v === undefined ? undefined : String(v).replace(/\D/g, '')), z.string().refine((s) => s === '' || isValidNpi(s), 'NPI check digit is invalid').optional());
 const deaField = z.preprocess((v) => (v === null || v === undefined ? undefined : String(v).trim().toUpperCase()), z.string().regex(/^$|^[A-Z]{2}\d{7}$/, 'DEA number must be 2 letters followed by 7 digits').optional());
@@ -79,10 +81,19 @@ function publicUser(u, tenant) {
         lastName: u.last_name,
         name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email,
         role: u.role,
+        roleLabel: ROLE_LABELS[u.role] ?? u.role,
+        department: ROLE_DEPARTMENTS[u.role] ?? null,
+        departmentId: u.department_id ?? null,
+        // RBAC Phase A (A4): the effective permission set and landing route ride on every profile /
+        // login payload so the frontend never re-derives the role map at runtime.
+        permissions: permissionsForRole(u.role),
+        landingRoute: landingRouteForRole(u.role),
         npi: u.npi ?? '',
         deaNumber: u.dea_number ?? '',
         preferences: u.preferences || {},
         mfaEnabled: Boolean(u.mfa_enabled),
+        isActive: u.is_active !== false,
+        createdAt: u.created_at instanceof Date ? u.created_at.toISOString() : u.created_at ?? null,
         tenant: { id: u.tenant_id, name: tenant?.name ?? u.tenant_name ?? '' },
         tenantId: u.tenant_id,
     };
@@ -531,14 +542,14 @@ authRouter.post(
     }),
 );
 
-authRouter.get(
-    '/auth/profile',
-    h(async (req, res) => {
-        const u = await loadUser('u.id = $1', [req.user.id]);
-        if (!u) throw notFound('User not found');
-        ok(res, publicUser(u));
-    }),
-);
+const meHandler = h(async (req, res) => {
+    const u = await loadUser('u.id = $1', [req.user.id]);
+    if (!u) throw notFound('User not found');
+    ok(res, publicUser(u));
+});
+// Both paths return the signed-in user with `permissions[]` and `landingRoute` (plan §3.4).
+authRouter.get('/auth/profile', meHandler);
+authRouter.get('/auth/me', meHandler);
 
 authRouter.put(
     '/auth/profile',
@@ -586,7 +597,7 @@ authRouter.get(
 // Wizard). Platform admins separately manage status/plan/enabledModules via /api/platform/tenants/:id.
 authRouter.put(
     '/tenants/current/onboarding-status',
-    requireRole(),
+    requirePermission('settings.facility'),
     h(async (req, res) => {
         const { onboardingStatus } = parse(z.object({ onboardingStatus: z.enum(['provisioned', 'in_progress', 'complete']) }), req.body);
         const t = (
@@ -598,11 +609,42 @@ authRouter.put(
 
 authRouter.put(
     '/tenants/current',
-    requireRole(),
+    requirePermission('settings.facility'),
     h(async (req, res) => {
         const { name } = parse(z.object({ name: z.string().trim().min(1).max(200) }), req.body);
         const t = (await query('UPDATE tenants SET name = $1 WHERE id = $2 RETURNING id, name', [name, req.user.tenantId])).rows[0];
         ok(res, { id: t.id, _id: t.id, name: t.name });
+    }),
+);
+
+// --- departments (RBAC Phase A; unit scoping itself is Phase D). Read by anyone who manages users
+// or the facility; written by the facility administrator.
+const departmentOut = (d) => ({ id: d.id, _id: d.id, name: d.name, type: d.type, createdAt: d.created_at });
+authRouter.get(
+    '/api/departments',
+    h(async (req, res) => {
+        const r = await query('SELECT * FROM departments WHERE tenant_id = $1 ORDER BY name', [req.user.tenantId]);
+        ok(res, r.rows.map(departmentOut));
+    }),
+);
+authRouter.post(
+    '/api/departments',
+    requirePermission('settings.facility'),
+    h(async (req, res) => {
+        const b = parse(
+            z.object({
+                name: z.string().trim().min(1).max(120),
+                type: z.enum([
+                    'medical_staff', 'nursing', 'pharmacy', 'laboratory', 'radiology', 'medical_records', 'patient_access',
+                    'bed_management', 'revenue_cycle', 'environmental_services', 'quality', 'administration', 'allied_health', 'other',
+                ]),
+            }),
+            req.body,
+        );
+        const dup = await query('SELECT 1 FROM departments WHERE tenant_id = $1 AND lower(name) = lower($2)', [req.user.tenantId, b.name]);
+        if (dup.rowCount) throw conflict('A department with this name already exists');
+        const r = await query('INSERT INTO departments (tenant_id, name, type) VALUES ($1,$2,$3) RETURNING *', [req.user.tenantId, b.name, b.type]);
+        created(res, departmentOut(r.rows[0]));
     }),
 );
 
@@ -615,8 +657,10 @@ const listUsers = h(async (req, res) => {
     );
     ok(res, r.rows.map((u) => publicUser(u)));
 });
-authRouter.get('/tenants/users', requireRole(), listUsers);
-authRouter.get('/subscription/users', requireRole(), listUsers);
+// RBAC Phase A: user administration is settings.users (admin).
+const userAdmins = requirePermission('settings.users');
+authRouter.get('/tenants/users', userAdmins, listUsers);
+authRouter.get('/subscription/users', userAdmins, listUsers);
 
 const userBody = z.object({
     email: z.string().trim().email(),
@@ -625,22 +669,32 @@ const userBody = z.object({
     firstName: z.string().trim().max(100).default(''),
     lastName: z.string().trim().max(100).default(''),
     role: z.enum(ROLES).default('nurse'),
+    departmentId: z.string().trim().min(1).nullable().optional(),
     npi: npiField,
     deaNumber: deaField,
 });
 
+/** A department id must belong to the caller's tenant; `null` clears the assignment. */
+async function resolveDepartmentId(req, departmentId) {
+    if (departmentId === undefined || departmentId === null) return departmentId ?? null;
+    const d = await query('SELECT id FROM departments WHERE id = $1 AND tenant_id = $2', [departmentId, req.user.tenantId]);
+    if (!d.rowCount) throw badRequest('Unknown department');
+    return departmentId;
+}
+
 authRouter.post(
     '/auth/register-user',
-    requireRole(),
+    userAdmins,
     h(async (req, res) => {
         const b = parse(userBody, req.body);
         const dup = await query('SELECT 1 FROM users WHERE lower(email)=lower($1) OR ($2::text IS NOT NULL AND lower(username)=lower($2))', [b.email, b.username ?? null]);
         if (dup.rowCount) throw conflict('An account with this email or username already exists');
+        const departmentId = await resolveDepartmentId(req, b.departmentId);
         const u = (
             await query(
-                `INSERT INTO users (tenant_id,email,username,password_hash,first_name,last_name,role,npi,dea_number)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-                [req.user.tenantId, b.email, b.username ?? null, await bcrypt.hash(b.password, 10), b.firstName, b.lastName, b.role, b.npi || null, b.deaNumber || null],
+                `INSERT INTO users (tenant_id,email,username,password_hash,first_name,last_name,role,npi,dea_number,department_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+                [req.user.tenantId, b.email, b.username ?? null, await bcrypt.hash(b.password, 10), b.firstName, b.lastName, b.role, b.npi || null, b.deaNumber || null, departmentId],
             )
         ).rows[0];
         await recordAuditEvent({
@@ -670,6 +724,7 @@ const updateUserBody = z.object({
     firstName: z.string().trim().max(100).optional(),
     lastName: z.string().trim().max(100).optional(),
     role: z.enum(ROLES).optional(),
+    departmentId: z.string().trim().min(1).nullable().optional(),
     npi: npiField,
     deaNumber: deaField,
     isActive: z.boolean().optional(),
@@ -678,6 +733,9 @@ const updateUserBody = z.object({
 const updateUser = h(async (req, res) => {
     const b = parse(updateUserBody, req.body);
     const hash = b.password ? await bcrypt.hash(b.password, 10) : null;
+    // undefined = leave untouched; null = clear; string = validated id (tri-state carried via $13/$14).
+    const departmentId = b.departmentId === undefined ? null : await resolveDepartmentId(req, b.departmentId);
+    const setDepartment = b.departmentId !== undefined;
     // A still-valid access token must stop working immediately on deactivation or a role change
     // (SEC-07), not at its own expiry — bumping token_version here does that (checked every request
     // in requireAuth). Password changes bump it too, for the same reason /auth/reset-password does.
@@ -687,9 +745,10 @@ const updateUser = h(async (req, res) => {
                 first_name = COALESCE($4,first_name), last_name = COALESCE($5,last_name), role = COALESCE($6,role),
                 is_active = COALESCE($7,is_active), npi = CASE WHEN $10::text IS NULL THEN npi ELSE NULLIF($10, '') END,
                 dea_number = CASE WHEN $11::text IS NULL THEN dea_number ELSE NULLIF($11, '') END,
-                token_version = CASE WHEN $12 THEN token_version + 1 ELSE token_version END, updated_at = now()
+                token_version = CASE WHEN $12 THEN token_version + 1 ELSE token_version END,
+                department_id = CASE WHEN $13 THEN $14::text ELSE department_id END, updated_at = now()
          WHERE id = $8 AND tenant_id = $9 RETURNING *`,
-        [b.email ?? null, b.username ?? null, hash, b.firstName ?? null, b.lastName ?? null, b.role ?? null, b.isActive ?? null, req.params.id, req.user.tenantId, b.npi ?? null, b.deaNumber ?? null, bumpTokenVersion],
+        [b.email ?? null, b.username ?? null, hash, b.firstName ?? null, b.lastName ?? null, b.role ?? null, b.isActive ?? null, req.params.id, req.user.tenantId, b.npi ?? null, b.deaNumber ?? null, bumpTokenVersion, setDepartment, departmentId],
     );
     if (!r.rowCount) throw notFound('User not found');
     if (b.isActive === false) {
@@ -713,12 +772,12 @@ const updateUser = h(async (req, res) => {
     });
     ok(res, publicUser(r.rows[0]));
 });
-authRouter.put('/auth/users/:id', requireRole(), updateUser);
-authRouter.put('/tenant/users/:id', requireRole(), updateUser);
+authRouter.put('/auth/users/:id', userAdmins, updateUser);
+authRouter.put('/tenant/users/:id', userAdmins, updateUser);
 
 authRouter.delete(
     '/auth/users/:id',
-    requireRole(),
+    userAdmins,
     h(async (req, res) => {
         if (req.params.id === req.user.id) throw forbidden('You cannot delete your own account');
         const r = await query('DELETE FROM users WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);

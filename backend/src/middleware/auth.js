@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { ApiError } from '../lib/http.js';
+import { permissionsForRole, roleHas } from '../lib/permissions.js';
 
 /**
  * Verifies the Bearer access token, sets req.user = { id, tenantId, role, name, email }, and loads
@@ -39,30 +40,34 @@ export async function requireAuth(req, _res, next) {
     if (row.tenant_status === 'suspended')
         return next(new ApiError(403, "This organization's account is suspended. Contact your administrator.", undefined, 'TENANT_SUSPENDED'));
     req.user.role = row.role;
+    // RBAC Phase A: the effective permission set rides on the request so route gates and audit code
+    // never re-derive it. Pure function of the (freshly reloaded) role — see lib/permissions.js.
+    req.user.permissions = permissionsForRole(row.role);
     req.tenant = { status: row.tenant_status, enabledModules: row.enabled_modules ?? [] };
     next();
 }
 
-/** Role gate: requireRole('admin','physician'). Admin always passes. */
-export const requireRole =
-    (...roles) =>
-    (req, _res, next) => {
-        if (req.user?.role === 'admin' || roles.includes(req.user?.role)) return next();
-        next(new ApiError(403, 'You do not have permission to perform this action'));
-    };
-
 /**
- * Like requireRole, but `admin` does NOT automatically pass (SEC-17). Reserved for the small set of
- * actions that require an actual clinical credential — signing a note, signing/transmitting a
- * prescription, dispensing via MAR, acknowledging a critical result, signing a discharge summary,
- * attesting medication reconciliation — where "administrator" is not itself a clinical qualification.
- * Everything else (user/tenant management, settings, and every other requireRole() gate in the app)
- * keeps the normal admin-bypass behavior; this is deliberately a separate, narrowly-applied export
- * rather than a change to requireRole itself.
+ * Permission gate (RBAC Phase A): requirePermission('labs.result.view') or, when any of several keys
+ * suffices, requirePermission('billing.cdi', 'billing.view'). Passes if the caller's role holds at
+ * least one of the listed keys in lib/permissions.js. There is deliberately NO admin bypass here —
+ * an administrator's reach (every *.view, all settings, non-clinical writes) comes from the map, and
+ * so does the SEC-17 exclusion of admin from clinical attestations. Calling it with no keys is a
+ * programming error and fails closed.
  */
-export const requireClinicalRole =
-    (...roles) =>
+export const requirePermission =
+    (...keys) =>
     (req, _res, next) => {
-        if (roles.includes(req.user?.role)) return next();
-        next(new ApiError(403, 'This action requires a clinical role — an administrator account cannot perform it.'));
+        const role = req.user?.role;
+        if (keys.length > 0 && keys.some((k) => roleHas(role, k))) return next();
+        next(
+            new ApiError(
+                403,
+                role === 'admin'
+                    ? 'This action requires a clinical role — an administrator account cannot perform it.'
+                    : 'You do not have permission to perform this action',
+                undefined,
+                'PERMISSION_DENIED',
+            ),
+        );
     };

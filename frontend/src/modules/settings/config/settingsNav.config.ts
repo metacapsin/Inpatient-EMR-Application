@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
-import { BellRing, Building2, ClipboardList, Pill, ShieldAlert, AppWindow, ScrollText, KeyRound } from 'lucide-react';
+import { BellRing, Building2, ClipboardList, Pill, ShieldAlert, AppWindow, ScrollText, KeyRound, UsersRound } from 'lucide-react';
 
-export type SettingsNavId = 'facility' | 'practice' | 'pharmacies' | 'careNotifications' | 'clinicalAlerts' | 'connectedApps' | 'auditTrail' | 'security';
+export type SettingsNavId = 'facility' | 'users' | 'practice' | 'pharmacies' | 'careNotifications' | 'clinicalAlerts' | 'connectedApps' | 'auditTrail' | 'security';
 
 export interface SettingsNavItem {
     id: SettingsNavId;
@@ -9,8 +9,9 @@ export interface SettingsNavItem {
     description: string;
     icon: LucideIcon;
     sectionId: string;
-    /** Roles that may see this item (admin always passes). Omit for items every role may see. */
-    roles?: readonly string[];
+    /** Permission key(s) required to see this item (any-of). Omit for items every signed-in user may
+     *  see — currently only Security, which manages the user's own MFA and sessions. */
+    permission?: string | readonly string[];
 }
 
 /** Scalable nav registry — add future modules here without restructuring the sidebar. */
@@ -21,6 +22,15 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
         description: 'Wards, rooms, beds & occupancy',
         icon: Building2,
         sectionId: 'settings-facility',
+        permission: 'settings.facility',
+    },
+    {
+        id: 'users',
+        label: 'Users & Roles',
+        description: 'Staff accounts, department roles & access',
+        icon: UsersRound,
+        sectionId: 'settings-users',
+        permission: 'settings.users',
     },
     {
         id: 'practice',
@@ -28,6 +38,7 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
         description: 'Organization profile & identifiers',
         icon: ClipboardList,
         sectionId: 'settings-practice',
+        permission: 'settings.facility',
     },
     {
         id: 'pharmacies',
@@ -35,6 +46,7 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
         description: 'e-Prescribing pharmacy directory',
         icon: Pill,
         sectionId: 'settings-pharmacies',
+        permission: 'settings.integrations',
     },
     {
         id: 'careNotifications',
@@ -42,8 +54,8 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
         description: 'ADT notifications to PCP / post-acute (CMS CoP)',
         icon: BellRing,
         sectionId: 'settings-care-notifications',
-        // SEC-05: matches the backend's requireRole('staff') gate on the ADT notification log/recipients.
-        roles: ['staff'],
+        // SEC-05: mirrors the adt.notifications.view gate on the ADT notification log/recipients.
+        permission: 'adt.notifications.view',
     },
     {
         id: 'clinicalAlerts',
@@ -51,6 +63,7 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
         description: 'Drug interaction severity policy (CDS)',
         icon: ShieldAlert,
         sectionId: 'settings-clinical-alerts',
+        permission: 'settings.facility',
     },
     {
         id: 'connectedApps',
@@ -58,6 +71,7 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
         description: 'SMART on FHIR third-party apps',
         icon: AppWindow,
         sectionId: 'settings-connected-apps',
+        permission: 'settings.integrations',
     },
     {
         id: 'auditTrail',
@@ -65,6 +79,7 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
         description: 'Who accessed or changed what, and when',
         icon: ScrollText,
         sectionId: 'settings-audit-trail',
+        permission: 'settings.audit',
     },
     {
         id: 'security',

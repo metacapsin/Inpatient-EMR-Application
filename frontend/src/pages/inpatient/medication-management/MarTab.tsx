@@ -8,9 +8,11 @@ import { Loader2 } from 'lucide-react';
 interface MarTabProps {
     patientId: string;
     defaultGivenBy: string;
+    /** Holds `mar.administer` — controls the Give action (POST /api/mar). */
+    canAdminister?: boolean;
 }
 
-export function MarTab({ patientId, defaultGivenBy }: MarTabProps) {
+export function MarTab({ patientId, defaultGivenBy, canAdminister = false }: MarTabProps) {
     const [medications, setMedications] = useState<PatientMedicationRow[]>([]);
     const [marRows, setMarRows] = useState<MarRow[]>([]);
     const [loading, setLoading] = useState(false);
@@ -158,7 +160,7 @@ export function MarTab({ patientId, defaultGivenBy }: MarTabProps) {
                                             </td>
                                             <td className="px-3 py-2">{r.givenBy || '—'}</td>
                                             <td className="px-3 py-2">
-                                                {r.status === 'due' ? (
+                                                {canAdminister && r.status === 'due' ? (
                                                     <button
                                                         type="button"
                                                         className="rounded bg-primary px-2 py-1 text-xs font-medium text-white"

@@ -19,6 +19,7 @@ import { appointmentAPI } from '../../services/api';
 import { cn } from '../../lib/utils';
 import NewDropdown from '../ui/NewDropdown';
 import SearchableSelect from '../ui/SearchableSelect';
+import { usePermissions } from '../../auth/usePermissions';
 import {
   NOTCHED_FIELD_FRAME_CLASS,
   NOTCHED_FIELD_LABEL_OVERLAY_CLASS,
@@ -121,6 +122,8 @@ const SCHEDULE_PANEL =
 
 export default function BookAppointment() {
   const navigate = useNavigate();
+  const { can } = usePermissions();
+  const canManage = can('appointments.manage'); // appointment create/update
   const [searchParams] = useSearchParams();
   const appointmentId = searchParams.get('appointmentId')?.trim() ?? '';
   const patientIdParam = searchParams.get('patientId')?.trim() ?? '';
@@ -861,13 +864,15 @@ export default function BookAppointment() {
           >
             Cancel
           </button>
-          <button
-            type="submit"
-            className="inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-md shadow-primary/25 transition-opacity hover:opacity-95 disabled:pointer-events-none disabled:opacity-50 dark:shadow-primary/20"
-            disabled={submitting}
-          >
-            {submitting ? 'Saving...' : isEditMode ? 'Update Appointment' : 'Create Appointment'}
-          </button>
+          {canManage ? (
+            <button
+              type="submit"
+              className="inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-md shadow-primary/25 transition-opacity hover:opacity-95 disabled:pointer-events-none disabled:opacity-50 dark:shadow-primary/20"
+              disabled={submitting}
+            >
+              {submitting ? 'Saving...' : isEditMode ? 'Update Appointment' : 'Create Appointment'}
+            </button>
+          ) : null}
         </div>
       </form>
     </div>

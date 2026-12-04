@@ -22,6 +22,7 @@ import { validateAmendmentReason, validateFlowsheetForSign } from '../validation
 import { MOCK_AUDIT, MOCK_VERSIONS } from '../data/mockNursingFlowsheet';
 import { toNursingFlowsheetApiPayload } from '../types/nursingFlowsheet.types';
 import { saveNursingFlowsheet } from '../../../services/nursingFlowsheet.service';
+import { usePermissions } from '../../../auth/usePermissions';
 
 interface NursingFlowsheetContextValue {
     state: FlowsheetRuntimeState;
@@ -37,7 +38,10 @@ interface NursingFlowsheetContextValue {
     openHistory: () => void;
     closeHistory: () => void;
     toastRef: React.RefObject<Toast | null>;
+    /** True when the chart is signed OR the role lacks `flowsheet.write` — all editors render disabled and no save is issued. */
     isChartLocked: boolean;
+    /** `flowsheet.write` — Save / Sign / Amend / I&O entry controls render only when true. */
+    canEdit: boolean;
 }
 
 const NursingFlowsheetContext = createContext<NursingFlowsheetContextValue | null>(null);
@@ -62,10 +66,13 @@ export function NursingFlowsheetProvider({ children, initialDocument }: Provider
     documentRef.current = state.document;
     const draftKey = flowsheetDraftStorageKey(state.document);
 
-    const isChartLocked = state.document.chartStatus === 'signed';
+    const { can } = usePermissions();
+    const canEdit = can('flowsheet.write');
+    const isChartLocked = state.document.chartStatus === 'signed' || !canEdit;
 
     const patchDocument = useCallback(
         (p: NursingFlowsheetPatch) => {
+            if (!canEdit) return;
             if (isChartLocked) {
                 toastRef.current?.show({
                     severity: 'warn',
@@ -77,7 +84,7 @@ export function NursingFlowsheetProvider({ children, initialDocument }: Provider
             }
             dispatch({ type: 'PATCH_DOCUMENT', payload: p });
         },
-        [isChartLocked]
+        [isChartLocked, canEdit]
     );
 
     const replaceIvLines = useCallback(
@@ -316,6 +323,7 @@ export function NursingFlowsheetProvider({ children, initialDocument }: Provider
             closeHistory,
             toastRef,
             isChartLocked,
+            canEdit,
         }),
         [
             state,
@@ -329,6 +337,7 @@ export function NursingFlowsheetProvider({ children, initialDocument }: Provider
             openHistory,
             closeHistory,
             isChartLocked,
+            canEdit,
         ]
     );
 

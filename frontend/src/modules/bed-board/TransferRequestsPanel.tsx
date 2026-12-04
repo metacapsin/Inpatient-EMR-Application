@@ -7,6 +7,7 @@ import { ArrowRightLeft } from 'lucide-react';
 import type { LiveBedBoardRow } from '../../types/liveBedBoard';
 import { PriorityChip } from '../../components/adt/TransferRequestForm';
 import { invalidateAdtSurfaces } from '../../lib/adtInvalidate';
+import { usePermissions } from '../../auth/usePermissions';
 import {
     cancelTransferRequest,
     fulfillTransferRequest,
@@ -76,6 +77,10 @@ function FulfilControls({ req, rows, busy, onFulfil }: { req: TransferRequest; r
 /** Open bed requests ranked by priority; fulfilling one performs the ADT transfer. */
 export function TransferRequestsPanel({ rows, loading }: TransferRequestsPanelProps) {
     const queryClient = useQueryClient();
+    const { can } = usePermissions();
+    // transfer-requests/:id/fulfill → adt.transfer; cancel → adt.transfer.request (or adt.transfer)
+    const canFulfil = can('adt.transfer');
+    const canCancel = can('adt.transfer.request', 'adt.transfer');
     const [pendingId, setPendingId] = useState<string | null>(null);
     const q = useQuery({
         queryKey: ['transfer-requests', 'open'],
@@ -138,7 +143,7 @@ export function TransferRequestsPanel({ rows, loading }: TransferRequestsPanelPr
                         <th className="px-2.5 py-2">Requested</th>
                         <th className="px-2.5 py-2">Reason</th>
                         <th className="px-2.5 py-2">Requested by</th>
-                        <th className="px-2.5 py-2 text-right">Fulfil</th>
+                        {canFulfil || canCancel ? <th className="px-2.5 py-2 text-right">Fulfil</th> : null}
                     </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100/90 dark:divide-white/[0.05]">
@@ -164,30 +169,36 @@ export function TransferRequestsPanel({ rows, loading }: TransferRequestsPanelPr
                                     {r.requestedByName ?? '—'}
                                     <div className="text-[10px] text-gray-500">{fmt(r.requestedAt)}</div>
                                 </td>
-                                <td className="px-2.5 py-2">
-                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                        <FulfilControls
-                                            req={r}
-                                            rows={rows}
-                                            busy={busy}
-                                            onFulfil={(bedId) => {
-                                                setPendingId(r.id);
-                                                fulfilMut.mutate({ id: r.id, bedId });
-                                            }}
-                                        />
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => {
-                                                setPendingId(r.id);
-                                                cancelMut.mutate(r.id);
-                                            }}
-                                            className="inline-flex h-7 items-center justify-center rounded-md border border-gray-200 bg-white px-2 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 disabled:opacity-50 dark:border-white/[0.08] dark:bg-[#1a1816] dark:text-gray-100"
-                                        >
-                                            Cancel
-                                        </button>
-                                    </div>
-                                </td>
+                                {canFulfil || canCancel ? (
+                                    <td className="px-2.5 py-2">
+                                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                            {canFulfil ? (
+                                                <FulfilControls
+                                                    req={r}
+                                                    rows={rows}
+                                                    busy={busy}
+                                                    onFulfil={(bedId) => {
+                                                        setPendingId(r.id);
+                                                        fulfilMut.mutate({ id: r.id, bedId });
+                                                    }}
+                                                />
+                                            ) : null}
+                                            {canCancel ? (
+                                                <button
+                                                    type="button"
+                                                    disabled={busy}
+                                                    onClick={() => {
+                                                        setPendingId(r.id);
+                                                        cancelMut.mutate(r.id);
+                                                    }}
+                                                    className="inline-flex h-7 items-center justify-center rounded-md border border-gray-200 bg-white px-2 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 disabled:opacity-50 dark:border-white/[0.08] dark:bg-[#1a1816] dark:text-gray-100"
+                                                >
+                                                    Cancel
+                                                </button>
+                                            ) : null}
+                                        </div>
+                                    </td>
+                                ) : null}
                             </tr>
                         );
                     })}

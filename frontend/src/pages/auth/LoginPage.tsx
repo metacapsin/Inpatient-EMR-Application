@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { Mail, Lock, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { loginUser, verifyMfaCode } from '../../store/authSlice';
 import type { AppDispatch, IRootState } from '../../store';
+import { landingRouteForRole } from '../../auth/permissions';
 import api from '../../services/api';
 import AuthCard from '../../components/auth/AuthCard';
 import AuthInputField from '../../components/auth/AuthInputField';
@@ -41,8 +42,9 @@ const loginCardClassName =
   'w-full max-w-[420px] rounded-xl border border-slate-200/80 bg-white p-8 sm:p-9 ' +
   'shadow-[0_1px_2px_rgba(15,23,42,0.05),0_4px_12px_rgba(15,23,42,0.06),0_16px_40px_-12px_rgba(15,23,42,0.08)]';
 
-/** Shared post-login redirect: brand-new tenants land in onboarding until their admin finishes setup. */
-async function redirectAfterLogin(role: string | null, navigate: ReturnType<typeof useNavigate>) {
+/** Shared post-login redirect: brand-new tenants land in onboarding until their admin finishes setup;
+ *  everyone else lands on their role's home route (profile `landingRoute`, RBAC Phase A). */
+async function redirectAfterLogin(role: string | null, landingRoute: string | null | undefined, navigate: ReturnType<typeof useNavigate>) {
   if (role === 'admin') {
     try {
       const tenant = (await api.get('/tenants/current')).data.data;
@@ -51,10 +53,10 @@ async function redirectAfterLogin(role: string | null, navigate: ReturnType<type
         return;
       }
     } catch {
-      // If the check fails, fall through to the normal dashboard redirect.
+      // If the check fails, fall through to the normal landing redirect.
     }
   }
-  navigate('/app/dashboard', { replace: true });
+  navigate(landingRoute || landingRouteForRole(role), { replace: true });
 }
 
 const LoginPage = () => {
@@ -81,11 +83,13 @@ const LoginPage = () => {
     },
   });
 
+  const landingRoute = useSelector((s: IRootState) => s.auth.landingRoute);
+  const storedRole = useSelector((s: IRootState) => s.auth.role);
   useEffect(() => {
     if (isTokenValid(token)) {
-      navigate('/app/dashboard', { replace: true });
+      navigate(landingRoute || landingRouteForRole(storedRole), { replace: true });
     }
-  }, [token, navigate]);
+  }, [token, navigate, landingRoute, storedRole]);
 
   const onSubmit = async (values: FormValues) => {
     const toastId = 'login';
@@ -103,7 +107,7 @@ const LoginPage = () => {
         return;
       }
       toast.success('Welcome back', { id: toastId });
-      await redirectAfterLogin(result.role, navigate);
+      await redirectAfterLogin(result.role, (result as { landingRoute?: string | null }).landingRoute, navigate);
     } catch (err: unknown) {
       const message =
         typeof err === 'string'
@@ -129,7 +133,7 @@ const LoginPage = () => {
         ),
       ).unwrap();
       toast.success('Welcome back', { id: toastId });
-      await redirectAfterLogin(result.role, navigate);
+      await redirectAfterLogin(result.role, (result as { landingRoute?: string | null }).landingRoute, navigate);
     } catch (err: unknown) {
       const message = typeof err === 'string' ? err : 'Invalid code';
       toast.error(message, { id: toastId, duration: 5000 });

@@ -14,10 +14,9 @@ import { Activity } from 'lucide-react';
 import { FaClipboardList } from 'react-icons/fa';
 import { IpdAlertsStrip } from '../components/ipd/IpdAlertsStrip';
 import { IpdCriticalResultsStrip } from '../components/ipd/IpdCriticalResultsStrip';
-import { useSelector } from 'react-redux';
-import type { IRootState } from '../store';
-import { canNursingActions, normalizeRoles } from '../features/clinical-workflows/clinicalRole';
 import { IpdPpeAlertStrip } from '../components/ipd/IpdPpeAlertStrip';
+import { usePermissions } from '../auth/usePermissions';
+import RoleQuickAccess from '../components/dashboard/RoleQuickAccess';
 import { StaffCoverageWidget } from '../components/ipd/StaffCoverageWidget';
 import { IpdBedBoardTable } from '../components/ipd/IpdBedBoardTable';
 import { IpdKpiRow } from '../components/ipd/IpdKpiRow';
@@ -60,9 +59,14 @@ const Dashboard: React.FC = () => {
     const [transferOpen, setTransferOpen] = useState(false);
     const [codeModalOpen, setCodeModalOpen] = useState(false);
     const { events: activeCodeEvents } = useActiveCodeEvents(DEFAULT_CODE_EVENT_UNIT_ID);
-    const authRole = useSelector((s: IRootState) => s.auth.role);
-    const authUser = useSelector((s: IRootState) => s.auth.user);
-    const canAckCritical = canNursingActions(normalizeRoles(authRole, authUser));
+    // RBAC Phase A: the inpatient operations board (bed board with patient names, census, critical
+    // results) is an ADT view. Roles without adt.view — pharmacist, lab/radiology techs, HIM, billing,
+    // housekeeping, quality — get a quick-access surface for the screens they can open instead, so
+    // the page never mounts a fetch the server will 403.
+    const { can } = usePermissions();
+    const canViewOperations = can('adt.view');
+    // Acknowledging a critical result is a clinical attestation (physician / nurse; never admin).
+    const canAckCritical = can('labs.critical.acknowledge');
 
     useEffect(() => {
         connectCodeEventWebSocket(DEFAULT_CODE_EVENT_UNIT_ID);
@@ -71,6 +75,7 @@ const Dashboard: React.FC = () => {
 
     const dashboardQuery = useQuery({
         queryKey: ['ipdDashboard'],
+        enabled: canViewOperations,
         queryFn: async () => {
             const result = await fetchIpdDashboard();
             if (!result.ok) throw new Error(result.message);
@@ -148,6 +153,10 @@ const Dashboard: React.FC = () => {
         },
         [transferMutation]
     );
+
+    if (!canViewOperations) {
+        return <RoleQuickAccess />;
+    }
 
     if (loading && payload.bedBoard.length === 0 && !payload.kpis.totalAdmittedPatients) {
         return (

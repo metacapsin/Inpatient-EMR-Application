@@ -132,22 +132,23 @@ test('problems: POA/principal require encounterId, one principal per encounter',
          ON CONFLICT (code) DO UPDATE SET description = EXCLUDED.description`,
     );
     const t = await newTenant('poa');
+    const md = await addUser(t, 'mdpoa', 'physician'); // Phase A: problem-list writes are clinical
     const { encounterId, patient } = await admitPatient(t.token, 'Poa');
 
-    const noEncounter = await call('POST', `/api/patients/${patient.id}/problems`, { token: t.token, body: { icd10Code: 'E11.9', poa: 'Y' } });
+    const noEncounter = await call('POST', `/api/patients/${patient.id}/problems`, { token: md.token, body: { icd10Code: 'E11.9', poa: 'Y' } });
     assert.equal(noEncounter.status, 400, 'poa without encounterId is rejected');
 
-    const first = await call('POST', `/api/patients/${patient.id}/problems`, { token: t.token, body: { icd10Code: 'E11.9', encounterId, poa: 'Y', isPrincipal: true } });
+    const first = await call('POST', `/api/patients/${patient.id}/problems`, { token: md.token, body: { icd10Code: 'E11.9', encounterId, poa: 'Y', isPrincipal: true } });
     assert.equal(first.status, 201, JSON.stringify(first.body));
     assert.equal(first.body.data.poa, 'Y');
     assert.equal(first.body.data.isPrincipal, true);
 
-    const second = await call('POST', `/api/patients/${patient.id}/problems`, { token: t.token, body: { icd10Code: 'I10', encounterId, isPrincipal: true } });
+    const second = await call('POST', `/api/patients/${patient.id}/problems`, { token: md.token, body: { icd10Code: 'I10', encounterId, isPrincipal: true } });
     assert.equal(second.status, 409, 'a second principal diagnosis on the same encounter is rejected');
 
-    const nonPrincipal = await call('POST', `/api/patients/${patient.id}/problems`, { token: t.token, body: { icd10Code: 'I10', encounterId } });
+    const nonPrincipal = await call('POST', `/api/patients/${patient.id}/problems`, { token: md.token, body: { icd10Code: 'I10', encounterId } });
     assert.equal(nonPrincipal.status, 201);
-    const promote = await call('PATCH', `/api/problems/${nonPrincipal.body.data.id}`, { token: t.token, body: { isPrincipal: true } });
+    const promote = await call('PATCH', `/api/problems/${nonPrincipal.body.data.id}`, { token: md.token, body: { isPrincipal: true } });
     assert.equal(promote.status, 409, 'PATCH promoting a second problem to principal is rejected the same way');
 });
 

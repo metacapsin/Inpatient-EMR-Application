@@ -2,15 +2,24 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { badRequest, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
+import { documentScopeForRole, BILLING_DOCUMENT_TYPE_PATTERNS } from '../lib/permissions.js';
 import { assertLabTransition } from './labs.js';
 import { ALLOWED_DOCUMENT_MIME_TYPES, matchesMagicBytes } from '../lib/documentSecurity.js';
 import { resolveLabTestCodes } from '../lib/labCatalog.js';
 
 // Patient record lists: documents, allergies, immunizations, history, lab orders, lab results.
 export const recordsRouter = Router();
-const clinical = requireRole('physician', 'nurse', 'staff');
-const prescriber = requireRole('physician', 'nurse');
+// RBAC Phase A: each record type carries its own view/write key (lib/permissions.js, matrix §5).
+const docReaders = requirePermission('documents.view');
+const docUploaders = requirePermission('documents.upload');
+const docDeleters = requirePermission('documents.delete');
+const allergyReaders = requirePermission('allergies.view');
+const allergyWriters = requirePermission('allergies.write');
+const historyReaders = requirePermission('history.view');
+const historyWriters = requirePermission('history.write');
+const labOrderReaders = requirePermission('labs.result.view', 'orders.view');
+const labOrderWriters = requirePermission('orders.place');
 
 async function assertPatient(req, patientId) {
     const r = await query('SELECT 1 FROM patients WHERE id = $1 AND tenant_id = $2', [patientId, req.user.tenantId]);
@@ -39,20 +48,30 @@ const docOut = (d) => ({
     fileURL: `/Patient/downloadDocument/${d.id}`,
 });
 const DOC_COLS = `id, patient_id, name, document_type, notes, mime_type, document_date, created_at, coalesce(octet_length(content),0) AS size`;
+// RBAC Phase A (plan §3.2): a view-only documents role (billing) sees the billing category only.
+// Appends a SQL fragment and its parameter; '' for roles that see the whole folder.
+const docScopeSql = (req, params) => {
+    if (documentScopeForRole(req.user.role) !== 'billing') return '';
+    params.push(BILLING_DOCUMENT_TYPE_PATTERNS.map((p) => `%${p}%`));
+    return ` AND document_type ILIKE ANY($${params.length}::text[])`;
+};
 
-recordsRouter.get('/Patient/getAllDocument/:patientId', clinical, h(async (req, res) => {
-    const r = await query(`SELECT ${DOC_COLS} FROM patient_documents WHERE tenant_id = $1 AND patient_id = $2 AND deleted_at IS NULL ORDER BY document_date DESC, created_at DESC`, [req.user.tenantId, req.params.patientId]);
+recordsRouter.get('/Patient/getAllDocument/:patientId', docReaders, h(async (req, res) => {
+    const params = [req.user.tenantId, req.params.patientId];
+    const r = await query(`SELECT ${DOC_COLS} FROM patient_documents WHERE tenant_id = $1 AND patient_id = $2 AND deleted_at IS NULL${docScopeSql(req, params)} ORDER BY document_date DESC, created_at DESC`, params);
     ok(res, r.rows.map(docOut));
 }));
 
-recordsRouter.get('/Patient/getDocumentById/:id', clinical, h(async (req, res) => {
-    const r = await query(`SELECT ${DOC_COLS} FROM patient_documents WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, [req.params.id, req.user.tenantId]);
+recordsRouter.get('/Patient/getDocumentById/:id', docReaders, h(async (req, res) => {
+    const params = [req.params.id, req.user.tenantId];
+    const r = await query(`SELECT ${DOC_COLS} FROM patient_documents WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL${docScopeSql(req, params)}`, params);
     if (!r.rowCount) throw notFound('Document not found');
     ok(res, docOut(r.rows[0]));
 }));
 
-recordsRouter.get('/Patient/downloadDocument/:id', clinical, h(async (req, res) => {
-    const r = await query('SELECT name, mime_type, content FROM patient_documents WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL', [req.params.id, req.user.tenantId]);
+recordsRouter.get('/Patient/downloadDocument/:id', docReaders, h(async (req, res) => {
+    const params = [req.params.id, req.user.tenantId];
+    const r = await query(`SELECT name, mime_type, content FROM patient_documents WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL${docScopeSql(req, params)}`, params);
     if (!r.rowCount) throw notFound('Document not found');
     if (!r.rows[0].content) throw notFound('This document has no stored file');
     res.set({
@@ -64,7 +83,7 @@ recordsRouter.get('/Patient/downloadDocument/:id', clinical, h(async (req, res) 
 }));
 
 // File bytes arrive base64-encoded (raw or as a data URL); the JSON body limit (2 MB) caps the file size.
-recordsRouter.post('/Patient/uploadDocument', clinical, h(async (req, res) => {
+recordsRouter.post('/Patient/uploadDocument', docUploaders, h(async (req, res) => {
     const b = parse(
         z.object({
             patientId: z.string().min(1),
@@ -107,7 +126,7 @@ recordsRouter.post('/Patient/uploadDocument', clinical, h(async (req, res) => {
 
 // SEC-18: soft delete — the row (and its content) stays, just hidden from reads, so a deletion is
 // recoverable and anything that already referenced this document by id doesn't dangle.
-recordsRouter.delete('/Patient/deleteDocumentById/:id', clinical, h(async (req, res) => {
+recordsRouter.delete('/Patient/deleteDocumentById/:id', docDeleters, h(async (req, res) => {
     const r = await query(
         `UPDATE patient_documents SET deleted_at = now(), deleted_by = $1 WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL`,
         [req.user.id, req.params.id, req.user.tenantId],
@@ -192,13 +211,13 @@ function allergyWriteValues(b) {
     };
 }
 
-recordsRouter.get('/Patient/getAllAllergyList', clinical, h(async (req, res) => {
+recordsRouter.get('/Patient/getAllAllergyList', allergyReaders, h(async (req, res) => {
     const { rcopiaID } = parse(z.object({ rcopiaID: z.string().min(1) }), req.query);
     const r = await query('SELECT * FROM patient_allergies WHERE tenant_id = $1 AND patient_id = $2 ORDER BY is_active DESC, created_at DESC', [req.user.tenantId, rcopiaID]);
     ok(res, r.rows.map(allergyOut));
 }));
 
-recordsRouter.post('/Patient/createAllergy', prescriber, h(async (req, res) => {
+recordsRouter.post('/Patient/createAllergy', allergyWriters, h(async (req, res) => {
     const b = parse(allergyBody, req.body);
     await assertPatient(req, b.patientId);
     const w = allergyWriteValues(b);
@@ -217,7 +236,7 @@ recordsRouter.post('/Patient/createAllergy', prescriber, h(async (req, res) => {
     created(res, allergyOut(r.rows[0]));
 }));
 
-recordsRouter.put('/Patient/updateAllergy/:id', prescriber, h(async (req, res) => {
+recordsRouter.put('/Patient/updateAllergy/:id', allergyWriters, h(async (req, res) => {
     const b = parse(allergyBody.omit({ patientId: true }), req.body);
     const w = allergyWriteValues(b);
     const r = await query(
@@ -237,7 +256,7 @@ recordsRouter.put('/Patient/updateAllergy/:id', prescriber, h(async (req, res) =
     ok(res, allergyOut(r.rows[0]));
 }));
 
-recordsRouter.delete('/Patient/deleteAllergy/:id', prescriber, h(async (req, res) => {
+recordsRouter.delete('/Patient/deleteAllergy/:id', allergyWriters, h(async (req, res) => {
     const r = await query('DELETE FROM patient_allergies WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Allergy not found');
     res.json({ status: 'success', message: 'Allergy deleted' });
@@ -279,18 +298,18 @@ const immBody = z.object({
     serviceLocation: optText(200),
 });
 
-recordsRouter.get('/Patient/getPatientImmunizationList/:patientId', clinical, h(async (req, res) => {
+recordsRouter.get('/Patient/getPatientImmunizationList/:patientId', historyReaders, h(async (req, res) => {
     const r = await query('SELECT * FROM patient_immunizations WHERE tenant_id = $1 AND patient_id = $2 ORDER BY ordered_date DESC NULLS LAST, created_at DESC', [req.user.tenantId, req.params.patientId]);
     ok(res, r.rows.map(immOut));
 }));
 
-recordsRouter.get('/Patient/getPatientImmunizationById/:id', clinical, h(async (req, res) => {
+recordsRouter.get('/Patient/getPatientImmunizationById/:id', historyReaders, h(async (req, res) => {
     const r = await query('SELECT * FROM patient_immunizations WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Immunization not found');
     ok(res, immOut(r.rows[0]));
 }));
 
-recordsRouter.get('/Patient/downloadImmunization/:id', clinical, h(async (req, res) => {
+recordsRouter.get('/Patient/downloadImmunization/:id', historyReaders, h(async (req, res) => {
     const r = await query('SELECT * FROM patient_immunizations WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Immunization not found');
     const i = immOut(r.rows[0]);
@@ -299,7 +318,7 @@ recordsRouter.get('/Patient/downloadImmunization/:id', clinical, h(async (req, r
     res.send(text);
 }));
 
-recordsRouter.post('/Patient/createImmunization', prescriber, h(async (req, res) => {
+recordsRouter.post('/Patient/createImmunization', historyWriters, h(async (req, res) => {
     const b = parse(immBody, req.body);
     await assertPatient(req, b.patientId);
     const r = await query(
@@ -312,7 +331,7 @@ recordsRouter.post('/Patient/createImmunization', prescriber, h(async (req, res)
     created(res, immOut(r.rows[0]));
 }));
 
-recordsRouter.delete('/Patient/deleteImmunization/:id', prescriber, h(async (req, res) => {
+recordsRouter.delete('/Patient/deleteImmunization/:id', historyWriters, h(async (req, res) => {
     const r = await query('DELETE FROM patient_immunizations WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Immunization not found');
     res.json({ status: 'success', message: 'Immunization deleted' });
@@ -345,18 +364,18 @@ recordsRouter.get('/Patient/getAllHistoryCategories', h(async (req, res) => {
     ok(res, r.rows.map((c) => ({ id: c.id, _id: c.id, name: c.name })));
 }));
 
-recordsRouter.get('/Patient/getAllPatientHistory/:patientId', clinical, h(async (req, res) => {
+recordsRouter.get('/Patient/getAllPatientHistory/:patientId', historyReaders, h(async (req, res) => {
     const r = await query(`${HIST_SELECT} WHERE x.tenant_id = $1 AND x.patient_id = $2 ORDER BY x.diagnosis_date DESC NULLS LAST, x.created_at DESC`, [req.user.tenantId, req.params.patientId]);
     ok(res, r.rows.map(histOut));
 }));
 
-recordsRouter.get('/Patient/getPatientHistoryById/:id', clinical, h(async (req, res) => {
+recordsRouter.get('/Patient/getPatientHistoryById/:id', historyReaders, h(async (req, res) => {
     const r = await query(`${HIST_SELECT} WHERE x.id = $1 AND x.tenant_id = $2`, [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('History record not found');
     ok(res, histOut(r.rows[0]));
 }));
 
-recordsRouter.post('/Patient/createPatientHistory', prescriber, h(async (req, res) => {
+recordsRouter.post('/Patient/createPatientHistory', historyWriters, h(async (req, res) => {
     const b = parse(
         z.object({
             patientId: z.string().min(1),
@@ -377,7 +396,7 @@ recordsRouter.post('/Patient/createPatientHistory', prescriber, h(async (req, re
     created(res, histOut((await query(`${HIST_SELECT} WHERE x.id = $1`, [r.rows[0].id])).rows[0]));
 }));
 
-recordsRouter.delete('/Patient/deletePatientHistory/:id', prescriber, h(async (req, res) => {
+recordsRouter.delete('/Patient/deletePatientHistory/:id', historyWriters, h(async (req, res) => {
     const r = await query('DELETE FROM patient_history WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('History record not found');
     res.json({ status: 'success', message: 'History record deleted' });
@@ -427,7 +446,7 @@ const labBody = z.object({
 });
 const LAB_STATUSES = ['Ordered', 'Collected', 'In Progress', 'Resulted', 'Cancelled'];
 
-recordsRouter.get('/lab-orders/by-patient/:patientId', clinical, h(async (req, res) => {
+recordsRouter.get('/lab-orders/by-patient/:patientId', labOrderReaders, h(async (req, res) => {
     const q = parse(z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(1000).default(20) }), req.query);
     const where = 'tenant_id = $1 AND patient_id = $2';
     const total = (await query(`SELECT count(*)::int AS n FROM lab_orders WHERE ${where}`, [req.user.tenantId, req.params.patientId])).rows[0].n;
@@ -435,13 +454,13 @@ recordsRouter.get('/lab-orders/by-patient/:patientId', clinical, h(async (req, r
     ok(res, { orders: r.rows.map(labOrderOut), total, page: q.page, limit: q.limit, totalPages: Math.max(1, Math.ceil(total / q.limit)) });
 }));
 
-recordsRouter.get('/lab-orders/:id', clinical, h(async (req, res) => {
+recordsRouter.get('/lab-orders/:id', labOrderReaders, h(async (req, res) => {
     const r = await query(`${LAB_ORDER_SELECT} WHERE lo.id = $1 AND lo.tenant_id = $2`, [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Lab order not found');
     ok(res, labOrderOut(r.rows[0]));
 }));
 
-recordsRouter.post('/lab-orders', prescriber, h(async (req, res) => {
+recordsRouter.post('/lab-orders', labOrderWriters, h(async (req, res) => {
     const b = parse(labBody, req.body);
     await assertPatient(req, b.patientId);
     if (b.encounterId && !(await query('SELECT 1 FROM encounters WHERE id = $1 AND tenant_id = $2 AND patient_id = $3', [b.encounterId, req.user.tenantId, b.patientId])).rowCount) throw notFound('Encounter not found for this patient');
@@ -458,7 +477,7 @@ recordsRouter.post('/lab-orders', prescriber, h(async (req, res) => {
     created(res, labOrderOut(r.rows[0]));
 }));
 
-recordsRouter.put('/lab-orders/:id', prescriber, h(async (req, res) => {
+recordsRouter.put('/lab-orders/:id', labOrderWriters, h(async (req, res) => {
     const b = parse(
         z.object({ orderStatus: z.enum(LAB_STATUSES).optional(), officeNotes: optText(2000), patientContactNotes: optText(2000), priority: z.enum(['Routine', 'Urgent', 'STAT']).optional(), clinicalIndication: optText(1000) }),
         req.body,

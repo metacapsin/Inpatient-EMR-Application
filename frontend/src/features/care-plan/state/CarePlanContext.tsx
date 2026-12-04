@@ -9,6 +9,7 @@ import {
     type ReactNode,
 } from 'react';
 import { toast } from 'sonner';
+import { usePermissions } from '../../../auth/usePermissions';
 import type {
     CarePlanDiagnosis,
     CarePlanDocument,
@@ -37,6 +38,8 @@ export type CarePlanSaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 type CarePlanContextValue = {
     patientId: string;
     encounterId: string;
+    /** `careplan.write` — every mutating control (create/update/goalStatus) renders only when true. */
+    canEdit: boolean;
     loading: boolean;
     plan: CarePlanDocument | null;
     selectedDiagnosisId: string | null;
@@ -93,6 +96,8 @@ export function CarePlanProvider({
     const [saveState, setSaveState] = useState<CarePlanSaveState>('idle');
     const [historySnapshots, setHistorySnapshots] = useState<CarePlanDocument[]>([]);
     const baselineRef = useRef('');
+    const { can } = usePermissions();
+    const canEdit = can('careplan.write');
 
     const suggestions = useMemo(
         () => suggestionsFromFlowsheetSignals(flowsheetSignals || {}),
@@ -339,6 +344,7 @@ export function CarePlanProvider({
     const value: CarePlanContextValue = {
         patientId,
         encounterId,
+        canEdit,
         loading,
         plan,
         selectedDiagnosisId,

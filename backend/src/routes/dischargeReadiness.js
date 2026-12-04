@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { ApiError, conflict, h, notFound, ok, parse } from '../lib/http.js';
-import { requireRole, requireClinicalRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { computeDischargeGates, ensureChecklist } from '../lib/dischargeGates.js';
 import { completedRecLines, keptLines } from '../lib/medRec.js';
 import { medLineText } from '../lib/medLine.js';
@@ -17,11 +17,13 @@ import { DISPOSITION_CODES, isValidDispositionCode } from '../lib/dispositionCod
  * `sections.<name>.available=false`.
  */
 export const dischargeReadinessRouter = Router();
-const physician = requireRole('physician');
-const nursing = requireRole('physician', 'nurse');
-// SEC-17: signing the discharge summary is a clinical attestation — unlike editing the draft
-// (still gated by `physician` above, which admin may do), an admin account cannot sign it.
-const summarySigner = requireClinicalRole('physician');
+// RBAC Phase A: the discharge summary is a physician note (draft = notes.physician.write, sign =
+// discharge.summary.sign, both physician-only); the nursing checklist is discharge.checklist
+// (physician, nurse, charge nurse); eligibility re-runs belong to registration/billing (matrix §5).
+const physician = requirePermission('notes.physician.write');
+const nursing = requirePermission('discharge.checklist');
+const summarySigner = requirePermission('discharge.summary.sign');
+const eligibilityRunners = requirePermission('billing.eligibility');
 const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? null);
 
 async function loadEncounter(req, id) {
@@ -231,7 +233,7 @@ dischargeReadinessRouter.post('/api/encounters/:id/discharge-checklist/seed', nu
 }));
 
 // POST /api/encounters/:id/eligibility — re-run 270/271 for the encounter's patient and refresh history
-dischargeReadinessRouter.post('/api/encounters/:id/eligibility', requireRole('billing', 'staff', 'nurse', 'physician'), h(async (req, res) => {
+dischargeReadinessRouter.post('/api/encounters/:id/eligibility', eligibilityRunners, h(async (req, res) => {
     const enc = await loadEncounter(req, req.params.id);
     const patient = await loadPatientOut(req.user.tenantId, enc.patient_id);
     if (!patient) throw notFound('Patient not found');

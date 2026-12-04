@@ -25,7 +25,7 @@ function resolveRecordedBy(user: IRootState['auth']['user']): { id: string; name
 export function IoTrackingTab({ patientId, encounterId }: IoTrackingTabProps) {
     const { moduleRootClass } = useFacesheetChartLayout();
     const authUser = useSelector((s: IRootState) => s.auth.user);
-    const { state, isChartLocked } = useNursingFlowsheet();
+    const { state, isChartLocked, canEdit } = useNursingFlowsheet();
     const tenantId = state.document.tenantId?.trim() || String(authUser?.tenant?.id ?? authUser?.tenantId ?? '');
     const shift = state.document.shiftType;
     const recorded = useMemo(() => resolveRecordedBy(authUser), [authUser]);
@@ -67,13 +67,13 @@ export function IoTrackingTab({ patientId, encounterId }: IoTrackingTabProps) {
                     />
                 </div>
 
-                {showEncounterHint ? (
+                {canEdit && showEncounterHint ? (
                     <p className="shrink-0 rounded-lg border border-amber-300/60 bg-amber-50/80 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100">
                         Admit or select an active encounter to document I&amp;O.
                     </p>
                 ) : null}
 
-                {isChartLocked ? (
+                {canEdit && state.document.chartStatus === 'signed' ? (
                     <p className="shrink-0 rounded-lg border border-gray-300/70 bg-gray-50/90 px-3 py-2 text-xs font-medium text-gray-800 dark:border-white/15 dark:bg-white/5 dark:text-gray-200">
                         This shift flowsheet is signed — I&amp;O entry is read-only until an amendment is opened.
                     </p>
@@ -84,6 +84,7 @@ export function IoTrackingTab({ patientId, encounterId }: IoTrackingTabProps) {
                         rows={timeline}
                         loading={timelineLoading && !timelineFetching}
                         disabled={disabled}
+                        canEdit={canEdit}
                         patientId={patientId}
                         encounterId={effectiveEncounterId}
                         tenantId={tenantId}

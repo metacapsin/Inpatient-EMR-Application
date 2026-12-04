@@ -1,5 +1,6 @@
 import React, { useState, useEffect, memo } from 'react';
 import { FaTimes } from 'react-icons/fa';
+import { usePermissions } from '../../auth/usePermissions';
 
 type Props = {
     open: boolean;
@@ -12,6 +13,8 @@ type Props = {
 function IpdTransferModalInner({ open, patientLabel, busy, onClose, onConfirm }: Props) {
     const [newBedId, setNewBedId] = useState('');
     const [reason, setReason] = useState('');
+    const { can } = usePermissions();
+    const canTransfer = can('adt.transfer'); // POST /api/transfers
 
     useEffect(() => {
         if (open) {
@@ -72,14 +75,16 @@ function IpdTransferModalInner({ open, patientLabel, busy, onClose, onConfirm }:
                     <button type="button" className="btn btn-outline-primary btn-sm" onClick={onClose} disabled={busy}>
                         Cancel
                     </button>
-                    <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={busy || !newBedId.trim()}
-                        onClick={() => onConfirm(newBedId.trim(), reason.trim())}
-                    >
-                        {busy ? 'Submitting…' : 'Confirm transfer'}
-                    </button>
+                    {canTransfer ? (
+                        <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={busy || !newBedId.trim()}
+                            onClick={() => onConfirm(newBedId.trim(), reason.trim())}
+                        >
+                            {busy ? 'Submitting…' : 'Confirm transfer'}
+                        </button>
+                    ) : null}
                 </div>
             </div>
         </div>

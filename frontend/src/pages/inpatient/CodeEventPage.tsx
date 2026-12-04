@@ -9,11 +9,14 @@ import { CodeTeamMembersPanel } from '../../features/code-event/components/CodeT
 import { CodeCloseEventPanel } from '../../features/code-event/components/CodeCloseEventPanel';
 import { CodeEventEmptyState } from '../../features/code-event/components/CodeEventEmptyState';
 import AppButton from '../../components/ui/AppButton';
+import { usePermissions } from '../../auth/usePermissions';
 
 export default function CodeEventPage() {
     const { eventId } = useParams<{ eventId: string }>();
     const navigate = useNavigate();
     const { event, loading, error, appendTimelineEntry, saveTeam, closeEvent, generateNote, saveNote } = useCodeEvent(eventId);
+    const { can } = usePermissions();
+    const canManage = can('codeevent.manage');
 
     if (loading && !event) {
         return (
@@ -39,7 +42,8 @@ export default function CodeEventPage() {
         );
     }
 
-    const readOnly = event.status === 'closed';
+    // Timeline / team / close / save-note all write to /api/CodeEvent — read-only without codeevent.manage.
+    const readOnly = event.status === 'closed' || !canManage;
 
     return (
         <div className="flex min-h-0 flex-1 flex-col">
@@ -79,7 +83,8 @@ export default function CodeEventPage() {
                         <CodeCloseEventPanel
                             calledAt={event.calledAt}
                             readOnly={readOnly}
-                            closed={readOnly}
+                            closed={event.status === 'closed'}
+                            canManage={canManage}
                             initial={{
                                 endTime: event.endTime ?? undefined,
                                 outcome: event.outcome ?? undefined,

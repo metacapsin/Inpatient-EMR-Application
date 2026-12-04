@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { h, ok, parse, rows } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { requirePlatformAuth } from '../middleware/platformAuth.js';
 
 export const auditEventsRouter = Router();
@@ -10,7 +10,8 @@ export const auditEventsRouter = Router();
 // this must be mounted alongside platformAdminRouter (before requireAuth), not in the post-auth list.
 export const platformAuditEventsRouter = Router();
 
-const admins = requireRole('admin');
+// RBAC Phase A: settings.audit — admin, and read access for HIM and quality (matrix §5).
+const admins = requirePermission('settings.audit');
 
 const filterSchema = z.object({
     patientId: z.string().trim().min(1).optional(),

@@ -4,6 +4,7 @@ import { ClipboardList, ClipboardPlus, HeartPulse, Pill, Plus, ScanLine, Soup, S
 import { toast } from 'sonner';
 import usePatientId from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
+import { usePermissions } from '../../auth/usePermissions';
 import type { IRootState } from '../../store';
 import { selectAdtEncounter } from '../../store/adtEncounterSlice';
 import { AppModal } from '../../components/shared/AppModal';
@@ -53,6 +54,11 @@ export default function UnifiedOrders() {
     const { moduleRootClass } = useFacesheetChartLayout();
     const session = useSelector((s: IRootState) => (patientId ? selectAdtEncounter(s, patientId) : null));
     const encounterId = session?.encounterId?.trim() || '';
+    const { can } = usePermissions();
+    const canPlace = can('orders.place');
+    const canPlaceRadiology = can('orders.radiology.place');
+    const canAcknowledge = can('orders.acknowledge');
+    const canCosign = can('orders.cosign');
 
     const [orders, setOrders] = useState<CpoeOrderRow[]>([]);
     const [loading, setLoading] = useState(true);
@@ -92,6 +98,7 @@ export default function UnifiedOrders() {
         () => orders.filter((o) => o.orderType === activeType),
         [orders, activeType],
     );
+    const canPlaceActiveType = activeType === 'radiology' ? canPlaceRadiology : canPlace;
 
     const askStatusChange = (order: CpoeOrderRow, status: StatusAction) => {
         setReasonInput('');
@@ -173,7 +180,7 @@ export default function UnifiedOrders() {
                         Place orders and review them by type for this encounter.
                     </p>
                 </div>
-                {orderSets.length && encounterId ? (
+                {canPlace && orderSets.length && encounterId ? (
                     <div className="flex items-center gap-1.5">
                         <select
                             className="h-8 rounded-md border border-gray-200/80 bg-white px-2 text-xs dark:border-white/[0.08] dark:bg-[#1a1816] dark:text-gray-100"
@@ -197,7 +204,7 @@ export default function UnifiedOrders() {
                 ) : null}
             </div>
 
-            {!encounterId ? (
+            {canPlace && !encounterId ? (
                 <p className="rounded-md border border-amber-200/80 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/40 dark:bg-amber-950/30 dark:text-amber-100">
                     This patient has no active encounter — admit the patient before placing orders.
                 </p>
@@ -222,6 +229,7 @@ export default function UnifiedOrders() {
                             </button>
                         ))}
                     </div>
+                    {canPlaceActiveType ? (
                     <button
                         type="button"
                         disabled={!encounterId}
@@ -231,6 +239,7 @@ export default function UnifiedOrders() {
                         <Plus className="h-3.5 w-3.5" aria-hidden />
                         Add {TYPE_TABS.find((t) => t.type === activeType)?.label}
                     </button>
+                    ) : null}
                 </div>
 
                 <OrdersTable
@@ -238,11 +247,16 @@ export default function UnifiedOrders() {
                     orders={filteredOrders}
                     loading={loading}
                     busyId={busyId}
+                    canPlace={canPlace}
+                    canPlaceRadiology={canPlaceRadiology}
+                    canAcknowledge={canAcknowledge}
+                    canCosign={canCosign}
                     onStatusChange={(o, status) => askStatusChange(o, status)}
                     onAction={(o, action) => void runAction(o, action)}
                 />
             </div>
 
+            {canPlaceActiveType ? (
             <AppModal
                 open={addOpen}
                 title={TAB_TITLE[activeType]}
@@ -263,6 +277,7 @@ export default function UnifiedOrders() {
                     />
                 ) : null}
             </AppModal>
+            ) : null}
 
             <ConfirmDialog
                 open={Boolean(statusConfirm)}

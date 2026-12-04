@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { query, withTx } from '../db/pool.js';
 import { h, notFound, ok, created, parse, badRequest, conflict } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { boss, QUEUES } from '../db/queue.js';
 import { runForPatient, runInline } from '../lib/eligibility.js';
 import { isEnabled as stediEnabled } from '../lib/stedi.js';
@@ -14,6 +14,8 @@ import {
 } from '../lib/uscdiCodes.js';
 
 export const patientsRouter = Router();
+// RBAC Phase A: reading the patient registry is patients.view (every role except housekeeping).
+const viewers = requirePermission('patients.view');
 
 /**
  * Runs real-time eligibility (Stedi 270/271) for a newly-registered patient's insurance slots and
@@ -217,7 +219,7 @@ const SORTS = {
 
 const AGE_RANGES = { '0-18': [0, 18], '0-17': [0, 17], '19-35': [19, 35], '19-64': [19, 64], '18-64': [18, 64], '65+': [65, 200] };
 
-patientsRouter.get('/Patient/getAllPatientListPaginated', h(async (req, res) => {
+patientsRouter.get('/Patient/getAllPatientListPaginated', viewers, h(async (req, res) => {
     const q = parse(
         z.object({
             page: z.coerce.number().int().min(1).default(1),
@@ -311,15 +313,15 @@ async function getDemographics(req, res) {
     });
 }
 
-patientsRouter.get('/Patient/getPatientById/:id', h(getOne));
-patientsRouter.get('/Patient/getPatientDemographics/:id', h(getDemographics));
-patientsRouter.get('/patient/getPatientByID/:id', h(getOne));
+patientsRouter.get('/Patient/getPatientById/:id', viewers, h(getOne));
+patientsRouter.get('/Patient/getPatientDemographics/:id', viewers, h(getDemographics));
+patientsRouter.get('/patient/getPatientByID/:id', viewers, h(getOne));
 
 /**
  * Soft duplicate check used by the registration form before it saves. Matches same last name + DOB,
  * or same first + last name, within the tenant. Advisory only — the caller may still register.
  */
-patientsRouter.get('/Patient/findDuplicates', h(async (req, res) => {
+patientsRouter.get('/Patient/findDuplicates', viewers, h(async (req, res) => {
     const q = parse(
         z.object({
             firstName: z.string().trim().max(100).optional(),
@@ -347,7 +349,7 @@ const DATA_URL_IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/
  * Profile photo. Stored inline in patients.profile_picture as a data URL — the repo has no object
  * storage yet; when it does, this handler swaps to "upload, store URL" without changing the contract.
  */
-patientsRouter.put('/Patient/updateProfilePicture/:id', requireRole('physician', 'nurse', 'staff'), h(async (req, res) => {
+patientsRouter.put('/Patient/updateProfilePicture/:id', requirePermission('patients.edit'), h(async (req, res) => {
     const b = parse(z.object({ profilePicture: z.string().max(1_400_000).regex(DATA_URL_IMAGE, 'profilePicture must be a base64 image data URL').nullable() }), req.body);
     const r = await query('UPDATE patients SET profile_picture = $1, updated_at = now() WHERE id = $2 AND tenant_id = $3 RETURNING id', [b.profilePicture, req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Patient not found');
@@ -552,7 +554,11 @@ async function writeNested(client, tenantId, patientId, b) {
     }
 }
 
-const clinicalWriters = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: registration (staff) and admin register/edit demographics; eligibility checks are
+// registration/billing work; soft-delete is admin-only (matrix §5).
+const registrars = requirePermission('patients.register');
+const editors = requirePermission('patients.edit');
+const eligibilityRunners = requirePermission('billing.eligibility');
 
 /** Next sequential MRN for a tenant; the upsert takes a row lock so concurrent callers serialize. */
 async function nextMrn(client, tenantId) {
@@ -565,7 +571,7 @@ async function nextMrn(client, tenantId) {
     return `MRN${String(r.rows[0].last_value).padStart(6, '0')}`;
 }
 
-patientsRouter.post('/Patient/createPatient', clinicalWriters, h(async (req, res) => {
+patientsRouter.post('/Patient/createPatient', registrars, h(async (req, res) => {
     const b = parse(createPatientBody, req.body);
     const tenantId = req.user.tenantId;
     // Unknown-patient path: a placeholder identity, never client-supplied — isUnknownPatient can only
@@ -636,15 +642,15 @@ async function updatePatient(req, res) {
     });
     ok(res, patientOut((await query(`${PATIENT_SELECT} WHERE p.id = $1`, [req.params.id])).rows[0]));
 }
-patientsRouter.put('/Patient/updatePatientById/:id', clinicalWriters, h(updatePatient));
+patientsRouter.put('/Patient/updatePatientById/:id', editors, h(updatePatient));
 // Same alias style as the three read URLs: the full-registration flow calls this name.
-patientsRouter.put('/Patient/updatePatientDetails/:id', clinicalWriters, h(updatePatient));
+patientsRouter.put('/Patient/updatePatientDetails/:id', editors, h(updatePatient));
 
 /**
  * Legacy alias kept for the first registration build: forwards to the real inline eligibility runner.
  * New callers should POST /Eligibility/checkInline (routes/eligibility.js).
  */
-patientsRouter.post('/Patient/verifyEligibility', clinicalWriters, h(async (req, res) => {
+patientsRouter.post('/Patient/verifyEligibility', eligibilityRunners, h(async (req, res) => {
     const b = parse(z.object({
         patientId: z.string().optional().nullable(),
         firstName: z.string().trim().min(1).max(100),
@@ -660,7 +666,7 @@ patientsRouter.post('/Patient/verifyEligibility', clinicalWriters, h(async (req,
 }));
 
 // Soft delete only: clinical records must be retained.
-patientsRouter.delete('/Patient/deletePatientById/:id', requireRole(), h(async (req, res) => {
+patientsRouter.delete('/Patient/deletePatientById/:id', requirePermission('patients.delete'), h(async (req, res) => {
     const active = await query(`SELECT 1 FROM encounters WHERE patient_id = $1 AND status <> 'discharged'`, [req.params.id]);
     if (active.rowCount) throw badRequest('Patient has an active admission; discharge before deactivating');
     const r = await query('UPDATE patients SET is_active = false, updated_at = now() WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);

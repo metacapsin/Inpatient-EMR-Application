@@ -25,6 +25,8 @@ interface DischargeMedsTabProps {
     patientId: string;
     /** Required for live save to POST /api/discharges/:encounterId/medications */
     encounterId?: string;
+    /** medrec.edit — without it the list renders read-only (no entry form / save). */
+    canEdit?: boolean;
 }
 
 const cellInputClassName =
@@ -69,7 +71,7 @@ function shouldShowFieldError(
     return (getTouchedAt(touchedFields, path) || submitCount > 0) && Boolean(getError(errors, path));
 }
 
-export function DischargeMedsTab({ patientId, encounterId }: DischargeMedsTabProps) {
+export function DischargeMedsTab({ patientId, encounterId, canEdit = false }: DischargeMedsTabProps) {
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -263,6 +265,41 @@ export function DischargeMedsTab({ patientId, encounterId }: DischargeMedsTabPro
                 <div className="flex items-center gap-2 text-gray-600">
                     <Loader2 className="h-6 w-6 animate-spin" />
                     Loading discharge list…
+                </div>
+            ) : !canEdit ? (
+                <div className="space-y-3">
+                    <div className="overflow-x-auto rounded-md border border-gray-200 dark:border-gray-700">
+                        <table className="min-w-[720px] w-full text-left text-sm">
+                            <thead className="bg-gray-50 dark:bg-gray-800/80">
+                                <tr>
+                                    <th className={`px-3 py-2 ${labelClassName}`}>Medication name</th>
+                                    <th className={`px-3 py-2 ${labelClassName}`}>Dose</th>
+                                    <th className={`px-3 py-2 ${labelClassName}`}>Frequency</th>
+                                    <th className={`px-3 py-2 ${labelClassName}`}>Duration</th>
+                                    <th className={`px-3 py-2 ${labelClassName}`}>Instructions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {formValues.medications.filter((m) => m.name?.trim()).length === 0 ? (
+                                    <tr><td colSpan={5} className="px-3 py-4 text-center text-gray-500">No discharge medications recorded.</td></tr>
+                                ) : null}
+                                {formValues.medications.filter((m) => m.name?.trim()).map((m, i) => (
+                                    <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
+                                        <td className="px-3 py-2 font-medium">{m.name}</td>
+                                        <td className="px-3 py-2">{m.dose || '—'}</td>
+                                        <td className="px-3 py-2">{m.frequency || '—'}</td>
+                                        <td className="px-3 py-2">{m.duration || '—'}</td>
+                                        <td className="px-3 py-2 text-xs text-gray-600 dark:text-gray-400">{m.instructions || '—'}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                    <dl className="grid gap-2 text-sm md:grid-cols-3">
+                        <div><dt className="text-xs text-gray-500">Prepared by</dt><dd>{formValues.preparedBy || '—'}</dd></div>
+                        <div><dt className="text-xs text-gray-500">Reviewed by</dt><dd>{formValues.reviewedBy || '—'}</dd></div>
+                        <div><dt className="text-xs text-gray-500">Counselling done</dt><dd>{formValues.counsellingDone ? 'Yes' : 'No'}</dd></div>
+                    </dl>
                 </div>
             ) : (
                 <form

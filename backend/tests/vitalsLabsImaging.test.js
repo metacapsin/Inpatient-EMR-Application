@@ -64,6 +64,7 @@ async function admitPatient(tk, label) {
 test('SAF-25: lab test catalog resolves code+specimen, multi-specimen collection, completion matches by code or name', async () => {
     const t = await newTenant('labcat');
     const rn = await addUser(t, 'labcatrn', 'nurse');
+    const lt = await addUser(t, 'labcatlt', 'lab_tech'); // Phase A: result entry is lab_tech work
     const { patient } = await admitPatient(t.token, 'Labcat');
 
     const create = await call('POST', '/lab-orders', {
@@ -99,21 +100,21 @@ test('SAF-25: lab test catalog resolves code+specimen, multi-specimen collection
 
     // Resulting CBC by its catalog code alone isn't enough — Urinalysis and Zinc are still pending.
     const r1 = await call('POST', `/lab-orders/${order.id}/results`, {
-        token: rn.token,
+        token: lt.token,
         body: { results: [{ testCode: 'CBC', testName: 'CBC', valueNum: 5 }] },
     });
     assert.equal(r1.status, 201, JSON.stringify(r1.body));
     assert.equal(r1.body.data.orderStatus, 'In Progress');
 
     const r2 = await call('POST', `/lab-orders/${order.id}/results`, {
-        token: rn.token,
+        token: lt.token,
         body: { results: [{ testCode: 'UA', testName: 'Urinalysis', valueText: 'Clear' }] },
     });
     assert.equal(r2.body.data.orderStatus, 'In Progress', 'Zinc (no catalog code) still pending');
 
     // Zinc has no catalog code, so it still matches by lowercased name — the pre-catalog behavior.
     const r3 = await call('POST', `/lab-orders/${order.id}/results`, {
-        token: rn.token,
+        token: lt.token,
         body: { results: [{ testName: 'Zinc', valueNum: 90, unit: 'mcg/dL' }] },
     });
     assert.equal(r3.body.data.orderStatus, 'Resulted', 'every ordered test now has a final result');

@@ -23,6 +23,16 @@ type ImagingOrdersTabProps = {
     loading: boolean;
     submitting: boolean;
     savingDraft: boolean;
+    /** orders.radiology.place — POST /api/Radiology/order (new order modal + draft). */
+    canPlace?: boolean;
+    /** orders.acknowledge — PUT …/acknowledge. */
+    canAcknowledge?: boolean;
+    /** imaging.result.finalize — PUT …/result. */
+    canResult?: boolean;
+    /** orders.cancel — PUT …/cancel. */
+    canCancel?: boolean;
+    /** imaging.critical.acknowledge — PUT …/critical. */
+    canMarkCritical?: boolean;
     onCreateOrder: (payload: CreateRadiologyOrderPayload) => Promise<void>;
     onSaveDraft: (form: RadiologyOrderFormValues) => Promise<void>;
     onCancelForm: () => void;
@@ -43,6 +53,11 @@ export function ImagingOrdersTab({
     loading,
     submitting,
     savingDraft,
+    canPlace = false,
+    canAcknowledge = false,
+    canResult = false,
+    canCancel = false,
+    canMarkCritical = false,
     onCreateOrder,
     onSaveDraft,
     onCancelForm,
@@ -63,7 +78,7 @@ export function ImagingOrdersTab({
 
     return (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2 py-1.5 lg:px-3">
-            {showEncounterWarning ? (
+            {canPlace && showEncounterWarning ? (
                 <p className="shrink-0 rounded-lg border border-amber-300/60 bg-amber-50/80 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100">
                     Admit or select an active encounter to place imaging orders.
                 </p>
@@ -75,12 +90,18 @@ export function ImagingOrdersTab({
                 orderedById={formContext?.orderedBy ?? ''}
                 onNewOrder={() => setOrderModalOpen(true)}
                 newOrderDisabled={disabled}
+                canPlace={canPlace}
+                canAcknowledge={canAcknowledge}
+                canResult={canResult}
+                canCancel={canCancel}
+                canMarkCritical={canMarkCritical}
                 onAcknowledge={onAcknowledge}
                 onCancel={onCancelOrder}
                 onSubmitResult={onSubmitResult}
                 onMarkCritical={(id, to) => onMarkCritical(id, to)}
             />
 
+            {canPlace ? (
             <AppModal
                 open={orderModalOpen}
                 title="New imaging order"
@@ -104,6 +125,7 @@ export function ImagingOrdersTab({
                     onSaved={closeOrderModal}
                 />
             </AppModal>
+            ) : null}
         </div>
     );
 }

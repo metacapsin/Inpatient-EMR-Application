@@ -2,10 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { badRequest, conflict, h, notFound, ok, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 
 export const consentRouter = Router();
-const clinical = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: capturing/signing/revoking a consent is consents.capture (registration, nurses,
+// charge nurses, admin); reads stay open to any authenticated staff as before.
+const clinical = requirePermission('consents.capture');
 
 const REQUIRED_DISCHARGE_CONSENTS = ['General Treatment', 'HIPAA NPP'];
 const CONSENT_TYPES = ['General Treatment', 'Surgery', 'Anesthesia', 'Blood Products', 'Research', 'HIPAA NPP', 'Procedure-Specific', 'Telemedicine'];

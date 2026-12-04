@@ -224,6 +224,7 @@ test('facility CRUD, patients, ADT flow and bed board', async () => {
 test('visitors, family contacts and vitals', async () => {
     const t = await newTenant('vis');
     const tk = t.token;
+    const rn = await addUser(t, 'rnvis', 'nurse'); // Phase A: vitals are recorded by clinical staff, not admin
     const p = (await call('POST', '/Patient/createPatient', { token: tk, body: { firstName: 'Vi', lastName: 'Sitor', dOB: '1960-01-01', sex: 'F' } })).body.data;
 
     const v = (await call('POST', '/Visitors/CreateVisitor', { token: tk, body: { patientId: p.id, firstName: 'Eleanor', checkInAt: new Date().toISOString(), checkOutAt: '', restrictions: '', status: 'checked-in' } })).body.data;
@@ -243,7 +244,7 @@ test('visitors, family contacts and vitals', async () => {
     assert.equal((await call('DELETE', `/PatientFamily/deleteFamilyContactById/${fam.id}`, { token: tk })).status, 200);
 
     // vitals
-    const add = (metricType, valuePrimary, extra = {}) => call('POST', '/api/health/metrics/add', { token: tk, body: { patientId: p.id, metricType, valuePrimary, unit: 'u', ...extra } });
+    const add = (metricType, valuePrimary, extra = {}) => call('POST', '/api/health/metrics/add', { token: rn.token, body: { patientId: p.id, metricType, valuePrimary, unit: 'u', ...extra } });
     assert.equal((await add('blood_pressure', 120, { valueSecondary: 80 })).status, 201);
     assert.equal((await add('heart_rate', 72)).status, 201);
     assert.equal((await add('heart_rate', 90)).status, 201);
@@ -259,6 +260,9 @@ test('visitors, family contacts and vitals', async () => {
 test('care plan, I/O, consents, flowsheet, HAI', async () => {
     const t = await newTenant('clin');
     const tk = t.token;
+    // Phase A matrix: care plans, I&O, flowsheets and HAI events are nursing/clinical writes; the
+    // admin token keeps the reads and the consent capture (a registration/admin function).
+    const rn = await addUser(t, 'rncareplan', 'nurse');
     const ward = (await call('POST', '/Wards/CreateWard', { token: tk, body: { name: 'W' } })).body.data;
     const room = (await call('POST', '/Rooms/CreateRoom', { token: tk, body: { wardId: ward.id, roomNumber: '1' } })).body.data;
     const bed = (await call('POST', '/Beds/CreateBed', { token: tk, body: { roomId: room.id, bedLabel: 'B' } })).body.data;
@@ -269,25 +273,25 @@ test('care plan, I/O, consents, flowsheet, HAI', async () => {
     const none = (await call('GET', `/api/CarePlan/${enc}`, { token: tk })).body.data;
     assert.equal(none.version, 0);
     const dx = { nandaCode: '00146', nandaLabel: 'Risk for Falls', goals: [{ statement: 'No falls', targetDate: '2099-01-01' }], interventions: [{ text: 'Bed alarm' }] };
-    assert.equal((await call('POST', '/api/CarePlan/create', { token: tk, body: { patientId: p.id, encounterId: enc, diagnoses: [] } })).status, 400);
-    assert.equal((await call('POST', '/api/CarePlan/create', { token: tk, body: { patientId: p.id, encounterId: enc, diagnoses: [{ ...dx, goals: [{ statement: 'old', targetDate: '2000-01-01' }] }] } })).status, 400, 'past target date');
-    const plan = await call('POST', '/api/CarePlan/create', { token: tk, body: { patientId: p.id, encounterId: enc, diagnoses: [dx] } });
+    assert.equal((await call('POST', '/api/CarePlan/create', { token: rn.token, body: { patientId: p.id, encounterId: enc, diagnoses: [] } })).status, 400);
+    assert.equal((await call('POST', '/api/CarePlan/create', { token: rn.token, body: { patientId: p.id, encounterId: enc, diagnoses: [{ ...dx, goals: [{ statement: 'old', targetDate: '2000-01-01' }] }] } })).status, 400, 'past target date');
+    const plan = await call('POST', '/api/CarePlan/create', { token: rn.token, body: { patientId: p.id, encounterId: enc, diagnoses: [dx] } });
     assert.equal(plan.status, 201, JSON.stringify(plan.body));
-    assert.equal((await call('POST', '/api/CarePlan/create', { token: tk, body: { patientId: p.id, encounterId: enc, diagnoses: [dx] } })).status, 409);
+    assert.equal((await call('POST', '/api/CarePlan/create', { token: rn.token, body: { patientId: p.id, encounterId: enc, diagnoses: [dx] } })).status, 409);
     const planId = plan.body.data.id;
     const goal = plan.body.data.diagnoses[0].goals[0];
-    const gs = await call('PUT', `/api/CarePlan/${planId}/goalStatus`, { token: tk, body: { diagnosisId: plan.body.data.diagnoses[0].id, goalId: goal.id, status: 'Met', evaluationNote: 'done' } });
+    const gs = await call('PUT', `/api/CarePlan/${planId}/goalStatus`, { token: rn.token, body: { diagnosisId: plan.body.data.diagnoses[0].id, goalId: goal.id, status: 'Met', evaluationNote: 'done' } });
     assert.equal(gs.body.data.diagnoses[0].goals[0].status, 'Met');
     assert.equal(gs.body.data.version, 2);
-    const up = await call('PUT', `/api/CarePlan/${planId}`, { token: tk, body: { encounterId: enc, diagnoses: gs.body.data.diagnoses, interdisciplinaryNotes: 'rounds ok' } });
+    const up = await call('PUT', `/api/CarePlan/${planId}`, { token: rn.token, body: { encounterId: enc, diagnoses: gs.body.data.diagnoses, interdisciplinaryNotes: 'rounds ok' } });
     assert.equal(up.body.data.version, 3);
     assert.equal(up.body.data.interdisciplinaryNotes, 'rounds ok');
-    assert.equal((await call('PUT', `/api/CarePlan/${planId}`, { token: tk, body: { encounterId: 'other' } })).status, 403);
+    assert.equal((await call('PUT', `/api/CarePlan/${planId}`, { token: rn.token, body: { encounterId: 'other' } })).status, 403);
     assert.ok((await call('GET', '/api/CarePlan/nanda/search?q=falls', { token: tk })).body.data.length >= 0);
 
     // I/O
     const now = new Date().toISOString();
-    const io = (b) => call('POST', '/api/IORecord/add', { token: tk, body: { patientId: p.id, encounterId: enc, recordedAt: now, ...b } });
+    const io = (b) => call('POST', '/api/IORecord/add', { token: rn.token, body: { patientId: p.id, encounterId: enc, recordedAt: now, ...b } });
     assert.equal((await io({ recordType: 'Intake', intakeCategory: 'IV', fluidType: 'NS', volumeMl: 1000 })).status, 201);
     assert.equal((await io({ recordType: 'Output', outputCategory: 'Urine', volumeMl: 400 })).status, 201);
     assert.equal((await io({ recordType: 'Output', outputCategory: 'Urine', volumeMl: -5 })).status, 400);
@@ -323,20 +327,20 @@ test('care plan, I/O, consents, flowsheet, HAI', async () => {
     // flowsheet
     const fs = { patientId: p.id, encounterId: enc, shiftDate: '2026-05-13', shiftType: 'Day', neurological: { loc: 'Alert' }, pain: { score: 3 }, signedBy: null, signedAt: null };
     assert.equal((await call('GET', `/api/NursingFlowsheet/${enc}`, { token: tk })).status, 404);
-    const f1 = (await call('POST', '/api/NursingFlowsheet/save', { token: tk, body: fs })).body.data;
+    const f1 = (await call('POST', '/api/NursingFlowsheet/save', { token: rn.token, body: fs })).body.data;
     assert.equal(f1.version, 1);
-    const f2 = (await call('POST', '/api/NursingFlowsheet/save', { token: tk, body: { ...fs, pain: { score: 5 } } })).body.data;
+    const f2 = (await call('POST', '/api/NursingFlowsheet/save', { token: rn.token, body: { ...fs, pain: { score: 5 } } })).body.data;
     assert.equal(f2.version, 2);
     assert.equal(f2.id, f1.id, 'upsert per shift');
-    const signed = await call('POST', '/api/NursingFlowsheet/save', { token: tk, body: { ...fs, signedBy: 'me', signedAt: now } });
+    const signed = await call('POST', '/api/NursingFlowsheet/save', { token: rn.token, body: { ...fs, signedBy: 'me', signedAt: now } });
     assert.equal(signed.body.data.chartStatus, 'signed');
-    assert.equal((await call('POST', '/api/NursingFlowsheet/save', { token: tk, body: fs })).status, 409, 'signed chart is locked');
-    assert.equal((await call('POST', '/api/NursingFlowsheet/save', { token: tk, body: { ...fs, isAmended: true, signedAt: now } })).status, 400, 'amendment needs a reason');
+    assert.equal((await call('POST', '/api/NursingFlowsheet/save', { token: rn.token, body: fs })).status, 409, 'signed chart is locked');
+    assert.equal((await call('POST', '/api/NursingFlowsheet/save', { token: rn.token, body: { ...fs, isAmended: true, signedAt: now } })).status, 400, 'amendment needs a reason');
     assert.equal((await call('GET', `/api/NursingFlowsheet/${enc}`, { token: tk })).body.pain.score, 3);
     assert.equal((await call('GET', `/api/NursingFlowsheet/history/${enc}`, { token: tk })).body.length, 3);
 
     // HAI
-    assert.equal((await call('POST', '/api/HAIEvent', { token: tk, body: { encounterId: enc, unitId: ward.id, eventType: 'infection_detected', infectionType: 'CLABSI', severity: 'high' } })).status, 201);
+    assert.equal((await call('POST', '/api/HAIEvent', { token: rn.token, body: { encounterId: enc, unitId: ward.id, eventType: 'infection_detected', infectionType: 'CLABSI', severity: 'high' } })).status, 201);
     const sum = (await call('GET', `/api/HAIEvent/summary/${ward.id}`, { token: tk })).body.data;
     assert.equal(sum.totalActiveInfections, 1);
     assert.equal(sum.highSeverityCases, 1);
@@ -346,26 +350,31 @@ test('care plan, I/O, consents, flowsheet, HAI', async () => {
 test('medication management, CDI and denials', async () => {
     const t = await newTenant('med');
     const tk = t.token;
+    // Phase A matrix: physicians prescribe, nurses administer/prepare discharge med lists, billing
+    // works CDI queries and denials, physicians answer CDI queries; admin keeps every read.
+    const md = await addUser(t, 'mdMed', 'physician');
+    const rn = await addUser(t, 'rnMed', 'nurse');
+    const biller = await addUser(t, 'billMed', 'billing');
     const p = (await call('POST', '/Patient/createPatient', { token: tk, body: { firstName: 'Med', lastName: 'Patient', dOB: '1960-01-01', sex: 'F' } })).body.data;
     const ward = (await call('POST', '/Wards/CreateWard', { token: tk, body: { name: 'W' } })).body.data;
     const room = (await call('POST', '/Rooms/CreateRoom', { token: tk, body: { wardId: ward.id, roomNumber: '1' } })).body.data;
     const bed = (await call('POST', '/Beds/CreateBed', { token: tk, body: { roomId: room.id, bedLabel: 'B' } })).body.data;
     const enc = (await call('POST', '/api/admissions', { token: tk, body: { patientId: p.id, bedId: bed.id } })).body.data.encounter.id;
 
-    const med = (await call('POST', `/api/patients/${p.id}/medications`, { token: tk, body: { name: 'Lisinopril', dose: '10 mg', route: 'PO', frequency: 'Daily' } })).body.data;
+    const med = (await call('POST', `/api/patients/${p.id}/medications`, { token: md.token, body: { name: 'Lisinopril', dose: '10 mg', route: 'PO', frequency: 'Daily' } })).body.data;
     assert.equal((await call('GET', `/api/patients/${p.id}/medications`, { token: tk })).body.data.length, 1);
     const sched = new Date(Date.now() + 3600e3).toISOString();
     const given = new Date().toISOString();
-    const mar = await call('POST', '/api/mar', { token: tk, body: { patientId: p.id, medicationId: med.id, scheduledTime: sched, givenTime: given, givenBy: 'RN Priya', status: 'given' } });
+    const mar = await call('POST', '/api/mar', { token: rn.token, body: { patientId: p.id, medicationId: med.id, scheduledTime: sched, givenTime: given, givenBy: 'RN Priya', status: 'given' } });
     assert.equal(mar.body.data[0].medicationName, 'Lisinopril');
     assert.equal(mar.body.data[0].status, 'given');
-    assert.equal((await call('POST', '/api/mar', { token: tk, body: { patientId: p.id, medicationId: med.id, scheduledTime: 'not-a-date', givenTime: given, givenBy: 'x', status: 'given' } })).status, 400);
+    assert.equal((await call('POST', '/api/mar', { token: rn.token, body: { patientId: p.id, medicationId: med.id, scheduledTime: 'not-a-date', givenTime: given, givenBy: 'x', status: 'given' } })).status, 400);
 
-    const prn = await call('POST', '/api/prn-stat', { token: tk, body: { patientId: p.id, medicationName: 'Morphine', type: 'STAT', indication: 'Severe pain', orderedTime: given, givenBy: 'Dr. X' } });
+    const prn = await call('POST', '/api/prn-stat', { token: rn.token, body: { patientId: p.id, medicationName: 'Morphine', type: 'STAT', indication: 'Severe pain', orderedTime: given, givenBy: 'Dr. X' } });
     assert.equal(prn.status, 201);
     assert.equal((await call('GET', `/api/prn-stat/${p.id}`, { token: tk })).body.data[0].type, 'STAT');
 
-    const rx = (await call('POST', '/api/prescriptions', { token: tk, body: { patientId: p.id, medicines: [{ medicineId: 'm1', name: 'Amox', quantityOrdered: 10, unitPrice: 2.5 }] } })).body.data;
+    const rx = (await call('POST', '/api/prescriptions', { token: md.token, body: { patientId: p.id, medicines: [{ medicineId: 'm1', name: 'Amox', quantityOrdered: 10, unitPrice: 2.5 }] } })).body.data;
     // Dispensing is a clinical attestation (#SEC-17) — an admin token can no longer do it.
     const pharmacist = await addUser(t, 'pharmMed', 'pharmacist');
     const line = { medicineId: 'm1', quantityDispensed: 10, batchNumber: 'B1', expiryDate: '2099-01-01', unitPrice: 2.5 };
@@ -377,51 +386,52 @@ test('medication management, CDI and denials', async () => {
 
     const dm = { medications: [{ name: 'Aspirin', dose: '81 mg', frequency: 'Daily', duration: '30d', instructions: 'with food' }], preparedBy: 'RN', reviewedBy: 'MD', counsellingDone: true };
     assert.equal((await call('GET', `/api/discharges/${enc}/medications`, { token: tk })).body.data.medications.length, 0);
-    await call('POST', `/api/discharges/${enc}/medications`, { token: tk, body: dm });
-    const dm2 = await call('POST', `/api/discharges/${enc}/medications`, { token: tk, body: { ...dm, counsellingDone: false } });
+    await call('POST', `/api/discharges/${enc}/medications`, { token: rn.token, body: dm });
+    const dm2 = await call('POST', `/api/discharges/${enc}/medications`, { token: rn.token, body: { ...dm, counsellingDone: false } });
     assert.equal(dm2.body.data.counsellingDone, false);
     assert.equal((await call('GET', `/api/discharges/${enc}/medications`, { token: tk })).body.data.medications[0].name, 'Aspirin');
-    await call('POST', '/api/discharge', { token: tk, body: { ...dm, patientId: p.id } });
+    await call('POST', '/api/discharge', { token: rn.token, body: { ...dm, patientId: p.id } });
     assert.equal((await call('GET', `/api/discharge/${p.id}`, { token: tk })).body.data.preparedBy, 'RN');
 
     // CDI
     const cdi = (await call('POST', '/api/CDI/query/create', {
-        token: tk,
+        token: biller.token,
         body: { encounterId: enc, patientId: p.id, patientName: 'Med Patient', queryType: 'CC/MCC Capture', clinicalScenario: 's', questionToPhysician: 'q?', optionsProvided: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }], sentTo: 'Dr', sentToPhysicianId: 'phys1', currentDrg: '194', potentialDrg: '193', revenueOpportunity: 4000 },
     })).body.data;
     assert.equal(cdi.queryStatus, 'Open');
-    assert.equal((await call('PUT', `/api/CDI/query/${cdi.queryId}/send`, { token: tk, body: { queryType: 'CC/MCC Capture', clinicalScenario: 's', questionToPhysician: 'q?', optionsProvided: [{ id: 'a', text: 'A' }], sentToPhysicianId: 'phys1' } })).body.data.queriesSent, 1);
+    assert.equal((await call('PUT', `/api/CDI/query/${cdi.queryId}/send`, { token: biller.token, body: { queryType: 'CC/MCC Capture', clinicalScenario: 's', questionToPhysician: 'q?', optionsProvided: [{ id: 'a', text: 'A' }], sentToPhysicianId: 'phys1' } })).body.data.queriesSent, 1);
     assert.equal((await call('GET', '/api/CDI/query/inbox/phys1', { token: tk })).body.data.length, 1);
-    assert.equal((await call('PUT', `/api/CDI/query/${cdi.queryId}/answer`, { token: tk, body: { selectedOptionId: 'zzz' } })).status, 400);
-    assert.equal((await call('PUT', `/api/CDI/query/${cdi.queryId}/answer`, { token: tk, body: { selectedOptionId: 'a', physicianResponse: 'yes' } })).body.data.responseLocked, true);
-    assert.equal((await call('PUT', `/api/CDI/query/${cdi.queryId}/answer`, { token: tk, body: { selectedOptionId: 'a' } })).status, 409);
-    assert.equal((await call('PUT', `/api/CDI/query/${cdi.queryId}/close`, { token: tk })).body.data.queryStatus, 'Closed');
+    assert.equal((await call('PUT', `/api/CDI/query/${cdi.queryId}/answer`, { token: md.token, body: { selectedOptionId: 'zzz' } })).status, 400);
+    assert.equal((await call('PUT', `/api/CDI/query/${cdi.queryId}/answer`, { token: md.token, body: { selectedOptionId: 'a', physicianResponse: 'yes' } })).body.data.responseLocked, true);
+    assert.equal((await call('PUT', `/api/CDI/query/${cdi.queryId}/answer`, { token: md.token, body: { selectedOptionId: 'a' } })).status, 409);
+    assert.equal((await call('PUT', `/api/CDI/query/${cdi.queryId}/close`, { token: biller.token })).body.data.queryStatus, 'Closed');
     assert.equal((await call('GET', `/api/CDI/worklist/${t.user.tenant.id}`, { token: tk })).body.data.length, 1);
 
     // Denials
-    const den = (await call('POST', '/api/Denial/create', { token: tk, body: { claimNumber: 'C1', patientId: p.id, patientName: 'Med Patient', dateOfService: '2026-03-01', payer: 'Aetna', billedAmount: 1000, deniedAmount: 400, denialCode: 'CO-4', denialReason: 'x', category: 'Coding', appealDeadline: '2026-06-01' } })).body.data;
+    const den = (await call('POST', '/api/Denial/create', { token: biller.token, body: { claimNumber: 'C1', patientId: p.id, patientName: 'Med Patient', dateOfService: '2026-03-01', payer: 'Aetna', billedAmount: 1000, deniedAmount: 400, denialCode: 'CO-4', denialReason: 'x', category: 'Coding', appealDeadline: '2026-06-01' } })).body.data;
     assert.equal(den.status, 'New');
-    assert.equal((await call('POST', '/api/Denial/create', { token: tk, body: { claimNumber: 'C2', patientId: p.id, dateOfService: '2026-03-01', payer: 'A', billedAmount: 10, deniedAmount: 400, denialCode: 'X', category: 'Coding' } })).status, 400, 'denied > billed');
-    const ap = (await call('POST', `/api/Denial/${den.denialId}/appeal`, { token: tk, body: { appealLevel: 'First Level', appealType: 'Written', appealLetter: 'please', outcome: 'Approved', approvedAmount: 400 } })).body.data;
+    assert.equal((await call('POST', '/api/Denial/create', { token: biller.token, body: { claimNumber: 'C2', patientId: p.id, dateOfService: '2026-03-01', payer: 'A', billedAmount: 10, deniedAmount: 400, denialCode: 'X', category: 'Coding' } })).status, 400, 'denied > billed');
+    const ap = (await call('POST', `/api/Denial/${den.denialId}/appeal`, { token: biller.token, body: { appealLevel: 'First Level', appealType: 'Written', appealLetter: 'please', outcome: 'Approved', approvedAmount: 400 } })).body.data;
     assert.equal(ap.status, 'Appealed');
     const an = (await call('GET', `/api/Denial/analytics/${t.user.tenant.id}`, { token: tk })).body.data;
     assert.equal(an.appealOverturnRatePercent, 100);
     assert.equal(an.denialRateByPayer[0].ratePercent, 40);
-    assert.equal((await call('PUT', `/api/Denial/${den.denialId}/writeoff`, { token: tk, body: { writeOffAmount: 999, writeOffApprovedBy: 'Mgr' } })).status, 400);
-    assert.equal((await call('PUT', `/api/Denial/${den.denialId}/writeoff`, { token: tk, body: { writeOffAmount: 100, writeOffApprovedBy: 'Mgr' } })).body.data.status, 'Written Off');
-    assert.equal((await call('POST', `/api/Denial/${den.denialId}/appeal`, { token: tk, body: { appealLevel: 'First Level', appealType: 'Written' } })).status, 409);
+    assert.equal((await call('PUT', `/api/Denial/${den.denialId}/writeoff`, { token: biller.token, body: { writeOffAmount: 999, writeOffApprovedBy: 'Mgr' } })).status, 400);
+    assert.equal((await call('PUT', `/api/Denial/${den.denialId}/writeoff`, { token: biller.token, body: { writeOffAmount: 100, writeOffApprovedBy: 'Mgr' } })).body.data.status, 'Written Off');
+    assert.equal((await call('POST', `/api/Denial/${den.denialId}/appeal`, { token: biller.token, body: { appealLevel: 'First Level', appealType: 'Written' } })).status, 409);
 });
 
 test('tenant isolation: another tenant cannot see or touch the data', async () => {
     const a = await newTenant('isoA');
     const b = await newTenant('isoB');
+    const bNurse = await addUser(b, 'isoBnurse', 'nurse'); // a clinical role in tenant B, so the 404 below is isolation, not a role 403
     const p = (await call('POST', '/Patient/createPatient', { token: a.token, body: { firstName: 'Secret', lastName: 'Patient', dOB: '1960-01-01', sex: 'F' } })).body.data;
     assert.equal((await call('GET', `/Patient/getPatientById/${p.id}`, { token: b.token })).status, 404);
     assert.equal((await call('GET', '/Patient/getAllPatientListPaginated', { token: b.token })).body.data.total, 0);
     assert.equal((await call('POST', '/Visitors/CreateVisitor', { token: b.token, body: { patientId: p.id, firstName: 'Spy' } })).status, 404);
-    assert.equal((await call('POST', '/api/health/metrics/add', { token: b.token, body: { patientId: p.id, metricType: 'heart_rate', valuePrimary: 1 } })).status, 404);
+    assert.equal((await call('POST', '/api/health/metrics/add', { token: bNurse.token, body: { patientId: p.id, metricType: 'heart_rate', valuePrimary: 1 } })).status, 404);
     assert.equal((await call('GET', `/api/health/metrics/patient/${p.id}`, { token: b.token })).body.data.length, 0);
-    assert.equal((await call('GET', '/tenants/users', { token: b.token })).body.data.length, 1);
+    assert.equal((await call('GET', '/tenants/users', { token: b.token })).body.data.length, 2, 'tenant B sees only its own admin + nurse');
 });
 
 test('IPD dashboard and notifications', async () => {
@@ -462,26 +472,32 @@ test('IPD dashboard and notifications', async () => {
  * Satisfies all three for an encounter so ADT/bed tests can still exercise the physical discharge.
  */
 async function satisfyDischargeGates(tk, encounterId) {
+    // The discharge checklist is nursing work, the summary and med rec are physician attestations
+    // (#SEC-17 / RBAC Phase A matrix) — an admin token (what callers of this helper pass) can do
+    // neither, so a nurse and a physician are registered here for just those steps.
+    const tag = crypto.randomUUID().slice(0, 8);
+    const mkStaff = async (role) => {
+        const email = `dc-${role}-${tag}@test.example`;
+        const mk = await call('POST', '/auth/register-user', { token: tk, body: { email, password: 'Physician-passw0rd', role, firstName: 'Discharge', lastName: role } });
+        assert.equal(mk.status, 201, JSON.stringify(mk.body));
+        const login = await call('POST', '/login', { body: { username: email, password: 'Physician-passw0rd' } });
+        assert.equal(login.status, 200);
+        return login.body.token;
+    };
+    const mdToken = await mkStaff('physician');
+    const rnToken = await mkStaff('nurse');
+
     const view = await call('GET', `/api/encounters/${encounterId}/discharge-readiness`, { token: tk });
     assert.equal(view.status, 200, JSON.stringify(view.body));
     for (const t of view.body.data.checklist.filter((x) => x.blocksDischarge && !x.completed)) {
-        assert.equal((await call('PATCH', `/api/encounters/${encounterId}/discharge-checklist/tasks/${t.id}`, { token: tk, body: { completed: true } })).status, 200);
+        assert.equal((await call('PATCH', `/api/encounters/${encounterId}/discharge-checklist/tasks/${t.id}`, { token: rnToken, body: { completed: true } })).status, 200);
     }
-    // Completing med reconciliation and signing the discharge summary are clinical attestations
-    // (#SEC-17) — an admin token (what callers of this helper pass) can no longer do either, so a
-    // physician is registered here to perform just those two steps.
-    const physicianEmail = `dc-md-${crypto.randomUUID().slice(0, 8)}@test.example`;
-    const mkPhysician = await call('POST', '/auth/register-user', { token: tk, body: { email: physicianEmail, password: 'Physician-passw0rd', role: 'physician', firstName: 'Discharge', lastName: 'MD' } });
-    assert.equal(mkPhysician.status, 201, JSON.stringify(mkPhysician.body));
-    const physicianLogin = await call('POST', '/login', { body: { username: physicianEmail, password: 'Physician-passw0rd' } });
-    assert.equal(physicianLogin.status, 200);
-    const mdToken = physicianLogin.body.token;
 
     const rec = (await call('GET', `/api/encounters/${encounterId}/med-reconciliation/discharge`, { token: tk })).body.data;
     const lines = rec.lines.map((l) => ({ ...l, action: 'continue' }));
     assert.equal((await call('POST', `/api/encounters/${encounterId}/med-reconciliation/discharge/complete`, { token: mdToken, body: { lines } })).status, 200);
     const summary = { admissionDiagnosis: 'Pneumonia', hospitalCourse: 'Treated with IV antibiotics; improved.', finalDiagnoses: 'J18.9 Pneumonia, unspecified organism', dischargeMedications: 'Per reconciliation', followUpInstructions: 'PCP in 7 days', disposition: '01' };
-    assert.equal((await call('PUT', `/api/encounters/${encounterId}/discharge-summary`, { token: tk, body: summary })).status, 200);
+    assert.equal((await call('PUT', `/api/encounters/${encounterId}/discharge-summary`, { token: mdToken, body: summary })).status, 200);
     const sign = await call('POST', `/api/encounters/${encounterId}/discharge-summary/sign`, { token: mdToken, body: {} });
     assert.equal(sign.status, 200, JSON.stringify(sign.body));
     // SAF-12: confirming a discharge is now physician-only — callers need this token for that step.
@@ -501,6 +517,7 @@ test('appointments: dropdowns, slots, conflicts, CRUD, filters, tenant isolation
     const a = await newTenant('appt');
     const doc = await addUser(a, 'docappt', 'physician');
     const nurse = await addUser(a, 'nurseappt', 'nurse');
+    const clerk = await addUser(a, 'clerkappt', 'staff'); // Phase A: registration books appointments; nurses only view
     const tk = a.token;
     const p = (await call('POST', '/Patient/createPatient', { token: tk, body: { firstName: 'Ann', lastName: 'Booker', dOB: '1960-01-01', sex: 'F' } })).body.data;
 
@@ -536,7 +553,8 @@ test('appointments: dropdowns, slots, conflicts, CRUD, filters, tenant isolation
     const body = { patientId: p.id, providerId: doc.id, serviceLocationId: loc.id, visitReasonId: vt.id, visitReasonmsg: 'Follow-up', startDate: '06/01/2099', startTime: '09:00 AM', duration: 30, visitMode: 'Office Visit', note: 'n' };
     assert.equal((await call('POST', '/Appointment/createAppointment', { token: tk, body: { ...body, startTime: '25:99' } })).status, 400);
     assert.equal((await call('POST', '/Appointment/createAppointment', { token: tk, body: { ...body, patientId: 'nope' } })).status, 404);
-    const c1 = await call('POST', '/Appointment/createAppointment', { token: nurse.token, body });
+    assert.equal((await call('POST', '/Appointment/createAppointment', { token: nurse.token, body })).status, 403, 'a nurse views appointments but does not book them');
+    const c1 = await call('POST', '/Appointment/createAppointment', { token: clerk.token, body });
     assert.equal(c1.status, 201, JSON.stringify(c1.body));
     const appt = c1.body.data;
     assert.equal(appt.startDate, '06/01/2099');
@@ -590,6 +608,10 @@ test('patient records: documents, allergies, immunizations, history, lab orders 
     const a = await newTenant('recs');
     const nurse = await addUser(a, 'nurserec', 'nurse');
     const pharm = await addUser(a, 'pharmrec', 'pharmacist');
+    // Phase A matrix: clinical records are written by clinicians, documents are filed by HIM, lab
+    // orders are placed by prescribers; the admin token keeps every read.
+    const md = await addUser(a, 'mdrec', 'physician');
+    const him = await addUser(a, 'himrec', 'him');
     const tk = a.token;
     const p = (await call('POST', '/Patient/createPatient', { token: tk, body: { firstName: 'Rec', lastName: 'Ords', dOB: '1960-01-01', sex: 'F' } })).body.data;
 
@@ -597,7 +619,7 @@ test('patient records: documents, allergies, immunizations, history, lab orders 
     const bytes = Buffer.from('%PDF-1.4 hello');
     assert.equal((await call('POST', '/Patient/uploadDocument', { token: pharm.token, body: { patientId: p.id, name: 'x.pdf' } })).status, 403);
     assert.equal((await call('POST', '/Patient/uploadDocument', { token: tk, body: { patientId: p.id, name: 'x.pdf', contentBase64: '***' } })).status, 400);
-    const doc = (await call('POST', '/Patient/uploadDocument', { token: nurse.token, body: { patientId: p.id, name: 'consult.pdf', documentType: 'Referral', notes: 'n', contentBase64: `data:application/pdf;base64,${bytes.toString('base64')}` } })).body.data;
+    const doc = (await call('POST', '/Patient/uploadDocument', { token: him.token, body: { patientId: p.id, name: 'consult.pdf', documentType: 'Referral', notes: 'n', contentBase64: `data:application/pdf;base64,${bytes.toString('base64')}` } })).body.data;
     assert.equal(doc.size, bytes.length);
     assert.equal((await call('GET', `/Patient/getAllDocument/${p.id}`, { token: tk })).body.data[0].documentName, 'consult.pdf');
     const dl = await fetch(`${base}/Patient/downloadDocument/${doc.id}`, { headers: { Authorization: `Bearer ${tk}` } });
@@ -607,17 +629,17 @@ test('patient records: documents, allergies, immunizations, history, lab orders 
     assert.equal((await call('GET', `/Patient/downloadDocument/${noFile.id}`, { token: tk })).status, 404);
 
     // allergies in the nested shape the page parses
-    assert.equal((await call('POST', '/Patient/createAllergy', { token: tk, body: { patientId: p.id, allergyName: 'Penicillin', severity: 'Extreme' } })).status, 400);
-    const al = (await call('POST', '/Patient/createAllergy', { token: tk, body: { patientId: p.id, allergyName: 'Penicillin', reaction: 'Rash', severity: 'Severe', onsetDate: '2020-02-03' } })).body.data;
+    assert.equal((await call('POST', '/Patient/createAllergy', { token: md.token, body: { patientId: p.id, allergyName: 'Penicillin', severity: 'Extreme' } })).status, 400);
+    const al = (await call('POST', '/Patient/createAllergy', { token: md.token, body: { patientId: p.id, allergyName: 'Penicillin', reaction: 'Rash', severity: 'Severe', onsetDate: '2020-02-03' } })).body.data;
     const als = (await call('GET', `/Patient/getAllAllergyList?rcopiaID=${p.id}`, { token: tk })).body.data;
     assert.equal(als[0].Allergen[0].Name[0], 'Penicillin');
     assert.equal(als[0].ReactionList[0].Reaction[0].Description[0], 'Rash');
     assert.equal(als[0].Status[0].Active !== undefined, true);
     assert.equal((await call('GET', '/Patient/getAllAllergyList', { token: tk })).status, 400);
-    assert.equal((await call('PUT', `/Patient/updateAllergy/${al.id}`, { token: tk, body: { allergyName: 'Penicillin', status: false } })).body.data.Status[0].Inactive !== undefined, true);
+    assert.equal((await call('PUT', `/Patient/updateAllergy/${al.id}`, { token: md.token, body: { allergyName: 'Penicillin', status: false } })).body.data.Status[0].Inactive !== undefined, true);
 
     // immunizations
-    const im = (await call('POST', '/Patient/createImmunization', { token: tk, body: { patientId: p.id, vaccineName: 'Influenza', dose: '0.5', unit: 'mL', routes: 'IM', numberInSeries: 1, consentObtained: ['Verbal'], orderedDate: '2025-10-01', provider: 'Dr X' } })).body.data;
+    const im = (await call('POST', '/Patient/createImmunization', { token: md.token, body: { patientId: p.id, vaccineName: 'Influenza', dose: '0.5', unit: 'mL', routes: 'IM', numberInSeries: 1, consentObtained: ['Verbal'], orderedDate: '2025-10-01', provider: 'Dr X' } })).body.data;
     const iml = (await call('GET', `/Patient/getPatientImmunizationList/${p.id}`, { token: tk })).body.data;
     assert.equal(iml[0].vaccineText, 'Influenza');
     assert.equal(iml[0].orderedDate, '2025-10-01');
@@ -629,16 +651,16 @@ test('patient records: documents, allergies, immunizations, history, lab orders 
     assert.ok(cats.length >= 5);
     assert.equal((await call('GET', '/Patient/getAllHistoryCategories', { token: tk })).body.data.length, cats.length, 'idempotent');
     const med = cats.find((c) => c.name === 'Medical');
-    const hx = (await call('POST', '/Patient/createPatientHistory', { token: tk, body: { patientId: p.id, categoryId: med.id, conditions: 'Hypertension', diagonosisDate: '2018-05-06', notes: 'controlled' } })).body.data;
+    const hx = (await call('POST', '/Patient/createPatientHistory', { token: md.token, body: { patientId: p.id, categoryId: med.id, conditions: 'Hypertension', diagonosisDate: '2018-05-06', notes: 'controlled' } })).body.data;
     assert.equal(hx.category.name, 'Medical');
     assert.equal((await call('GET', `/Patient/getAllPatientHistory/${p.id}`, { token: tk })).body.data[0].diagonosisDate, '2018-05-06');
     assert.equal((await call('GET', `/Patient/getPatientHistoryById/${hx.id}`, { token: tk })).body.data.conditions, 'Hypertension');
-    assert.equal((await call('POST', '/Patient/createPatientHistory', { token: tk, body: { patientId: p.id, categoryId: 'nope', conditions: 'x' } })).status, 404);
+    assert.equal((await call('POST', '/Patient/createPatientHistory', { token: md.token, body: { patientId: p.id, categoryId: 'nope', conditions: 'x' } })).status, 404);
 
     // lab orders (paged) + results
-    assert.equal((await call('POST', '/lab-orders', { token: tk, body: { patientId: p.id, labTests: [] } })).status, 400);
+    assert.equal((await call('POST', '/lab-orders', { token: md.token, body: { patientId: p.id, labTests: [] } })).status, 400);
     for (const n of ['CBC', 'BMP', 'Lipid panel']) {
-        assert.equal((await call('POST', '/lab-orders', { token: tk, body: { patientId: p.id, labTests: [{ name: n }], priority: 'Urgent' } })).status, 201);
+        assert.equal((await call('POST', '/lab-orders', { token: md.token, body: { patientId: p.id, labTests: [{ name: n }], priority: 'Urgent' } })).status, 201);
     }
     const lo = (await call('GET', `/lab-orders/by-patient/${p.id}?page=1&limit=2`, { token: tk })).body.data;
     assert.equal(lo.orders.length, 2);
@@ -646,19 +668,20 @@ test('patient records: documents, allergies, immunizations, history, lab orders 
     const one = (await call('GET', `/lab-orders/${lo.orders[0].id}`, { token: tk })).body.data;
     assert.equal(one.orderStatus, 'Ordered');
     // Status skipping is rejected: Ordered → Collected → In Progress → Resulted.
-    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: tk, body: { orderStatus: 'Resulted' } })).status, 409);
-    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: tk, body: { orderStatus: 'Collected' } })).body.data.orderStatus, 'Collected');
-    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: tk, body: { orderStatus: 'In Progress' } })).body.data.orderStatus, 'In Progress');
-    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: tk, body: { orderStatus: 'Resulted' } })).body.data.orderStatus, 'Resulted');
-    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: tk, body: { orderStatus: 'Cancelled' } })).status, 409, 'cancel only before Resulted');
-    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: tk, body: { orderStatus: 'Done' } })).status, 400);
+    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: md.token, body: { orderStatus: 'Resulted' } })).status, 409);
+    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: md.token, body: { orderStatus: 'Collected' } })).body.data.orderStatus, 'Collected');
+    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: md.token, body: { orderStatus: 'In Progress' } })).body.data.orderStatus, 'In Progress');
+    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: md.token, body: { orderStatus: 'Resulted' } })).body.data.orderStatus, 'Resulted');
+    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: md.token, body: { orderStatus: 'Cancelled' } })).status, 409, 'cancel only before Resulted');
+    assert.equal((await call('PUT', `/lab-orders/${one.id}`, { token: md.token, body: { orderStatus: 'Done' } })).status, 400);
     // BUG-13: the /LabDetails/* lab_documents store was retired — lab_results (above) is the only lab store now.
     assert.equal((await call('POST', '/LabDetails/createLabDocument', { token: tk, body: { patientId: p.id, name: 'Glucose' } })).status, 404, 'retired endpoint');
 
     // tenant isolation on every list
     const b = await newTenant('recsB');
-    assert.equal((await call('POST', '/lab-orders', { token: b.token, body: { patientId: p.id, labTests: [{ name: 'CBC' }] } })).status, 404);
-    assert.equal((await call('POST', '/Patient/createAllergy', { token: b.token, body: { patientId: p.id, allergyName: 'Spy' } })).status, 404);
+    const bMd = await addUser(b, 'mdrecB', 'physician');
+    assert.equal((await call('POST', '/lab-orders', { token: bMd.token, body: { patientId: p.id, labTests: [{ name: 'CBC' }] } })).status, 404);
+    assert.equal((await call('POST', '/Patient/createAllergy', { token: bMd.token, body: { patientId: p.id, allergyName: 'Spy' } })).status, 404);
     assert.equal((await call('GET', `/Patient/getAllDocument/${p.id}`, { token: b.token })).body.data.length, 0);
     assert.equal((await call('GET', `/Patient/getDocumentById/${doc.id}`, { token: b.token })).status, 404);
     assert.equal((await call('GET', `/Patient/downloadDocument/${doc.id}`, { token: b.token })).status, 404);
@@ -721,7 +744,7 @@ test('staff scheduling: shifts, overlap guard, open shifts, coverage', async () 
 
 test('live staffing assignments: board, drag updates, ratios, float pool', async () => {
     const a = await newTenant('staffing');
-    const nurse1 = await addUser(a, 'n1staff', 'nurse');
+    const nurse1 = await addUser(a, 'n1staff', 'charge_nurse'); // Phase A: assignment boards are charge-nurse work (staff nurses view)
     const nurse2 = await addUser(a, 'n2staff', 'nurse');
     const tk = a.token;
     const ward = (await call('POST', '/Wards/CreateWard', { token: tk, body: { name: 'Tele' } })).body.data;
@@ -856,10 +879,11 @@ test('radiology orders and code events', async () => {
     assert.equal((await call('POST', '/api/CodeEvent/activate', { token: nurse.token, body: act })).status, 201, 'can re-activate after close');
 
     const b = await newTenant('clinopsB');
+    const bNurse = await addUser(b, 'nurseopsB', 'nurse'); // a clinical role in tenant B, so the 404 is isolation, not a role 403
     assert.equal((await call('GET', `/api/CodeEvent/${ev.id}`, { token: b.token })).status, 404);
     assert.equal((await call('GET', `/api/Radiology/order/${o.id}`, { token: b.token })).status, 404);
     assert.equal((await call('GET', `/api/Radiology/encounter/${enc}`, { token: b.token })).body.data.length, 0);
-    assert.equal((await call('POST', '/api/CodeEvent/activate', { token: b.token, body: act })).status, 404);
+    assert.equal((await call('POST', '/api/CodeEvent/activate', { token: bNurse.token, body: act })).status, 404);
 });
 
 test('starting flow: platform login -> create tenant -> invite admin -> onboarding -> register patient -> admit patient', async () => {
@@ -1113,7 +1137,8 @@ test('bed management: timed holds, dirty-on-discharge, EVS turnaround, expiry sw
     const t = await newTenant('beds');
     const tk = t.token;
     const nurse = await addUser(t, 'bm-nurse', 'nurse');
-    const hk = await addUser(t, 'bm-hk', 'staff');
+    const charge = await addUser(t, 'bm-charge', 'charge_nurse'); // Phase A: bed holds are charge-nurse / bed-manager work
+    const hk = await addUser(t, 'bm-hk', 'evs'); // Phase A: housekeeping is its own role (evs.queue.work)
     const ward = (await call('POST', '/Wards/CreateWard', { token: tk, body: { name: 'Tele' } })).body.data;
     const ward2 = (await call('POST', '/Wards/CreateWard', { token: tk, body: { name: 'ICU' } })).body.data;
     const room = (await call('POST', '/Rooms/CreateRoom', { token: tk, body: { wardId: ward.id, roomNumber: '201' } })).body.data;
@@ -1133,7 +1158,8 @@ test('bed management: timed holds, dirty-on-discharge, EVS turnaround, expiry sw
     const boardRow = async (bedId) => (await call('GET', '/Beds/getLiveBedBoard', { token: tk })).body.data.rows.find((r) => r.bed.id === bedId);
 
     // --- timed hold: reserve bed A for p1
-    const resv = await call('POST', `/api/beds/${bedA.id}/reserve`, { token: nurse.token, body: { patientId: p1.id, expiresInMinutes: 120, notes: 'ED boarder' } });
+    assert.equal((await call('POST', `/api/beds/${bedA.id}/reserve`, { token: nurse.token, body: { patientId: p1.id } })).status, 403, 'a staff nurse cannot place a bed hold');
+    const resv = await call('POST', `/api/beds/${bedA.id}/reserve`, { token: charge.token, body: { patientId: p1.id, expiresInMinutes: 120, notes: 'ED boarder' } });
     assert.equal(resv.status, 201, JSON.stringify(resv.body));
     assert.equal(resv.body.data.status, 'active');
     assert.equal(resv.body.data.patientName, 'Ann Hold');
@@ -1171,7 +1197,7 @@ test('bed management: timed holds, dirty-on-discharge, EVS turnaround, expiry sw
     const enc2 = admit2.body.data.encounter.id;
 
     // isolation precaution on p2 (derived from the HAI event log) → roommate warning for anyone placed in that room
-    const hai = await call('POST', '/api/HAIEvent', { token: tk, body: { encounterId: enc2, unitId: ward.id, eventType: 'isolation_started', infectionType: 'MRSA', isolationType: 'Contact' } });
+    const hai = await call('POST', '/api/HAIEvent', { token: nurse.token, body: { encounterId: enc2, unitId: ward.id, eventType: 'isolation_started', infectionType: 'MRSA', isolationType: 'Contact' } });
     assert.equal(hai.status, 201, JSON.stringify(hai.body));
     const pcIso = (await call('GET', `/api/beds/${bedD.id}/placement-check?patientId=${p3.id}`, { token: tk })).body.data;
     assert.ok(pcIso.warnings.some((w) => w.code === 'roommate_isolation'), JSON.stringify(pcIso.warnings));
@@ -1226,7 +1252,9 @@ test('bed management: timed holds, dirty-on-discharge, EVS turnaround, expiry sw
     const itemA = queue.find((q) => q.bedId === bedA.id);
     assert.equal(itemA.evsStatus, 'dirty');
     assert.equal(itemA.cleaningType, 'Discharge');
-    assert.equal(itemA.dischargedPatientName, 'Ann Hold');
+    // Phase A matrix: housekeeping sees the bed, not who vacated it; staff with patients.view do.
+    assert.equal(itemA.dischargedPatientName, undefined, 'housekeeping queue rows carry no patient name');
+    assert.equal((await call('GET', '/api/evs/queue', { token: tk })).body.data.find((q) => q.id === itemA.id).dischargedPatientName, 'Ann Hold');
     assert.equal(itemA.roomBedLabel, '201-A');
     const hks = (await call('GET', '/api/evs/housekeepers', { token: tk })).body.data;
     assert.ok(hks.some((u) => u.id === hk.id));
@@ -1635,6 +1663,7 @@ test('problem list / ICD-10: search, CRUD, status lifecycle, roles, tenant isola
 
     const p = (await call('POST', '/Patient/createPatient', { token: tk, body: { firstName: 'Pat', lastName: 'Problem', dOB: '1960-01-01', sex: 'F' } })).body.data;
     const otherTenant = await newTenant('probB');
+    const otherMd = await addUser(otherTenant, 'probBmd', 'physician'); // a writer role in tenant B, so the 404 below is isolation, not a role 403
     const foreignPatient = (await call('POST', '/Patient/createPatient', { token: otherTenant.token, body: { firstName: 'X', lastName: 'Y', dOB: '1960-01-01', sex: 'F' } })).body.data;
 
     assert.equal((await call('POST', `/api/patients/${p.id}/problems`, { token: billing.token, body: { icd10Code: 'E11.9' } })).status, 403);
@@ -1693,7 +1722,7 @@ test('problem list / ICD-10: search, CRUD, status lifecycle, roles, tenant isola
 
     assert.equal((await call('GET', `/api/patients/${foreignPatient.id}/problems`, { token: tk })).status, 404);
     assert.equal((await call('POST', `/api/patients/${foreignPatient.id}/problems`, { token: physician.token, body: { icd10Code: 'I10' } })).status, 404);
-    assert.equal((await call('PATCH', `/api/problems/${problemId}`, { token: otherTenant.token, body: { status: 'inactive' } })).status, 404);
+    assert.equal((await call('PATCH', `/api/problems/${problemId}`, { token: otherMd.token, body: { status: 'inactive' } })).status, 404);
 
     // NANDA search still works (regression).
     assert.equal((await call('GET', '/api/CarePlan/nanda/search?q=falls', { token: tk })).status, 200);
@@ -1978,6 +2007,7 @@ test('lab orders: collect → results (abnormal + critical flags, notification) 
     const tk = t.token;
     const md = await addUser(t, 'mdlab', 'physician');
     const rn = await addUser(t, 'rnlab', 'nurse');
+    const lt = await addUser(t, 'ltlab', 'lab_tech'); // Phase A: nurses collect, lab techs enter/correct results
     const { patient, encounterId } = await admitPatient(tk, 'Lab');
 
     // CPOE lab order carries the clinical indication and lands in the same lab_orders table.
@@ -1988,7 +2018,7 @@ test('lab orders: collect → results (abnormal + critical flags, notification) 
     assert.equal(order.clinicalIndication, 'Suspected hypokalaemia');
     assert.equal(order.orderStatus, 'Ordered');
 
-    assert.equal((await call('POST', `/lab-orders/${order.id}/results`, { token: rn.token, body: { results: [{ testName: 'BMP', valueNum: 1 }] } })).status, 409, 'collect before resulting');
+    assert.equal((await call('POST', `/lab-orders/${order.id}/results`, { token: lt.token, body: { results: [{ testName: 'BMP', valueNum: 1 }] } })).status, 409, 'collect before resulting');
     const col = await call('POST', `/lab-orders/${order.id}/collect`, { token: rn.token, body: {} });
     assert.equal(col.status, 200, JSON.stringify(col.body));
     assert.equal(col.body.data.orderStatus, 'Collected');
@@ -1997,7 +2027,7 @@ test('lab orders: collect → results (abnormal + critical flags, notification) 
     assert.equal((await call('POST', `/lab-orders/${order.id}/collect`, { token: rn.token })).status, 409, 'cannot collect twice');
 
     // Partial results → In Progress; the critical potassium notifies the ordering physician.
-    const r1 = await call('POST', `/lab-orders/${order.id}/results`, { token: rn.token, body: { results: [
+    const r1 = await call('POST', `/lab-orders/${order.id}/results`, { token: lt.token, body: { results: [
         { testName: 'BMP', testCode: 'K', loincCode: '2823-3', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 },
         { testName: 'Sodium', valueNum: 138, unit: 'mmol/L', refLow: 135, refHigh: 145 },
     ] } });
@@ -2024,17 +2054,17 @@ test('lab orders: collect → results (abnormal + critical flags, notification) 
     assert.equal((await call('GET', '/lab-results/critical', { token: md.token })).body.data.length, 0);
 
     // Remaining ordered test resulted → order Resulted; ledger row completed.
-    const r2 = await call('POST', `/lab-orders/${order.id}/results`, { token: rn.token, body: { results: [{ testName: 'Magnesium', valueNum: 2.6, unit: 'mg/dL', refLow: 1.7, refHigh: 2.2 }] } });
+    const r2 = await call('POST', `/lab-orders/${order.id}/results`, { token: lt.token, body: { results: [{ testName: 'Magnesium', valueNum: 2.6, unit: 'mg/dL', refLow: 1.7, refHigh: 2.2 }] } });
     assert.equal(r2.body.data.orderStatus, 'Resulted');
     assert.equal(r2.body.data.results[0].abnormalFlag, 'H');
     assert.equal(r2.body.data.results[0].isCritical, false);
     const ledger = await pool.query(`SELECT status FROM orders WHERE ref_table = 'lab_orders' AND ref_id = $1`, [order.id]);
     assert.equal(ledger.rows[0].status, 'completed');
-    assert.equal((await call('POST', `/lab-orders/${order.id}/results`, { token: rn.token, body: { results: [{ testName: 'X', valueNum: 1 }] } })).status, 409, 'no results on a Resulted order');
-    assert.equal((await call('PUT', `/lab-orders/${order.id}`, { token: tk, body: { orderStatus: 'Ordered' } })).status, 409, 'no going back');
+    assert.equal((await call('POST', `/lab-orders/${order.id}/results`, { token: lt.token, body: { results: [{ testName: 'X', valueNum: 1 }] } })).status, 409, 'no results on a Resulted order');
+    assert.equal((await call('PUT', `/lab-orders/${order.id}`, { token: md.token, body: { orderStatus: 'Ordered' } })).status, 409, 'no going back');
 
     // Correction keeps the prior value in the audit comment.
-    const corr = await call('PUT', `/lab-orders/${order.id}/results/${k.id}`, { token: md.token, body: { valueNum: 3.4, comment: 'haemolysed sample re-run' } });
+    const corr = await call('PUT', `/lab-orders/${order.id}/results/${k.id}`, { token: lt.token, body: { valueNum: 3.4, comment: 'haemolysed sample re-run' } });
     assert.equal(corr.status, 200, JSON.stringify(corr.body));
     assert.equal(corr.body.data.status, 'corrected');
     assert.equal(corr.body.data.abnormalFlag, 'L');

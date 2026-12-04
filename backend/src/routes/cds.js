@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { q } from '../lib/sql.js';
 import { ApiError, h, ok, parse, created } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { checkInteractions, recordCdsAlerts } from '../lib/cds/check.js';
 import { requiresOverride, effectiveSeverity } from '../lib/cds/policy.js';
 import {
@@ -37,7 +37,7 @@ function alertLedgerOut(r) {
 
 cdsRouter.post(
     '/api/cds/check',
-    requireRole('physician', 'nurse', 'pharmacist', 'admin'),
+    requirePermission('meds.view'),
     h(async (/** @type {import('express').Request} */ req, /** @type {import('express').Response} */ res) => {
         const b = parse(cdsCheckBodySchema, req.body);
         const patient = await q('SELECT id FROM patients WHERE id = $1 AND tenant_id = $2', [
@@ -56,7 +56,7 @@ cdsRouter.post(
 
 cdsRouter.get(
     '/api/cds/alerts',
-    requireRole('physician', 'pharmacist', 'admin'),
+    requirePermission('meds.view'),
     h(async (/** @type {import('express').Request} */ req, /** @type {import('express').Response} */ res) => {
         const qIn = parse(
             z.object({
@@ -84,7 +84,7 @@ cdsRouter.get(
 
 cdsRouter.get(
     '/api/cds/rules',
-    requireRole('physician', 'pharmacist', 'admin', 'nurse'),
+    requirePermission('meds.view'),
     h(async (/** @type {import('express').Request} */ req, /** @type {import('express').Response} */ res) => {
         const rules = await q(`SELECT * FROM drug_interaction_rules ORDER BY severity DESC, description`);
         const overrides = await q(`SELECT rule_id, severity, set_by, set_at FROM cds_severity_overrides WHERE tenant_id = $1`, [
@@ -118,7 +118,7 @@ cdsRouter.get(
 
 cdsRouter.put(
     '/api/cds/severity-overrides/:ruleId',
-    requireRole('admin'),
+    requirePermission('settings.facility'),
     h(async (/** @type {import('express').Request} */ req, /** @type {import('express').Response} */ res) => {
         const { ruleId } = parse(z.object({ ruleId: z.string().min(1) }), req.params);
         const { severity } = parse(z.object({ severity: cdsOverrideSeveritySchema }), req.body);
@@ -144,7 +144,7 @@ cdsRouter.put(
 
 cdsRouter.delete(
     '/api/cds/severity-overrides/:ruleId',
-    requireRole('admin'),
+    requirePermission('settings.facility'),
     h(async (/** @type {import('express').Request} */ req, /** @type {import('express').Response} */ res) => {
         const { ruleId } = parse(z.object({ ruleId: z.string().min(1) }), req.params);
         await q(`DELETE FROM cds_severity_overrides WHERE tenant_id = $1 AND rule_id = $2`, [

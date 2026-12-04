@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { Ban, CheckCircle2, Pencil, RotateCcw, XCircle } from 'lucide-react';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
+import { usePermissions } from '../../auth/usePermissions';
 import { ActionIconTooltip } from '../../components/ui/ActionIconTooltip';
 import IconSearch from '../../components/Icon/IconSearch';
 import IconX from '../../components/Icon/IconX';
@@ -77,6 +78,7 @@ const iconBtnClass =
 const ROWS_PER_PAGE = 10;
 
 const Diagnoses: React.FC = () => {
+    const { can } = usePermissions();
     const patientId = usePatientId();
     const { moduleRootClass } = useFacesheetChartLayout();
 
@@ -334,13 +336,15 @@ const Diagnoses: React.FC = () => {
                         ICD-10-CM medical problems for this patient
                     </p>
                 </div>
-                <button
-                    type="button"
-                    className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-primary px-3.5 text-sm font-semibold text-white transition hover:opacity-90"
-                    onClick={openAdd}
-                >
-                    Add problem
-                </button>
+                {can('problems.write') ? (
+                    <button
+                        type="button"
+                        className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-primary px-3.5 text-sm font-semibold text-white transition hover:opacity-90"
+                        onClick={openAdd}
+                    >
+                        Add problem
+                    </button>
+                ) : null}
             </div>
 
             <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -462,6 +466,7 @@ const Diagnoses: React.FC = () => {
                                             </span>
                                         </td>
                                         <td className="whitespace-nowrap px-3 py-2">
+                                            {can('problems.write') ? (
                                             <div className="flex items-center justify-center gap-0.5">
                                                 {canEditProblem(p.status) ? (
                                                     <ActionIconTooltip label="Edit">
@@ -489,6 +494,7 @@ const Diagnoses: React.FC = () => {
                                                     </ActionIconTooltip>
                                                 ))}
                                             </div>
+                                            ) : null}
                                         </td>
                                     </tr>
                                 ))

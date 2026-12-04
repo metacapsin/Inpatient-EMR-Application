@@ -138,11 +138,7 @@ const PatientLocationPage = () => {
                         Open ADT to admit and assign a bed
                     </Link>
                 </div>
-            ) : !canEdit ? (
-                <div className="rounded-xl border border-gray-200 bg-gray-50/80 px-4 py-3 text-sm text-gray-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-200">
-                    You have read-only access to patient location. Contact your administrator to request placement privileges.
-                </div>
-            ) : (
+            ) : !canEdit ? null : (
                 <form
                     className="space-y-4"
                     onSubmit={(e) => {

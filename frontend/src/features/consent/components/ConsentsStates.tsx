@@ -1,7 +1,9 @@
 import { FileSignature, RefreshCw } from 'lucide-react';
 import AppButton from '../../../components/ui/AppButton';
+import { usePermissions } from '../../../auth/usePermissions';
 
 export function ConsentsEmptyState({ onObtain }: { onObtain: () => void }) {
+    const { can } = usePermissions();
     return (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-gray-200 bg-gradient-to-b from-gray-50/80 to-white px-6 py-14 text-center dark:border-white/10 dark:from-white/[0.02] dark:to-transparent">
             <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/5 text-primary">
@@ -12,9 +14,11 @@ export function ConsentsEmptyState({ onObtain }: { onObtain: () => void }) {
                 Obtain and sign required consents for this encounter. General Treatment and HIPAA NPP are required for
                 discharge readiness.
             </p>
-            <AppButton className="mt-6" onClick={onObtain}>
-                Obtain consent
-            </AppButton>
+            {can('consents.capture') ? (
+                <AppButton className="mt-6" onClick={onObtain}>
+                    Obtain consent
+                </AppButton>
+            ) : null}
         </div>
     );
 }

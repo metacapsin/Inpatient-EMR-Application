@@ -3,7 +3,8 @@ import { z } from 'zod';
 import crypto from 'node:crypto';
 import { query } from '../db/pool.js';
 import { ApiError, conflict, forbidden, h, notFound, parse } from '../lib/http.js';
-import { requireRole, requireClinicalRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
+import { roleHas } from '../lib/permissions.js';
 
 /**
  * Physician documentation — the backend for the Clinical Workspace "physician" tab.
@@ -18,18 +19,16 @@ import { requireRole, requireClinicalRole } from '../middleware/auth.js';
 export const clinicalNotesRouter = Router();
 const BASE = '/api/inpatient/clinical';
 const NOTE_TYPES = ['hp', 'progress', 'discharge_summary', 'consult'];
-/** Note types only a physician may author (admin always passes requireRole). */
+/** Note types only a physician may author (checked per request below). */
 const PHYSICIAN_ONLY_TYPES = new Set(['hp', 'consult', 'discharge_summary']);
-const authors = requireRole('physician', 'nurse');
-// SEC-17: signing (and adding an addendum to a signed note) is a clinical attestation — unlike every
-// other requireRole() gate in this file, an admin account cannot do this on someone else's behalf.
-const signers = requireClinicalRole('physician');
-// A nurse may sign a 'progress' note she authored herself (co-sign item below); every other note
-// type, and any note authored by someone else, still requires a physician. Still excludes admin.
-const noteSigners = requireClinicalRole('physician', 'nurse');
-// Any authenticated user with the right role may read — staff included, matching this app's other
-// read-gated clinical endpoints (labs.js, records.js, patientData.js all use the same three roles).
-const readers = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: permission keys (lib/permissions.js). Physicians and nurses author; signing is a
+// clinical attestation — notes.physician.sign is physician-only, notes.nursing.sign lets a nurse sign
+// her own progress note (checked below); admin holds neither (SEC-17 lives in the map). Readers are
+// every role with notes.view: physician, nurse, charge nurse, HIM (signed), quality, admin.
+const authors = requirePermission('notes.physician.write', 'notes.nursing.write');
+const signers = requirePermission('notes.physician.sign');
+const noteSigners = requirePermission('notes.physician.sign', 'notes.nursing.sign');
+const readers = requirePermission('notes.view');
 const H_P_DEADLINE_HOURS = 24; // 42 CFR 482.24(c)(4): H&P in the record within 24h of admission
 
 const success = (res, message, data) => res.json({ status: 'success', message, data });
@@ -91,8 +90,12 @@ const NOTE_SELECT = `
     LEFT JOIN users su ON su.id = n.signed_by
     LEFT JOIN users ku ON ku.id = n.cosigned_by`;
 
+// RBAC Phase A (plan §3.2): medical records (HIM) reads signed notes only; drafts stay with the
+// clinical team until they are signed. Everyone else with notes.view also holds notes.unsigned.view.
+const signedOnlySql = (req) => (roleHas(req.user.role, 'notes.unsigned.view') ? '' : " AND n.status = 'signed'");
+
 async function loadNote(req, id) {
-    const r = await query(`${NOTE_SELECT} WHERE n.id = $1 AND n.tenant_id = $2`, [id, req.user.tenantId]);
+    const r = await query(`${NOTE_SELECT} WHERE n.id = $1 AND n.tenant_id = $2${signedOnlySql(req)}`, [id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Note not found');
     return r.rows[0];
 }
@@ -124,7 +127,7 @@ const createBody = z.object({
 // POST /notes/create
 clinicalNotesRouter.post(`${BASE}/notes/create`, authors, h(async (req, res) => {
     const b = parse(createBody, req.body);
-    if (PHYSICIAN_ONLY_TYPES.has(b.type) && !['physician', 'admin'].includes(req.user.role)) {
+    if (PHYSICIAN_ONLY_TYPES.has(b.type) && req.user.role !== 'physician') {
         throw forbidden('Only a physician can author this note type');
     }
     await requireEncounterForPatient(req, b.encounterId, b.patientId);
@@ -145,7 +148,7 @@ clinicalNotesRouter.post(`${BASE}/notes/create`, authors, h(async (req, res) => 
 clinicalNotesRouter.get(`${BASE}/notes/patient/:patientId`, readers, h(async (req, res) => {
     const q = parse(z.object({ encounterId: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(50), skip: z.coerce.number().int().min(0).default(0) }), req.query);
     const params = [req.user.tenantId, req.params.patientId];
-    let where = 'n.tenant_id = $1 AND n.patient_id = $2';
+    let where = `n.tenant_id = $1 AND n.patient_id = $2${signedOnlySql(req)}`;
     if (q.encounterId) { params.push(q.encounterId); where += ` AND n.encounter_id = $${params.length}`; }
     params.push(q.limit, q.skip);
     const r = await query(`${NOTE_SELECT} WHERE ${where} ORDER BY n.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`, params);

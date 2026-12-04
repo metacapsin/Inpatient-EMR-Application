@@ -6,12 +6,7 @@ import { toast } from 'sonner';
 import type { IRootState } from '../../store';
 import type { User } from '../../store/authSlice';
 import SearchableSelect from '../../components/ui/SearchableSelect';
-import {
-    canBillingFinancialActions,
-    canNursingActions,
-    canSignPhysicianNote,
-    normalizeRoles,
-} from '../../features/clinical-workflows/clinicalRole';
+import { usePermissions } from '../../auth/usePermissions';
 import { getPatientsList, type PatientListItem } from '../../services/patient.service';
 import { listActiveEncounters, type ActiveEncounterRow } from '../../services/adt.service';
 import {
@@ -66,7 +61,6 @@ function DischargeReadinessLoaded({
     canPhysician,
     providerSignUserId,
     dischargeSignDisabledExplanation,
-    rolesNorm,
     user,
     canNursing,
     canBilling,
@@ -79,7 +73,6 @@ function DischargeReadinessLoaded({
     canPhysician: boolean;
     providerSignUserId: string;
     dischargeSignDisabledExplanation: string | null;
-    rolesNorm: ReturnType<typeof normalizeRoles>;
     user: User | null;
     canNursing: boolean;
     canBilling: boolean;
@@ -128,8 +121,8 @@ function DischargeReadinessLoaded({
                                     return true;
                                 }}
                                 onSign={async () => {
-                                    if (!canSignPhysicianNote(rolesNorm)) {
-                                        toast.error('Only a provider can sign the discharge summary.');
+                                    if (!canPhysician) {
+                                        toast.error('Only a physician can sign the discharge summary.');
                                         return false;
                                     }
                                     const signedBy = providerSignUserId;
@@ -211,12 +204,13 @@ export default function DischargeReadinessPage() {
     const encounterId = searchParams.get('encounterId') || '';
     const eid = encounterId.trim();
 
-    const authRole = useSelector((s: IRootState) => s.auth.role);
     const user = useSelector((s: IRootState) => s.auth.user);
-    const rolesNorm = useMemo(() => normalizeRoles(authRole, user), [authRole, user]);
-    const canPhysician = canSignPhysicianNote(rolesNorm);
-    const canNursing = canNursingActions(rolesNorm);
-    const canBilling = canBillingFinancialActions(rolesNorm);
+    // Mirrors dischargeReadiness.js: discharge.summary.sign (physician), discharge.checklist
+    // (nurses), billing.eligibility (registration / billing / admin).
+    const { can } = usePermissions();
+    const canPhysician = can('discharge.summary.sign');
+    const canNursing = can('discharge.checklist');
+    const canBilling = can('billing.eligibility');
     const providerSignUserId = useMemo(() => providerSignUserIdFromUser(user), [user]);
 
     const [tab, setTab] = useState<DischargeWorkspaceTabId>('summary');
@@ -402,14 +396,14 @@ export default function DischargeReadinessPage() {
 
     const dischargeSignDisabledExplanation = useMemo(() => {
         if (!view || view.summary.status === 'signed') return null;
-        if (!canSignPhysicianNote(rolesNorm)) {
-            return 'Only a provider can sign the discharge summary.';
+        if (!canPhysician) {
+            return 'Only a physician can sign the discharge summary.';
         }
         if (!providerSignUserId) {
             return 'Your account has no provider user id; signing is disabled. Contact your administrator.';
         }
         return null;
-    }, [view, rolesNorm, providerSignUserId]);
+    }, [view, canPhysician, providerSignUserId]);
 
     if (!eid) {
         return (
@@ -447,7 +441,6 @@ export default function DischargeReadinessPage() {
                     canPhysician={canPhysician}
                     providerSignUserId={providerSignUserId}
                     dischargeSignDisabledExplanation={dischargeSignDisabledExplanation}
-                    rolesNorm={rolesNorm}
                     user={user}
                     canNursing={canNursing}
                     canBilling={canBilling}

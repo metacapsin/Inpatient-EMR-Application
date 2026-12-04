@@ -9,6 +9,8 @@ type Props = {
     onView: (row: ClaimDenialRecord) => void;
     onAppeal: (row: ClaimDenialRecord) => void;
     onUpdateStatus: (row: ClaimDenialRecord) => void;
+    /** billing.denials — appeal / status controls are omitted when false (View stays). */
+    canManage?: boolean;
 };
 
 function statusBadgeClass(status: DenialStatus): string {
@@ -26,7 +28,7 @@ function formatCurrency(n: number): string {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
 }
 
-export function DenialWorklistTable({ rows, busy, onView, onAppeal, onUpdateStatus }: Props) {
+export function DenialWorklistTable({ rows, busy, onView, onAppeal, onUpdateStatus, canManage = true }: Props) {
     const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
     return (
@@ -96,6 +98,7 @@ export function DenialWorklistTable({ rows, busy, onView, onAppeal, onUpdateStat
                                                 <Eye className="h-3 w-3" aria-hidden />
                                                 View
                                             </button>
+                                            {canManage ? (
                                             <button
                                                 type="button"
                                                 disabled={busy}
@@ -105,6 +108,8 @@ export function DenialWorklistTable({ rows, busy, onView, onAppeal, onUpdateStat
                                                 <FilePen className="h-3 w-3" aria-hidden />
                                                 Appeal
                                             </button>
+                                            ) : null}
+                                            {canManage ? (
                                             <div className="relative">
                                                 <button
                                                     type="button"
@@ -140,6 +145,7 @@ export function DenialWorklistTable({ rows, busy, onView, onAppeal, onUpdateStat
                                                     </>
                                                 ) : null}
                                             </div>
+                                            ) : null}
                                         </div>
                                     </td>
                                 </tr>

@@ -7,6 +7,7 @@ import { AppModal } from '../shared/AppModal';
 import { formatAdtUserMessage } from '../../services/adt.service';
 import { admitPatient, transferPatient } from '../../services/adtWorkflowService';
 import { fetchEmrBedList } from '../../services/emrBeds.service';
+import { usePermissions } from '../../auth/usePermissions';
 import { bedOptionsForSelect } from '../../lib/adtBedPicker';
 import { PlacementWarningsBanner } from './PlacementWarningsBanner';
 import type { AdmissionType } from '../../types/adt';
@@ -49,6 +50,10 @@ export function AdtPatientWorkflowModal({
     const navigate = useNavigate();
     const dispatch = useDispatch<AppDispatch>();
     const queryClient = useQueryClient();
+    const { can } = usePermissions();
+    // POST /api/admissions → adt.admit; POST /api/transfers → adt.transfer
+    const canAdmit = can('adt.admit');
+    const canTransfer = can('adt.transfer');
     const session = useSelector((s: IRootState) => selectAdtEncounter(s, patientId));
 
     const [admitBedId, setAdmitBedId] = useState('');
@@ -193,14 +198,16 @@ export function AdtPatientWorkflowModal({
                         >
                             Cancel
                         </button>
-                        <button
-                            type="button"
-                            disabled={busy || !admitTargetBedId.trim() || admitBlocked}
-                            onClick={() => admitMutation.mutate()}
-                            className="inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-md shadow-primary/25 disabled:pointer-events-none disabled:opacity-50"
-                        >
-                            {admitMutation.isPending ? 'Admitting…' : 'Admit'}
-                        </button>
+                        {canAdmit ? (
+                            <button
+                                type="button"
+                                disabled={busy || !admitTargetBedId.trim() || admitBlocked}
+                                onClick={() => admitMutation.mutate()}
+                                className="inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-md shadow-primary/25 disabled:pointer-events-none disabled:opacity-50"
+                            >
+                                {admitMutation.isPending ? 'Admitting…' : 'Admit'}
+                            </button>
+                        ) : null}
                     </div>
                 ) : (
                     <div className="flex flex-wrap justify-end gap-2">
@@ -212,14 +219,16 @@ export function AdtPatientWorkflowModal({
                         >
                             Cancel
                         </button>
-                        <button
-                            type="button"
-                            disabled={busy || !transferTargetBedId.trim() || transferBlocked || transferSameBed}
-                            onClick={() => transferMutation.mutate()}
-                            className="inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-md shadow-primary/25 disabled:pointer-events-none disabled:opacity-50"
-                        >
-                            {transferMutation.isPending ? 'Transferring…' : 'Transfer'}
-                        </button>
+                        {canTransfer ? (
+                            <button
+                                type="button"
+                                disabled={busy || !transferTargetBedId.trim() || transferBlocked || transferSameBed}
+                                onClick={() => transferMutation.mutate()}
+                                className="inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-md shadow-primary/25 disabled:pointer-events-none disabled:opacity-50"
+                            >
+                                {transferMutation.isPending ? 'Transferring…' : 'Transfer'}
+                            </button>
+                        ) : null}
                     </div>
                 )
             }
@@ -249,7 +258,7 @@ export function AdtPatientWorkflowModal({
                     <p className="text-sm text-red-700 dark:text-red-300">Select a bed different from the current assignment.</p>
                 ) : null}
 
-                {intent === 'admit' ? (
+                {intent === 'admit' && canAdmit ? (
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="sm:col-span-2">
                             <label htmlFor="modal-adt-admit-bed" className="block text-sm font-medium text-gray-700 mb-1">
@@ -293,7 +302,7 @@ export function AdtPatientWorkflowModal({
                     </div>
                 ) : null}
 
-                {intent === 'transfer' ? (
+                {intent === 'transfer' && canTransfer ? (
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="sm:col-span-2">
                             <NewDropdown

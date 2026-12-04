@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router-dom';
-import { useDispatch, useSelector } from 'react-redux';
-import type { IRootState } from '../../store';
-import { hasRole } from '../auth/RoleGuard';
+import { useDispatch } from 'react-redux';
+import { usePermissions } from '../../auth/usePermissions';
 import IconCaretDown from '../Icon/IconCaretDown';
 import IconMenuDashboard from '../Icon/Menu/IconMenuDashboard';
 import IconMenuUsers from '../Icon/Menu/IconMenuUsers';
@@ -52,9 +51,12 @@ export function MainNavMenu({ variant }: MainNavMenuProps) {
     const { pathname } = useLocation();
     const dispatch = useDispatch();
     const { isModuleEnabled } = useTenantModules();
-    const role = useSelector((state: IRootState) => state.auth.role);
+    const { canAny } = usePermissions();
+    // A link shows when its tenant module is on AND the role holds one of its permission keys; a
+    // dropdown whose items are all filtered out disappears entirely (RBAC Phase A).
     const visible = (links: readonly MainNavLink[]) =>
-        links.filter((l) => (!l.module || isModuleEnabled(l.module)) && (!l.roles || hasRole(role, l.roles)));
+        links.filter((l) => (!l.module || isModuleEnabled(l.module)) && canAny(l.permission));
+    const appointmentItems = visible(APPOINTMENT_SUB_LINKS);
 
     const [sidebarSections, setSidebarSections] = useState<Record<string, boolean>>({
         appointments: false,
@@ -95,13 +97,15 @@ export function MainNavMenu({ variant }: MainNavMenuProps) {
                         </NavLink>
                     </li>
 
-                    <TopNavDropdown
-                        label="Appointments"
-                        items={APPOINTMENT_SUB_LINKS}
-                        sectionActive={isAppointmentsSectionActive(pathname)}
-                        icon={<IconMenuCalendar className={navIconClass} />}
-                        minWidthClass="min-w-[210px]"
-                    />
+                    {appointmentItems.length > 0 ? (
+                        <TopNavDropdown
+                            label="Appointments"
+                            items={appointmentItems}
+                            sectionActive={isAppointmentsSectionActive(pathname)}
+                            icon={<IconMenuCalendar className={navIconClass} />}
+                            minWidthClass="min-w-[210px]"
+                        />
+                    ) : null}
 
                     {MAIN_NAV_DROPDOWN_GROUPS.map((group) => {
                         const items = visible(group.items);

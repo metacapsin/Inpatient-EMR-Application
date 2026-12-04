@@ -9,6 +9,7 @@ import { FaUser, FaCalendarCheck, FaHistory, FaShieldAlt } from 'react-icons/fa'
 import { Pencil } from 'lucide-react';
 import { PatientEligibilityCard } from '../../components/patients/PatientEligibilityCard';
 import { PatientPortalAccessBlock } from '../../components/patient-access/PatientPortalAccessBlock';
+import { usePermissions } from '../../auth/usePermissions';
 
 interface DemographicData {
   demographics?: any;
@@ -37,6 +38,7 @@ function appointmentsForPatient(rows: unknown, patientId: string): any[] {
 }
 
 const Demographic: React.FC = () => {
+  const { can } = usePermissions();
   const [demographicData, setDemographicData] = useState<DemographicData>({});
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('profile');
@@ -213,7 +215,7 @@ const Demographic: React.FC = () => {
             <li>/</li>
             <li className="text-gray-900 dark:text-white font-medium">Demographic</li>
           </ul>
-          {patientId ? (
+          {patientId && can('patients.edit') ? (
             <Link
               to={`/app/patients/${encodeURIComponent(patientId)}/edit`}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5"

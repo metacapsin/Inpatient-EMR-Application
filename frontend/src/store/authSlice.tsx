@@ -8,6 +8,7 @@ import {
     persistAuthPair,
     refreshAccessToken,
 } from '../services/auth-tokens';
+import { landingRouteForRole, permissionsForRole } from '../auth/permissions';
 
 // Define types
 export interface User {
@@ -15,6 +16,12 @@ export interface User {
     username?: string;
     email: string;
     role?: string;
+    roleLabel?: string;
+    department?: string | null;
+    departmentId?: string | null;
+    /** Effective permission keys and landing route (RBAC Phase A) — served by /login and /auth/profile. */
+    permissions?: string[];
+    landingRoute?: string;
     tenant?: {
         id?: string;
         subscription_status?: string;
@@ -33,6 +40,10 @@ interface AuthState {
     token: string | null;
     user: User | null;
     role: string | null;
+    /** Server-issued permission set for the signed-in role (null until a profile/login payload arrives;
+     *  usePermissions() falls back to the generated role map in the meantime). */
+    permissions: string[] | null;
+    landingRoute: string | null;
     cloudSubscriptions: CloudSubscriptions | null;
     premiumSubscription: PremiumStatus | null;
     patientData: Record<string, any> | null;
@@ -75,6 +86,8 @@ const initialState: AuthState = {
         return savedUser ? JSON.parse(savedUser) : null;
     })(),
     role: localStorage.getItem('role'),
+    permissions: null,
+    landingRoute: null,
     cloudSubscriptions: null,
     premiumSubscription: getInitialPremiumStatus(),
     // SEC-09: no longer cached in localStorage — repopulated from the server after bootstrap/login.
@@ -84,7 +97,16 @@ const initialState: AuthState = {
     bootstrapped: false,
 };
 
-/** EMR-Backend login only returns tokens; staff profile (incl. role) comes from GET /Users/getUserProfile. */
+/** Permission set + landing route from a login/profile payload (RBAC Phase A); null when absent. */
+function accessFromPayload(p: Record<string, unknown> | null | undefined, role: string | null | undefined): { permissions: string[] | null; landingRoute: string | null } {
+    const permissions = Array.isArray(p?.permissions) ? (p!.permissions as unknown[]).filter((x): x is string => typeof x === 'string') : null;
+    const landingRoute = typeof p?.landingRoute === 'string' ? (p!.landingRoute as string) : role ? landingRouteForRole(role) : null;
+    return { permissions: permissions && permissions.length ? permissions : role ? [...permissionsForRole(role)] : null, landingRoute };
+}
+
+/** The staff profile (role, permissions, landing route) is GET /auth/profile on this backend. */
+const PROFILE_PATH = '/auth/profile';
+
 function roleFromProfilePayload(raw: unknown): string | null {
     if (raw == null) return null;
     if (Array.isArray(raw)) {
@@ -95,12 +117,14 @@ function roleFromProfilePayload(raw: unknown): string | null {
     return s || null;
 }
 
-async function fetchStaffProfileAfterAuth(email: string, baseUser: User): Promise<{ user: User; role: string | null }> {
+type StaffSession = { user: User; role: string | null; permissions: string[] | null; landingRoute: string | null };
+
+async function fetchStaffProfileAfterAuth(email: string, baseUser: User): Promise<StaffSession> {
     try {
-        const response = await api.get<{ data?: Record<string, unknown> }>('/Users/getUserProfile');
+        const response = await api.get<{ data?: Record<string, unknown> }>(PROFILE_PATH);
         const p = response.data?.data;
         if (!p || typeof p !== 'object') {
-            return { user: baseUser, role: null };
+            return { user: baseUser, role: null, ...accessFromPayload(baseUser as Record<string, unknown>, baseUser.role) };
         }
         const role = roleFromProfilePayload(p.role) ?? null;
         const userPayload: User = {
@@ -116,10 +140,10 @@ async function fetchStaffProfileAfterAuth(email: string, baseUser: User): Promis
         if (role) {
             localStorage.setItem('role', role);
         }
-        return { user: userPayload, role };
+        return { user: userPayload, role, ...accessFromPayload(p, role) };
     } catch {
         localStorage.setItem('user', JSON.stringify(baseUser));
-        return { user: baseUser, role: null };
+        return { user: baseUser, role: null, ...accessFromPayload(baseUser as Record<string, unknown>, baseUser.role) };
     }
 }
 
@@ -128,7 +152,7 @@ export const hydrateStaffSession = createAsyncThunk(
     'auth/hydrateStaff',
     async (_, { rejectWithValue }) => {
         try {
-            const response = await api.get<{ data?: Record<string, unknown> }>('/Users/getUserProfile');
+            const response = await api.get<{ data?: Record<string, unknown> }>(PROFILE_PATH);
             const p = response.data?.data;
             if (!p || typeof p !== 'object') {
                 return rejectWithValue('No profile');
@@ -143,7 +167,7 @@ export const hydrateStaffSession = createAsyncThunk(
             if (p._id != null) {
                 userPayload.id = String(p._id);
             }
-            return { user: userPayload, role };
+            return { user: userPayload, role, ...accessFromPayload(p, role) };
         } catch (error: unknown) {
             const message =
                 error &&
@@ -163,6 +187,7 @@ async function finishLoginResponse(email: string, data: unknown) {
         ? ({ ...parsed.user, email: String((parsed.user as User).email ?? email) } as User)
         : ({ email } as User);
     let role: string | null = parsed.role;
+    let access = accessFromPayload(userPayload as Record<string, unknown>, role);
 
     persistAuthPair(parsed.token);
 
@@ -170,12 +195,13 @@ async function finishLoginResponse(email: string, data: unknown) {
         const hydrated = await fetchStaffProfileAfterAuth(email, userPayload);
         userPayload = hydrated.user;
         role = hydrated.role ?? role;
+        access = { permissions: hydrated.permissions, landingRoute: hydrated.landingRoute };
     } else {
         localStorage.setItem('user', JSON.stringify(userPayload));
         if (role) localStorage.setItem('role', role);
     }
 
-    return { mfaRequired: false as const, token: parsed.token, user: userPayload, role, data };
+    return { mfaRequired: false as const, token: parsed.token, user: userPayload, role, ...access, data };
 }
 
 // Async thunks
@@ -234,7 +260,7 @@ export const bootstrapAuth = createAsyncThunk('auth/bootstrap', async (_, { reje
     const token = await refreshAccessToken();
     if (!token) return rejectWithValue('No session');
     const hydrated = await fetchStaffProfileAfterAuth('', { email: '' } as User);
-    return { token, user: hydrated.user, role: hydrated.role };
+    return { token, user: hydrated.user, role: hydrated.role, permissions: hydrated.permissions, landingRoute: hydrated.landingRoute };
 });
 
 /** User-initiated sign-out: revokes the refresh-token cookie server-side (POST /auth/logout) before
@@ -284,7 +310,7 @@ export const registerUser = createAsyncThunk(
             localStorage.setItem('role', role);
             localStorage.setItem('user', JSON.stringify(user));
 
-            return { token, user, role };
+            return { token, user, role, ...accessFromPayload(user as Record<string, unknown>, role) };
         } catch (error: any) {
             return rejectWithValue(error.response?.data?.message || 'Registration failed');
         }
@@ -330,6 +356,9 @@ const authSlice = createSlice({
         },
         setRole: (state, action: PayloadAction<string | null>) => {
             state.role = action.payload;
+            // A role change invalidates any server-issued set; usePermissions() falls back to the map.
+            state.permissions = null;
+            state.landingRoute = null;
             if (action.payload) {
                 localStorage.setItem('role', action.payload);
             } else {
@@ -353,6 +382,8 @@ const authSlice = createSlice({
             state.token = null;
             state.user = null;
             state.role = null;
+            state.permissions = null;
+            state.landingRoute = null;
             state.cloudSubscriptions = null;
             state.premiumSubscription = null;
             state.patientData = null;
@@ -389,6 +420,8 @@ const authSlice = createSlice({
             state.token = null;
             state.user = null;
             state.role = null;
+            state.permissions = null;
+            state.landingRoute = null;
             state.cloudSubscriptions = null;
             state.premiumSubscription = null;
             state.patientData = null;
@@ -416,6 +449,8 @@ const authSlice = createSlice({
                 state.token = action.payload.token;
                 state.user = action.payload.user;
                 state.role = action.payload.role;
+                state.permissions = action.payload.permissions;
+                state.landingRoute = action.payload.landingRoute;
             })
             .addCase(loginUser.rejected, (state) => {
                 state.loading = false;
@@ -429,6 +464,8 @@ const authSlice = createSlice({
                 state.token = action.payload.token;
                 state.user = action.payload.user;
                 state.role = action.payload.role;
+                state.permissions = action.payload.permissions;
+                state.landingRoute = action.payload.landingRoute;
             })
             .addCase(verifyMfaCode.rejected, (state) => {
                 state.loading = false;
@@ -438,6 +475,8 @@ const authSlice = createSlice({
                 state.token = action.payload.token;
                 state.user = action.payload.user;
                 state.role = action.payload.role;
+                state.permissions = action.payload.permissions;
+                state.landingRoute = action.payload.landingRoute;
             })
             .addCase(bootstrapAuth.rejected, (state) => {
                 state.bootstrapped = true;
@@ -450,6 +489,8 @@ const authSlice = createSlice({
                 state.token = action.payload.token;
                 state.user = action.payload.user;
                 state.role = action.payload.role;
+                state.permissions = action.payload.permissions;
+                state.landingRoute = action.payload.landingRoute;
             })
             .addCase(registerUser.rejected, (state) => {
                 state.loading = false;
@@ -460,6 +501,8 @@ const authSlice = createSlice({
             .addCase(hydrateStaffSession.fulfilled, (state, action) => {
                 state.user = action.payload.user;
                 state.role = action.payload.role;
+                state.permissions = action.payload.permissions;
+                state.landingRoute = action.payload.landingRoute;
                 localStorage.setItem('user', JSON.stringify(action.payload.user));
                 if (action.payload.role) {
                     localStorage.setItem('role', action.payload.role);

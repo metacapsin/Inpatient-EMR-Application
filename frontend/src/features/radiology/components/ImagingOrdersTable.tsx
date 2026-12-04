@@ -33,6 +33,11 @@ type ImagingOrdersTableProps = {
     orderedById: string;
     onNewOrder: () => void;
     newOrderDisabled?: boolean;
+    canPlace?: boolean;
+    canAcknowledge?: boolean;
+    canResult?: boolean;
+    canCancel?: boolean;
+    canMarkCritical?: boolean;
     onAcknowledge: (orderId: string) => void;
     onCancel: (orderId: string) => void;
     onSubmitResult: (orderId: string, body: RadiologyResultPayload) => void;
@@ -45,6 +50,11 @@ export function ImagingOrdersTable({
     orderedById,
     onNewOrder,
     newOrderDisabled = false,
+    canPlace = false,
+    canAcknowledge = false,
+    canResult = false,
+    canCancel = false,
+    canMarkCritical = false,
     onAcknowledge,
     onCancel,
     onSubmitResult,
@@ -152,16 +162,18 @@ export function ImagingOrdersTable({
                                 aria-label="Search imaging orders"
                             />
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                            <AppButton
-                                type="button"
-                                className="!h-8 !px-3 !py-0 !text-xs font-semibold"
-                                disabled={newOrderDisabled || loading}
-                                onClick={onNewOrder}
-                            >
-                                New imaging order
-                            </AppButton>
-                        </div>
+                        {canPlace ? (
+                            <div className="flex shrink-0 items-center gap-2">
+                                <AppButton
+                                    type="button"
+                                    className="!h-8 !px-3 !py-0 !text-xs font-semibold"
+                                    disabled={newOrderDisabled || loading}
+                                    onClick={onNewOrder}
+                                >
+                                    New imaging order
+                                </AppButton>
+                            </div>
+                        ) : null}
                     </div>
                 </div>
 
@@ -234,7 +246,7 @@ export function ImagingOrdersTable({
                                             </td>
                                             <td className={TD_CLASS}>
                                                 <div className="flex flex-wrap gap-1">
-                                                    {!cancelled && !order.acknowledgedAt ? (
+                                                    {canAcknowledge && !cancelled && !order.acknowledgedAt ? (
                                                         <button
                                                             type="button"
                                                             className="text-[10px] font-semibold text-primary hover:underline"
@@ -243,7 +255,7 @@ export function ImagingOrdersTable({
                                                             Ack
                                                         </button>
                                                     ) : null}
-                                                    {!cancelled ? (
+                                                    {canResult && !cancelled ? (
                                                         <button
                                                             type="button"
                                                             className="text-[10px] font-semibold text-primary hover:underline"
@@ -252,7 +264,7 @@ export function ImagingOrdersTable({
                                                             Result
                                                         </button>
                                                     ) : null}
-                                                    {!cancelled ? (
+                                                    {canMarkCritical && !cancelled ? (
                                                         <button
                                                             type="button"
                                                             className="text-[10px] font-semibold text-amber-700 hover:underline dark:text-amber-300"
@@ -261,7 +273,7 @@ export function ImagingOrdersTable({
                                                             Critical
                                                         </button>
                                                     ) : null}
-                                                    {!cancelled && order.orderedBy === orderedById ? (
+                                                    {canCancel && !cancelled && order.orderedBy === orderedById ? (
                                                         <button
                                                             type="button"
                                                             className="text-[10px] font-semibold text-red-600 hover:underline dark:text-red-400"

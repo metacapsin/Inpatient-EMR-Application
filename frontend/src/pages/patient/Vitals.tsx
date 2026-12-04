@@ -6,6 +6,7 @@ import IconSearch from '../../components/Icon/IconSearch';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
 import { healthMetricsAPI } from '../../services/healthMonitoringService';
+import { usePermissions } from '../../auth/usePermissions';
 import AppButton from '@/components/ui/AppButton';
 
 interface VitalsRecord {
@@ -38,6 +39,7 @@ const getLocalDateTime = (): string => {
 };
 
 const Vitals: React.FC = () => {
+  const { can } = usePermissions();
   const patientId = usePatientId();
   const { moduleRootClass } = useFacesheetChartLayout();
   const [vitalsList, setVitalsList] = useState<DisplayVital[]>([]);
@@ -419,7 +421,7 @@ const Vitals: React.FC = () => {
     </div>
 
     {/* Right Section */}
-    {!showRecordForm && (
+    {!showRecordForm && can('vitals.record') && (
       <div className="w-full md:w-auto">
         <AppButton
           type="button"
@@ -481,7 +483,7 @@ const Vitals: React.FC = () => {
         )}
 
         {/* Record vitals form */}
-        {showRecordForm && (
+        {showRecordForm && can('vitals.record') && (
           <div className="panel border border-primary/20">
             <h5 className="text-base font-semibold mb-4">Record New Vitals</h5>
             <form onSubmit={handleRecordSubmit} className="space-y-6">

@@ -357,17 +357,8 @@ export function FacilityManagementPanel({ embedded = false }: { embedded?: boole
         </div>
     );
 
-    const readOnlyBanner = !canEdit ? (
-        <div
-            className={`rounded-xl border px-4 py-3 text-sm ${
-                embedded
-                    ? 'border-emr-border/80 bg-[#faf9f7]/80 text-emr-muted dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-300'
-                    : 'border-gray-200 bg-gray-50/80 text-gray-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-200'
-            }`}
-        >
-            Read-only: your role cannot modify facility structure.
-        </div>
-    ) : null;
+    // Roles without settings.facility see the structure read-only; editing controls are simply not rendered.
+    const readOnlyBanner = null;
 
     const tables = (
         <>

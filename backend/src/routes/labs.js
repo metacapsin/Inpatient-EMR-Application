@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { ApiError, badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole, requireClinicalRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
 
 /**
@@ -10,12 +10,14 @@ import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
  * `POST /lab-orders/:id/results` is shaped so an inbound HL7 ORU adapter (#55) can call it later.
  */
 export const labsRouter = Router();
-const clinical = requireRole('physician', 'nurse', 'staff');
-// Reads additionally allow pharmacist (drug-lab monitoring — e.g. INR, renal function for dosing).
-const readers = requireRole('physician', 'nurse', 'pharmacist', 'staff');
-// SEC-17: acknowledging a critical result is a clinical attestation — an admin account cannot do
-// this on someone else's behalf, unlike every other requireRole() gate in this file.
-const acknowledgers = requireClinicalRole('physician', 'nurse');
+// RBAC Phase A: gates are permission keys (lib/permissions.js). Who holds each key is the matrix in
+// docs/healthcare-audit/rbac/02-role-based-ui-plan.md §5 — lab_tech and nurse collect; lab_tech
+// enters/corrects results; physician, nurse, pharmacist, lab_tech, quality (and admin) read; only a
+// physician or nurse acknowledges a critical value (SEC-17: admin is excluded by the map).
+const collectors = requirePermission('labs.collect');
+const resulters = requirePermission('labs.result.enter');
+const readers = requirePermission('labs.result.view');
+const acknowledgers = requirePermission('labs.critical.acknowledge');
 const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? null);
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 
@@ -160,7 +162,7 @@ async function nextAccession(db, tenantId) {
 // one for the whole order. `specimenType`/`collectedAt` in the body apply only when the caller wants
 // to override every specimen's collection time/type at once (the common single-specimen case); the
 // legacy scalar columns are kept in sync with the first specimen for any reader that only looks there.
-labsRouter.post('/lab-orders/:id/collect', clinical, h(async (req, res) => {
+labsRouter.post('/lab-orders/:id/collect', collectors, h(async (req, res) => {
     const b = parse(z.object({ specimenType: z.string().trim().max(100).optional().nullable(), collectedAt: z.string().datetime({ offset: true }).optional().nullable() }), req.body ?? {});
     const order = await withTx(async (db) => {
         const o = await loadOrder(db, req, req.params.id);
@@ -198,7 +200,7 @@ const resultBody = z.object({
 });
 
 // POST /lab-orders/:id/results — bulk result entry (manual now; HL7 ORU adapter later)
-labsRouter.post('/lab-orders/:id/results', clinical, h(async (req, res) => {
+labsRouter.post('/lab-orders/:id/results', resulters, h(async (req, res) => {
     const b = parse(z.object({ results: z.array(resultBody).min(1).max(100) }), req.body);
     for (const r of b.results) if (r.valueNum === null && !r.valueText) throw badRequest(`${r.testName}: a numeric or text value is required`);
     const out = await withTx(async (db) => {
@@ -271,7 +273,7 @@ labsRouter.get('/lab-results/critical', readers, h(async (req, res) => {
 }));
 
 // PUT /lab-orders/:id/results/:rid — correction keeps the prior value in the comment audit line
-labsRouter.put('/lab-orders/:id/results/:rid', clinical, h(async (req, res) => {
+labsRouter.put('/lab-orders/:id/results/:rid', resulters, h(async (req, res) => {
     const b = parse(resultBody.partial().extend({ testName: z.string().trim().min(1).max(200).optional() }), req.body);
     const out = await withTx(async (db) => {
         const o = await loadOrder(db, req, req.params.id);

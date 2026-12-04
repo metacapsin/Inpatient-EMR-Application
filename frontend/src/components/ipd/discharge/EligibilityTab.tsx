@@ -82,6 +82,7 @@ function EligibilityTabInner({ history, canRun, onRunCheck }: Props) {
             ) : null}
 
             <div className="flex flex-wrap items-center gap-3">
+                {canRun ? (
                 <Button
                     type="button"
                     disabled={!canRun || running}
@@ -110,7 +111,7 @@ function EligibilityTabInner({ history, canRun, onRunCheck }: Props) {
                         'Run eligibility (270 / 271)'
                     )}
                 </Button>
-                {!canRun ? <span className="text-sm text-gray-500">Your role cannot run eligibility.</span> : null}
+                ) : null}
             </div>
 
             {runError ? (

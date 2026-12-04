@@ -21,6 +21,8 @@ import {
 interface PrnStatTabProps {
     patientId: string;
     defaultGivenBy: string;
+    /** Holds `mar.administer` — controls the PRN/STAT entry form (POST /api/prn-stat). */
+    canAdminister?: boolean;
 }
 
 const inputClassName =
@@ -41,7 +43,7 @@ function RequiredMark() {
     );
 }
 
-export function PrnStatTab({ patientId, defaultGivenBy }: PrnStatTabProps) {
+export function PrnStatTab({ patientId, defaultGivenBy, canAdminister = false }: PrnStatTabProps) {
     const [records, setRecords] = useState<PrnStatRecord[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -164,6 +166,7 @@ export function PrnStatTab({ patientId, defaultGivenBy }: PrnStatTabProps) {
                 </div>
             )}
 
+            {canAdminister ? (
             <form
                 onSubmit={handleSubmit(onValid, onInvalid)}
                 noValidate
@@ -407,6 +410,7 @@ export function PrnStatTab({ patientId, defaultGivenBy }: PrnStatTabProps) {
                     {saving ? 'Saving…' : 'Submit'}
                 </button>
             </form>
+            ) : null}
 
             <div>
                 <h3 className="mb-2 text-sm font-semibold text-gray-800 dark:text-gray-200">Recent entries</h3>

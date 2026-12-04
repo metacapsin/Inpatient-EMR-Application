@@ -194,7 +194,6 @@ export function ShiftFormModal({
         <AppModal
             open={open}
             title={shift ? 'Edit shift' : 'Add shift'}
-            description={canManage ? undefined : 'View only — contact an administrator to make changes.'}
             onClose={onClose}
             size="lg"
             footer={

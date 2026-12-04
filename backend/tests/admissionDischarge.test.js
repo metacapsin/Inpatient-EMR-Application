@@ -70,17 +70,20 @@ async function admitPatient(tk, label, extra = {}) {
 /** Drives an encounter to "ready to confirm" (signed summary, completed discharge med-rec, open
  * nursing tasks done) without touching disposition-specific gates. Returns the physician { token, id }. */
 async function satisfyBaseGates(tk, encounterId, disposition) {
+    // Phase A matrix: nurses run the discharge checklist, physicians write and sign the summary.
+    const rnd = Math.random().toString(36).slice(2, 8);
+    const md = await addUser({ token: tk }, `md${rnd}`, 'physician');
+    const rn = await addUser({ token: tk }, `rn${rnd}`, 'nurse');
     const view = await call('GET', `/api/encounters/${encounterId}/discharge-readiness`, { token: tk });
     assert.equal(view.status, 200, JSON.stringify(view.body));
     for (const t of view.body.data.checklist.filter((x) => x.blocksDischarge && !x.completed)) {
-        assert.equal((await call('PATCH', `/api/encounters/${encounterId}/discharge-checklist/tasks/${t.id}`, { token: tk, body: { completed: true } })).status, 200);
+        assert.equal((await call('PATCH', `/api/encounters/${encounterId}/discharge-checklist/tasks/${t.id}`, { token: rn.token, body: { completed: true } })).status, 200);
     }
-    const md = await addUser({ token: tk }, `md${Math.random().toString(36).slice(2, 8)}`, 'physician');
     const rec = (await call('GET', `/api/encounters/${encounterId}/med-reconciliation/discharge`, { token: tk })).body.data;
     const lines = rec.lines.map((l) => ({ ...l, action: 'continue' }));
     assert.equal((await call('POST', `/api/encounters/${encounterId}/med-reconciliation/discharge/complete`, { token: md.token, body: { lines } })).status, 200);
     const summary = { admissionDiagnosis: 'Pneumonia', hospitalCourse: 'Treated.', finalDiagnoses: 'J18.9', dischargeMedications: 'None', followUpInstructions: 'PCP 7d', disposition };
-    assert.equal((await call('PUT', `/api/encounters/${encounterId}/discharge-summary`, { token: tk, body: summary })).status, 200);
+    assert.equal((await call('PUT', `/api/encounters/${encounterId}/discharge-summary`, { token: md.token, body: summary })).status, 200);
     const sign = await call('POST', `/api/encounters/${encounterId}/discharge-summary/sign`, { token: md.token, body: {} });
     assert.equal(sign.status, 200, JSON.stringify(sign.body));
     return md;
@@ -136,11 +139,12 @@ test('SAF-24: HL7 message has a DG1 segment, an MSH-10 within 20 chars, and real
 
 test('BUG-12: an explicit null clears a discharge-summary field; omitting it leaves it alone', async () => {
     const t = await newTenant('nullClear');
+    const md = await addUser(t, 'mdNullClear', 'physician');
     const { encounterId } = await admitPatient(t.token, 'NullClear');
-    await call('PUT', `/api/encounters/${encounterId}/discharge-summary`, { token: t.token, body: { admissionDiagnosis: 'Chest pain', procedures: 'None' } });
-    const omitted = await call('PUT', `/api/encounters/${encounterId}/discharge-summary`, { token: t.token, body: { hospitalCourse: 'x' } });
+    await call('PUT', `/api/encounters/${encounterId}/discharge-summary`, { token: md.token, body: { admissionDiagnosis: 'Chest pain', procedures: 'None' } });
+    const omitted = await call('PUT', `/api/encounters/${encounterId}/discharge-summary`, { token: md.token, body: { hospitalCourse: 'x' } });
     assert.equal(omitted.body.data.summary.admissionDiagnosis, 'Chest pain', 'omitted field must be left alone');
-    const cleared = await call('PUT', `/api/encounters/${encounterId}/discharge-summary`, { token: t.token, body: { admissionDiagnosis: null } });
+    const cleared = await call('PUT', `/api/encounters/${encounterId}/discharge-summary`, { token: md.token, body: { admissionDiagnosis: null } });
     assert.equal(cleared.body.data.summary.admissionDiagnosis, '', 'explicit null must actually clear the field');
     assert.equal(cleared.body.data.summary.procedures, 'None', 'other fields stay untouched by the clear');
 });
@@ -172,6 +176,7 @@ test('SAF-12: only a physician can confirm a discharge; nurse/staff/admin cannot
 // -------------------------------------------------------------------------------------------- C
 test('Admission checklist: computed from real data, including the manual allergies-reviewed attestation', async () => {
     const t = await newTenant('checklist');
+    const rn = await addUser(t, 'rnChecklist', 'nurse'); // Phase A: the allergy-review attestation is a clinical (nursing) step
     const nurse = await addUser(t, 'nursechecklist', 'nurse');
     const { patient, encounterId } = await admitPatient(t.token, 'Checklist');
 
@@ -184,7 +189,7 @@ test('Admission checklist: computed from real data, including the manual allergi
     // Risk screens are deliberately not on this list — no real data backs them yet.
     assert.ok(!before.items.some((i) => i.id.includes('risk') || i.label.toLowerCase().includes('risk')));
 
-    await call('POST', `/api/admissions/${encounterId}/allergies-reviewed`, { token: t.token, body: {} });
+    assert.equal((await call('POST', `/api/admissions/${encounterId}/allergies-reviewed`, { token: rn.token, body: {} })).status, 200);
     const afterAllergy = (await call('GET', `/api/admissions/${encounterId}/checklist`, { token: t.token })).body.data;
     assert.equal(afterAllergy.items.find((i) => i.id === 'allergies').completed, true);
 

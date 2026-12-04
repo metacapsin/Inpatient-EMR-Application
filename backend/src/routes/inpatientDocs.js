@@ -3,11 +3,16 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, forbidden, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 
 export const inpatientDocsRouter = Router();
-const nursingOrMd = requireRole('physician', 'nurse');
-const readers = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: care plan, flowsheet/I&O and HAI events each carry a view/write key (matrix §5).
+const carePlanReaders = requirePermission('careplan.view');
+const carePlanWriters = requirePermission('careplan.write');
+const flowsheetReaders = requirePermission('flowsheet.view');
+const flowsheetWriters = requirePermission('flowsheet.write');
+const haiReaders = requirePermission('quality.infection.view');
+const haiWriters = requirePermission('quality.infection.write');
 const uuid = () => crypto.randomUUID();
 
 /** An encounter id must belong to the caller's tenant before we write clinical data against it. */
@@ -97,7 +102,7 @@ inpatientDocsRouter.get('/api/CarePlan/nanda/search', h(async (req, res) => {
     ok(res, r.rows);
 }));
 
-inpatientDocsRouter.post('/api/CarePlan/create', nursingOrMd, h(async (req, res) => {
+inpatientDocsRouter.post('/api/CarePlan/create', carePlanWriters, h(async (req, res) => {
     const b = parse(
         z.object({
             patientId: z.string().min(1),
@@ -121,14 +126,14 @@ inpatientDocsRouter.post('/api/CarePlan/create', nursingOrMd, h(async (req, res)
     created(res, planOut(r.rows[0]));
 }));
 
-inpatientDocsRouter.get('/api/CarePlan/:encounterId', readers, h(async (req, res) => {
+inpatientDocsRouter.get('/api/CarePlan/:encounterId', carePlanReaders, h(async (req, res) => {
     const r = await query('SELECT * FROM care_plans WHERE tenant_id = $1 AND encounter_id = $2', [req.user.tenantId, req.params.encounterId]);
     if (r.rowCount) return ok(res, planOut(r.rows[0]));
     // No plan yet: version 0 tells the UI to create rather than update.
     ok(res, { id: '', patientId: '', encounterId: req.params.encounterId, tenantId: req.user.tenantId, diagnoses: [], interdisciplinaryNotes: '', lastReviewedBy: '', lastReviewedByName: '', lastReviewedAt: null, version: 0 });
 }));
 
-inpatientDocsRouter.put('/api/CarePlan/:planId/goalStatus', nursingOrMd, h(async (req, res) => {
+inpatientDocsRouter.put('/api/CarePlan/:planId/goalStatus', carePlanWriters, h(async (req, res) => {
     const b = parse(
         z.object({ diagnosisId: z.string().min(1), goalId: z.string().min(1), status: z.enum(GOAL_STATUSES), evaluationNote: z.string().max(2000).optional() }),
         req.body,
@@ -153,7 +158,7 @@ inpatientDocsRouter.put('/api/CarePlan/:planId/goalStatus', nursingOrMd, h(async
     ok(res, planOut(out));
 }));
 
-inpatientDocsRouter.put('/api/CarePlan/:planId', nursingOrMd, h(async (req, res) => {
+inpatientDocsRouter.put('/api/CarePlan/:planId', carePlanWriters, h(async (req, res) => {
     const b = parse(
         z.object({
             encounterId: z.string().optional(),
@@ -227,7 +232,7 @@ const ioOut = (r) => ({
     recordedByName: r.recorded_by_name,
 });
 
-inpatientDocsRouter.post('/api/IORecord/add', nursingOrMd, h(async (req, res) => {
+inpatientDocsRouter.post('/api/IORecord/add', flowsheetWriters, h(async (req, res) => {
     const b = parse(ioSchema, req.body);
     const enc = await assertEncounter(req, b.encounterId);
     if (enc.patient_id !== b.patientId) throw badRequest('patientId does not match the encounter');
@@ -241,7 +246,7 @@ inpatientDocsRouter.post('/api/IORecord/add', nursingOrMd, h(async (req, res) =>
     created(res, ioOut(r.rows[0]));
 }));
 
-inpatientDocsRouter.get('/api/IORecord/balance/:encounterId', readers, h(async (req, res) => {
+inpatientDocsRouter.get('/api/IORecord/balance/:encounterId', flowsheetReaders, h(async (req, res) => {
     const r = await query(
         `SELECT
            COALESCE(sum(volume_ml) FILTER (WHERE record_type='Intake' AND recorded_at >= now() - interval '8 hours'),0) AS intake8,
@@ -260,7 +265,7 @@ inpatientDocsRouter.get('/api/IORecord/balance/:encounterId', readers, h(async (
     });
 }));
 
-inpatientDocsRouter.get('/api/IORecord/timeline/:encounterId', readers, h(async (req, res) => {
+inpatientDocsRouter.get('/api/IORecord/timeline/:encounterId', flowsheetReaders, h(async (req, res) => {
     const r = await query(
         `SELECT * FROM io_records WHERE tenant_id = $1 AND encounter_id = $2 ORDER BY recorded_at DESC LIMIT 500`,
         [req.user.tenantId, req.params.encounterId],
@@ -299,7 +304,7 @@ function flowsheetOut(f) {
     };
 }
 
-inpatientDocsRouter.post('/api/NursingFlowsheet/save', nursingOrMd, h(async (req, res) => {
+inpatientDocsRouter.post('/api/NursingFlowsheet/save', flowsheetWriters, h(async (req, res) => {
     const body = parse(flowsheetSchema, req.body);
     const enc = await assertEncounter(req, body.encounterId);
     if (enc.patient_id !== body.patientId) throw badRequest('patientId does not match the encounter');
@@ -345,7 +350,7 @@ inpatientDocsRouter.post('/api/NursingFlowsheet/save', nursingOrMd, h(async (req
     ok(res, flowsheetOut(out));
 }));
 
-inpatientDocsRouter.get('/api/NursingFlowsheet/history/:encounterId', readers, h(async (req, res) => {
+inpatientDocsRouter.get('/api/NursingFlowsheet/history/:encounterId', flowsheetReaders, h(async (req, res) => {
     const r = await query(
         `SELECT v.* FROM nursing_flowsheet_versions v JOIN nursing_flowsheets f ON f.id = v.flowsheet_id
          WHERE f.tenant_id = $1 AND f.encounter_id = $2 AND v.saved_at >= now() - interval '7 days' ORDER BY v.saved_at DESC LIMIT 200`,
@@ -357,7 +362,7 @@ inpatientDocsRouter.get('/api/NursingFlowsheet/history/:encounterId', readers, h
 }));
 
 // Most recent flowsheet for the encounter ("current shift"). 404 when none, which the UI treats as "start a new one".
-inpatientDocsRouter.get('/api/NursingFlowsheet/:encounterId', readers, h(async (req, res) => {
+inpatientDocsRouter.get('/api/NursingFlowsheet/:encounterId', flowsheetReaders, h(async (req, res) => {
     const r = await query(
         `SELECT * FROM nursing_flowsheets WHERE tenant_id = $1 AND encounter_id = $2 ORDER BY shift_date DESC, updated_at DESC LIMIT 1`,
         [req.user.tenantId, req.params.encounterId],
@@ -369,12 +374,12 @@ inpatientDocsRouter.get('/api/NursingFlowsheet/:encounterId', readers, h(async (
 // ================================================================ HAI events
 const haiOut = (e) => ({ id: e.id, encounterId: e.encounter_id, unitId: e.unit_id, eventType: e.event_type, occurredAt: iso(e.occurred_at), ...e.data });
 
-inpatientDocsRouter.get('/api/HAIEvent/encounter/:encounterId', readers, h(async (req, res) => {
+inpatientDocsRouter.get('/api/HAIEvent/encounter/:encounterId', haiReaders, h(async (req, res) => {
     const r = await query(`SELECT * FROM hai_events WHERE tenant_id=$1 AND encounter_id=$2 ORDER BY occurred_at DESC LIMIT 500`, [req.user.tenantId, req.params.encounterId]);
     ok(res, r.rows.map(haiOut));
 }));
 
-inpatientDocsRouter.post('/api/HAIEvent', requireRole('physician', 'nurse'), h(async (req, res) => {
+inpatientDocsRouter.post('/api/HAIEvent', haiWriters, h(async (req, res) => {
     const { encounterId, unitId, eventType, occurredAt, ...rest } = parse(
         z.object({
             encounterId: z.string().min(1),
@@ -400,7 +405,7 @@ inpatientDocsRouter.post('/api/HAIEvent', requireRole('physician', 'nurse'), h(a
 }));
 
 // Unit summary derived from the event log: latest event per (encounter, infectionType) decides if it is still active.
-inpatientDocsRouter.get('/api/HAIEvent/summary/:unitId', readers, h(async (req, res) => {
+inpatientDocsRouter.get('/api/HAIEvent/summary/:unitId', haiReaders, h(async (req, res) => {
     const events = (
         await query(`SELECT * FROM hai_events WHERE tenant_id=$1 AND unit_id=$2 ORDER BY occurred_at`, [req.user.tenantId, req.params.unitId])
     ).rows.map(haiOut);

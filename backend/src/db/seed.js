@@ -4,7 +4,7 @@
 import bcrypt from 'bcryptjs';
 import { isProd } from '../config.js';
 import { pool, withTx } from './pool.js';
-import { seedOpsDemo } from './seedOps.js';
+import { seedOpsDemo, seedRoleUsers } from './seedOps.js';
 import { seedCdsRules } from './seedCds.js';
 
 const NANDA = [
@@ -41,6 +41,8 @@ async function run() {
         // Modules added after the first seed (appointments, records, staffing, radiology) get their demo data on re-runs.
         const tenantId = (await pool.query('SELECT tenant_id FROM users WHERE lower(email) = lower($1)', [email])).rows[0].tenant_id;
         const added = await withTx((db) => seedOpsDemo(db, tenantId, { password }));
+        const roleUsers = await withTx((db) => seedRoleUsers(db, tenantId, { password, domain: email.split('@')[1] || 'emr.local' }));
+        if (roleUsers) console.log(`[seed] added ${roleUsers} department-role demo user(s) (lab@, radiology@, him@, charge@, beds@, evs@, quality@, registration@)`);
         try {
             await seedCdsRules();
             console.log('[seed] CDS stub teaching rules ensured');
@@ -70,6 +72,8 @@ async function run() {
         for (const [e, role, f, l] of users) {
             await db.query('INSERT INTO users (tenant_id,email,username,password_hash,first_name,last_name,role) VALUES ($1,$2,$3,$4,$5,$6,$7)', [t, e, e.split('@')[0], hash, f, l, role]);
         }
+        // One login per department role (RBAC Phase A) — see ROLE_DEMO_USERS in seedOps.js.
+        await seedRoleUsers(db, t, { password, domain });
 
         // Facility: ward -> rooms -> beds
         const layout = [
@@ -139,7 +143,7 @@ async function run() {
         await seedOpsDemo(db, t, { password });
         await seedCdsRules(db);
     });
-    console.log(`[seed] done. Log in as ${email} with the SEED_ADMIN_PASSWORD from backend/.env (other demo users use the same password).`);
+    console.log(`[seed] done. Log in as ${email} with the SEED_ADMIN_PASSWORD from backend/.env (every other demo user — physician@, nurse@, pharmacist@, billing@, charge@, lab@, radiology@, him@, registration@, beds@, evs@, quality@ — uses the same password).`);
 }
 
 run()

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole, requireClinicalRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { medLineSchema, medLineOut } from '../lib/medLine.js';
 import { keptLines } from '../lib/medRec.js';
 import { ensureChecklist } from '../lib/dischargeGates.js';
@@ -15,11 +15,13 @@ import { ensureChecklist } from '../lib/dischargeGates.js';
  * `discharge_medications` document so DischargeMedsTab and the discharge-summary sign step keep working.
  */
 export const medReconciliationRouter = Router();
-const clinical = requireRole('physician', 'nurse', 'pharmacist');
+// RBAC Phase A: editing the home-med / reconciliation draft is medrec.edit; completing is the
+// medrec.complete attestation (physician, nurse, charge nurse, pharmacist — never admin, SEC-17).
+const clinical = requirePermission('medrec.edit');
 // SEC-17: completing a reconciliation is a clinical attestation (it creates the inpatient
 // active-medication rows or the discharge-medications document) — an admin account cannot do this
 // on someone else's behalf, unlike editing the draft list (still gated by `clinical` above).
-const attesters = requireClinicalRole('physician', 'nurse', 'pharmacist');
+const attesters = requirePermission('medrec.complete');
 const REC_TYPES = ['admission', 'transfer', 'discharge'];
 const ACTIONS = ['continue', 'modify', 'stop', 'new'];
 const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? null);

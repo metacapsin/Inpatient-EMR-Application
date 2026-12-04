@@ -3,12 +3,16 @@ import { activeIsolationSql } from '../lib/bedManagement.js';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, forbidden, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 
 // Staff scheduling (/api/inpatient/staff-scheduling/*) and live nurse assignments (/api/Staffing/*).
 export const staffingRouter = Router();
-const scheduler = requireRole('staff'); // admin always passes
-const charge = requireRole('nurse', 'staff');
+// RBAC Phase A: schedules and unit assignments are staffing.manage (charge nurse, admin); staff
+// profiles and the unit care model are facility administration (matrix §5: Staffing admin F,
+// charge nurse F, nurse V).
+const scheduler = requirePermission('staffing.manage');
+const charge = requirePermission('staffing.manage');
+const facilityAdmin = requirePermission('settings.facility');
 
 const SCHEDULE_BASE = '/api/inpatient/staff-scheduling';
 
@@ -20,7 +24,7 @@ const SHIFT_TYPES = [
 const typeById = (id) => SHIFT_TYPES.find((t) => t.id === id);
 const typeByToken = (tok) => SHIFT_TYPES.find((t) => t.token === tok);
 
-const CLINICAL_ROLE = { physician: 'provider', nurse: 'clinical-staff', admin: 'admin' };
+const CLINICAL_ROLE = { physician: 'provider', nurse: 'clinical-staff', charge_nurse: 'clinical-staff', admin: 'admin' };
 const staffRole = (userRole) => CLINICAL_ROLE[userRole] ?? 'non-clinical-staff';
 
 const isoTs = z.string().datetime({ offset: true });
@@ -62,7 +66,7 @@ staffingRouter.get(`${SCHEDULE_BASE}/staff`, h(async (req, res) => {
     ok(res, r.rows.map(staffOut).filter((s) => !role || s.role === role));
 }));
 
-staffingRouter.put(`${SCHEDULE_BASE}/staff/:id/profile`, requireRole(), h(async (req, res) => {
+staffingRouter.put(`${SCHEDULE_BASE}/staff/:id/profile`, facilityAdmin, h(async (req, res) => {
     const b = parse(
         z.object({
             clinicalRole: z.enum(['RN', 'LVN', 'CNA']).default('RN'),
@@ -234,7 +238,7 @@ staffingRouter.get(`${SCHEDULE_BASE}/open-shifts`, h(async (req, res) => {
                 (SELECT count(*)::int FROM staff_shifts s JOIN users u ON u.id = s.staff_id
                   WHERE s.ward_id = cr.ward_id AND s.shift_type_id = cr.shift_type_id AND s.status = 'scheduled'
                     AND s.start_at >= $2 AND s.start_at < $3 AND u.is_active
-                    AND (CASE u.role WHEN 'nurse' THEN 'clinical-staff' WHEN 'physician' THEN 'provider' WHEN 'admin' THEN 'admin' ELSE 'non-clinical-staff' END) = cr.role) AS scheduled
+                    AND (CASE u.role WHEN 'nurse' THEN 'clinical-staff' WHEN 'charge_nurse' THEN 'clinical-staff' WHEN 'physician' THEN 'provider' WHEN 'admin' THEN 'admin' ELSE 'non-clinical-staff' END) = cr.role) AS scheduled
          FROM staff_coverage_rules cr JOIN wards w ON w.id = cr.ward_id
          WHERE cr.tenant_id = $1 ${f.wardId ? 'AND cr.ward_id = $4' : ''}`,
         f.wardId ? [t, dayStart, dayEnd, f.wardId] : [t, dayStart, dayEnd],
@@ -379,7 +383,7 @@ staffingRouter.post('/api/Staffing/assignment', charge, h(async (req, res) => {
             await db.query(
                 `INSERT INTO staffing_nurse_assignments (assignment_id, nurse_id)
                  SELECT DISTINCT $1, s.staff_id FROM staff_shifts s JOIN users u ON u.id = s.staff_id
-                 WHERE s.tenant_id = $2 AND s.ward_id = $3 AND s.shift_type_id = $4 AND s.status = 'scheduled' AND u.role = 'nurse' AND u.is_active
+                 WHERE s.tenant_id = $2 AND s.ward_id = $3 AND s.shift_type_id = $4 AND s.status = 'scheduled' AND u.role IN ('nurse','charge_nurse') AND u.is_active
                    AND s.start_at >= $5 AND s.start_at < $6
                  ON CONFLICT DO NOTHING`,
                 [a.id, t, b.unitId, st.id, day, new Date(day.getTime() + 86_400_000)],
@@ -478,7 +482,7 @@ staffingRouter.get('/api/Staffing/ratioCheck/:unitId', h(async (req, res) => {
     });
 }));
 
-staffingRouter.put('/api/Staffing/unit/:unitId/careModel', requireRole(), h(async (req, res) => {
+staffingRouter.put('/api/Staffing/unit/:unitId/careModel', facilityAdmin, h(async (req, res) => {
     const { careModel } = parse(z.object({ careModel: z.enum(['ICU', 'Step-Down', 'Med-Surg', 'L&D']) }), req.body);
     const r = await query('UPDATE wards SET care_model = $1 WHERE id = $2 AND tenant_id = $3 RETURNING id, name, care_model', [careModel, req.params.unitId, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Unit not found');

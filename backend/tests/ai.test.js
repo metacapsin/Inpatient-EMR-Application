@@ -93,7 +93,7 @@ test('AI assistant: disabled by default, role gate, validation, stubbed provider
     assert.ok(prompts[0].user.includes('Lisinopril') && !prompts[0].user.includes('@test.example'), 'prompt carries medication facts only');
 
     // chatbot needs a patient in this tenant; context must not include identity fields
-    const p = (await call('POST', '/Patient/createPatient', { token: physician, body: { firstName: 'Ai', lastName: 'Context', dOB: '1950-01-01', sex: 'F', email: `ai-ctx-${suffix}@test.example` } })).body.data;
+    const p = (await call('POST', '/Patient/createPatient', { token: t.token, body: { firstName: 'Ai', lastName: 'Context', dOB: '1950-01-01', sex: 'F', email: `ai-ctx-${suffix}@test.example` } })).body.data;
     await call('POST', '/Patient/createAllergy', { token: physician, body: { patientId: p.id, allergyName: 'Penicillin', reaction: 'Rash', severity: 'Severe', onsetDate: '2020-02-03' } });
     await call('POST', `/api/patients/${p.id}/medications`, { token: physician, body: { name: 'Lisinopril', dose: '10 mg', route: 'PO', frequency: 'Daily' } });
 

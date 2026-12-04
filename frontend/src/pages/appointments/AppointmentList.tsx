@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { Calendar, CalendarDays, ChevronLeft, ChevronRight, Pencil, Search } from 'lucide-react';
 import { appointmentAPI } from '../../services/api';
+import { usePermissions } from '../../auth/usePermissions';
 import NewDropdown from '@/components/ui/NewDropdown';
 import { ActionIconTooltip } from '@/components/ui/ActionIconTooltip';
 import { DateRangePicker } from '@/components/patients/DateRangePicker';
@@ -206,6 +207,8 @@ function TableSkeletonRows() {
 
 const AppointmentList: React.FC = () => {
   const navigate = useNavigate();
+  const { can } = usePermissions();
+  const canManage = can('appointments.manage'); // appointment create/update/delete/status
   const location = useLocation();
   const [search, setSearch] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
@@ -363,13 +366,15 @@ const AppointmentList: React.FC = () => {
               <CalendarDays className="h-3.5 w-3.5" aria-hidden />
               Calendar View
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/app/appointments/add')}
-              className="inline-flex h-8 w-full shrink-0 items-center justify-center rounded-lg bg-primary px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-600 hover:shadow-primary sm:w-auto"
-             >
-              Create Appointment
-            </button>
+            {canManage ? (
+              <button
+                type="button"
+                onClick={() => navigate('/app/appointments/add')}
+                className="inline-flex h-8 w-full shrink-0 items-center justify-center rounded-lg bg-primary px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-600 hover:shadow-primary sm:w-auto"
+              >
+                Create Appointment
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -488,6 +493,7 @@ const AppointmentList: React.FC = () => {
                         <dd className="max-w-[55%] truncate text-right">{row.visitReasonmsg || row.visitReasonName || '—'}</dd>
                       </div>
                     </dl>
+                    {canManage ? (
                     <div className="mt-3 flex justify-end">
                       <ActionIconTooltip label="Edit appointment">
                         <button
@@ -504,6 +510,7 @@ const AppointmentList: React.FC = () => {
                         </button>
                       </ActionIconTooltip>
                     </div>
+                    ) : null}
                   </article>
                 );
               })
@@ -578,7 +585,7 @@ const AppointmentList: React.FC = () => {
                   <th className="px-2.5 py-2">Provider</th>
                   <th className="px-2.5 py-2">Visit reason</th>
                   <th className="px-2.5 py-2">Status</th>
-                  <th className="px-2.5 py-2 text-right">Actions</th>
+                  {canManage ? <th className="px-2.5 py-2 text-right">Actions</th> : null}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100/90 dark:divide-white/[0.05]">
@@ -607,6 +614,7 @@ const AppointmentList: React.FC = () => {
                         <td className="px-2.5 py-1.5">
                           <AppointmentStatusPill status={row.appointmentStatus} />
                         </td>
+                        {canManage ? (
                         <td className="px-2.5 py-1.5 text-right">
                           <ActionIconTooltip label="Edit appointment">
                             <button
@@ -623,6 +631,7 @@ const AppointmentList: React.FC = () => {
                             </button>
                           </ActionIconTooltip>
                         </td>
+                        ) : null}
                       </tr>
                     );
                   })

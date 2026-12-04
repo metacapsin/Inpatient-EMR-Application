@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import { visibleFacesheetModules } from '../../facesheet/facesheetModules';
+import { usePermissions } from '../../auth/usePermissions';
 
 interface FacesheetModuleTabsProps {
     base: string;
@@ -10,6 +11,7 @@ interface FacesheetModuleTabsProps {
  * Horizontal module switcher for small viewports; large screens use {@link FacesheetSidebar}.
  */
 export function FacesheetModuleTabs({ base, className = '' }: FacesheetModuleTabsProps) {
+    const { permissions } = usePermissions();
     return (
         <div
             className={`rounded-lg border border-gray-200/80 bg-white/95 p-1.5 shadow-sm backdrop-blur-sm dark:border-white/10 dark:bg-[#141210]/95 ${className}`}
@@ -22,7 +24,7 @@ export function FacesheetModuleTabs({ base, className = '' }: FacesheetModuleTab
                 role="tablist"
                 aria-label="Chart modules"
             >
-                {visibleFacesheetModules().map((m) => {
+                {visibleFacesheetModules(permissions).map((m) => {
                     const Icon = m.icon;
                     return (
                         <NavLink

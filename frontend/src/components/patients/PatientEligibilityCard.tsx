@@ -8,6 +8,7 @@ import {
     type EligibilitySummary,
 } from '../../services/eligibility.service';
 import { CoverageResultPanel, EligibilityStatusBadge } from './CoverageResultPanel';
+import { usePermissions } from '../../auth/usePermissions';
 
 interface PatientEligibilityCardProps {
     patientId: string;
@@ -22,6 +23,7 @@ interface PatientEligibilityCardProps {
  * Mirrors EMR-ng's patient-coverage recheck.
  */
 export function PatientEligibilityCard({ patientId, patient, slot, insurance }: PatientEligibilityCardProps) {
+    const { can } = usePermissions();
     const [history, setHistory] = useState<EligibilitySummary[]>([]);
     const [loadingHistory, setLoadingHistory] = useState(true);
     const [checking, setChecking] = useState(false);
@@ -82,6 +84,7 @@ export function PatientEligibilityCard({ patientId, patient, slot, insurance }: 
                     {latest?.checkedAt && !checking ? <span className="text-[11px] text-gray-500 dark:text-gray-400">last checked {new Date(latest.checkedAt).toLocaleString()}</span> : null}
                     {!latest && !loadingHistory && !checking ? <span className="text-[11px] text-gray-500 dark:text-gray-400">never checked</span> : null}
                 </div>
+                {can('billing.eligibility') ? (
                 <div className="flex items-center gap-2">
                     <select
                         aria-label="Service type"
@@ -103,6 +106,7 @@ export function PatientEligibilityCard({ patientId, patient, slot, insurance }: 
                         {checking ? 'Checking…' : latest ? 'Re-check eligibility' : 'Check eligibility'}
                     </button>
                 </div>
+                ) : null}
             </div>
             <CoverageResultPanel summary={checking ? null : latest} error={error} loading={checking} compact />
             {history.length > 1 ? (

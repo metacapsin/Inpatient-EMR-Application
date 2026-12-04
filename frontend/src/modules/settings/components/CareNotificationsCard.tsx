@@ -19,6 +19,7 @@ import {
     type RecipientTransport,
 } from '../../../services/adtNotifications.service';
 import { AdtNotificationLogTable } from '../../../components/adt/AdtNotificationLogTable';
+import { usePermissions } from '../../../auth/usePermissions';
 
 const INPUT = 'h-9 w-full rounded-lg border border-emr-border/90 bg-white px-2.5 text-[13px] text-emr-text outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 dark:border-white/10 dark:bg-[#1c1916] dark:text-gray-100';
 const EMPTY: NotificationRecipientInput = { name: '', kind: 'post_acute', transport: 'stub', endpoint: '', authHeaderSecret: '', enabled: true };
@@ -33,6 +34,9 @@ const endpointHint: Record<RecipientTransport, string> = {
 
 /** CMS CoP 42 CFR 482.24(d): who gets notified on admission / transfer / discharge, and the delivery log. */
 export const CareNotificationsCard = forwardRef<HTMLElement>(function CareNotificationsCard(_, ref) {
+    const { can } = usePermissions();
+    // notification-recipients create/update/delete/test → adt.notifications.manage (section itself is adt.notifications.view)
+    const canManage = can('adt.notifications.manage');
     const [rows, setRows] = useState<NotificationRecipient[]>([]);
     const [log, setLog] = useState<AdtNotificationLogRow[]>([]);
     const [loading, setLoading] = useState(true);
@@ -98,15 +102,17 @@ export const CareNotificationsCard = forwardRef<HTMLElement>(function CareNotifi
                 title="Care Notifications"
                 description="Admission, transfer and discharge (ADT) notifications to PCPs, post-acute providers and HIEs — CMS CoP 42 CFR 482.24(d)."
                 actions={
-                    <button type="button" className={settingsGhostButtonClass} onClick={() => setAdding((v) => !v)}>
-                        <Plus className="h-3.5 w-3.5" aria-hidden />
-                        {adding ? 'Close' : 'Add recipient'}
-                    </button>
+                    canManage ? (
+                        <button type="button" className={settingsGhostButtonClass} onClick={() => setAdding((v) => !v)}>
+                            <Plus className="h-3.5 w-3.5" aria-hidden />
+                            {adding ? 'Close' : 'Add recipient'}
+                        </button>
+                    ) : undefined
                 }
             />
             <h2 id="care-notifications-heading" className="sr-only">Care Notifications</h2>
             <div className="space-y-5 px-4 py-4 sm:px-5 sm:py-5">
-                {adding ? (
+                {adding && canManage ? (
                     <form onSubmit={submit} className="grid gap-3 rounded-lg border border-emr-border/80 bg-emr-hover/30 p-3 dark:border-white/10 dark:bg-white/[0.03] sm:grid-cols-2 lg:grid-cols-4">
                         <label className="sm:col-span-2"><span className={settingsFieldLabelClass}>Name *</span><input className={INPUT} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Sunrise Skilled Nursing" /></label>
                         <label>
@@ -146,7 +152,7 @@ export const CareNotificationsCard = forwardRef<HTMLElement>(function CareNotifi
                     <div className="overflow-x-auto">
                         <table className="min-w-full text-left text-[13px]">
                             <thead className="text-[11px] uppercase tracking-wide text-emr-muted dark:text-gray-500">
-                                <tr><th className="py-1.5 pr-3">Recipient</th><th className="py-1.5 pr-3">Kind</th><th className="py-1.5 pr-3">Transport</th><th className="py-1.5 pr-3">Endpoint</th><th className="py-1.5 pr-3">Enabled</th><th className="py-1.5" /></tr>
+                                <tr><th className="py-1.5 pr-3">Recipient</th><th className="py-1.5 pr-3">Kind</th><th className="py-1.5 pr-3">Transport</th><th className="py-1.5 pr-3">Endpoint</th><th className="py-1.5 pr-3">Enabled</th>{canManage ? <th className="py-1.5" /> : null}</tr>
                             </thead>
                             <tbody>
                                 {rows.map((r) => (
@@ -156,14 +162,20 @@ export const CareNotificationsCard = forwardRef<HTMLElement>(function CareNotifi
                                         <td className="py-2 pr-3">{TRANSPORT_LABELS[r.transport]}</td>
                                         <td className="max-w-[16rem] truncate py-2 pr-3 font-mono text-[12px]" title={r.endpoint}>{r.endpoint || '—'}</td>
                                         <td className="py-2 pr-3">
-                                            <label className="inline-flex items-center gap-1.5"><input type="checkbox" className="accent-primary" checked={r.enabled} onChange={() => void toggle(r)} /> {r.enabled ? 'On' : 'Off'}</label>
+                                            {canManage ? (
+                                                <label className="inline-flex items-center gap-1.5"><input type="checkbox" className="accent-primary" checked={r.enabled} onChange={() => void toggle(r)} /> {r.enabled ? 'On' : 'Off'}</label>
+                                            ) : (
+                                                <span>{r.enabled ? 'On' : 'Off'}</span>
+                                            )}
                                         </td>
-                                        <td className="py-2 text-right">
-                                            <div className="inline-flex gap-1">
-                                                <button type="button" className={settingsGhostButtonClass} disabled={testing === r.id} onClick={() => void sendTest(r)} title="Send a test message"><Send className="h-3.5 w-3.5" aria-hidden />{testing === r.id ? 'Sending…' : 'Test'}</button>
-                                                <button type="button" className={settingsGhostButtonClass} onClick={() => void remove(r)} title="Remove"><Trash2 className="h-3.5 w-3.5" aria-hidden /></button>
-                                            </div>
-                                        </td>
+                                        {canManage ? (
+                                            <td className="py-2 text-right">
+                                                <div className="inline-flex gap-1">
+                                                    <button type="button" className={settingsGhostButtonClass} disabled={testing === r.id} onClick={() => void sendTest(r)} title="Send a test message"><Send className="h-3.5 w-3.5" aria-hidden />{testing === r.id ? 'Sending…' : 'Test'}</button>
+                                                    <button type="button" className={settingsGhostButtonClass} onClick={() => void remove(r)} title="Remove"><Trash2 className="h-3.5 w-3.5" aria-hidden /></button>
+                                                </div>
+                                            </td>
+                                        ) : null}
                                     </tr>
                                 ))}
                             </tbody>

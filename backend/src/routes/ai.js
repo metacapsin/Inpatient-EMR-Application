@@ -3,15 +3,15 @@ import { z } from 'zod';
 import crypto from 'node:crypto';
 import rateLimit from 'express-rate-limit';
 import { query } from '../db/pool.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { ApiError, h, ok, parse, rows } from '../lib/http.js';
 import { config, isProd } from '../config.js';
 import { generateText, isAiEnabled, parseJsonText } from '../lib/gemini.js';
 
 export const aiRouter = Router();
 
-// AI calls are available to clinical roles only (admin passes via requireRole's bypass).
-const clinical = requireRole('physician', 'nurse', 'pharmacist');
+// RBAC Phase A: ai.assistant — physicians, nurses, charge nurses, pharmacists and admin.
+const clinical = requirePermission('ai.assistant');
 
 // Per-user throttle: the key is the authenticated user, not the IP, so one busy workstation
 // cannot exhaust another's budget. Skipped under test like the global limiter in app.js.
@@ -73,7 +73,7 @@ aiRouter.get('/api/ai/status', h(async (_req, res) => {
 // response text is ever stored here (see logRequest above) — only ids, model, status and timing.
 aiRouter.get(
     '/api/ai/requests',
-    requireRole('admin'),
+    requirePermission('settings.audit'),
     h(async (req, res) => {
         const f = parse(
             z.object({

@@ -5,6 +5,7 @@ import { useSelector } from 'react-redux';
 import { Loader2, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import type { IRootState } from '../../store';
+import { usePermissions } from '../../auth/usePermissions';
 import { tenantIdFromUser } from '../../features/consent/utils/consentLinks';
 import { DenialWorklistTable } from '../../features/denial-management/components/DenialWorklistTable';
 import { DenialAppealPanel } from '../../features/denial-management/components/DenialAppealPanel';
@@ -27,6 +28,8 @@ import {
 
 export default function DenialWorklistPage() {
     const authUser = useSelector((s: IRootState) => s.auth.user);
+    const { can } = usePermissions();
+    const canManageDenials = can('billing.denials'); // appeal / status update / write-off
     const tenantId = tenantIdFromUser(authUser);
     const submittedByName =
         [authUser?.firstName, authUser?.lastName].filter(Boolean).join(' ') || 'Billing User (mock)';
@@ -145,6 +148,7 @@ export default function DenialWorklistPage() {
                     <DenialWorklistTable 
                         rows={rows}
                         busy={busy}
+                        canManage={canManageDenials}
                         onView={(row) => openPanel(row, 'view')}
                         onAppeal={(row) => openPanel(row, 'appeal')}
                         onUpdateStatus={(row) => {

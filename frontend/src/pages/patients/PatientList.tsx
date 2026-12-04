@@ -25,6 +25,7 @@ import {
     type PatientListSortField,
 } from '../../services/patient.service';
 import NewDropdown from '@/components/ui/NewDropdown';
+import { usePermissions } from '../../auth/usePermissions';
 
 const LIMIT_OPTIONS = [10, 25, 50] as const;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -181,6 +182,7 @@ const PatientList = () => {
     );
 
     const [adtModal, setAdtModal] = useState<{ patient: PatientListItem; intent: AdtWorkflowIntent } | null>(null);
+    const { can } = usePermissions();
 
     useEffect(() => {
         const t = window.setTimeout(() => setDebouncedSearch(searchInput), SEARCH_DEBOUNCE_MS);
@@ -375,23 +377,27 @@ const PatientList = () => {
                             onChange={setSearchInput}
                             placeholder="Search by name, MRN, or phone"
                         />
-                        <button
-                            type="button"
-                            onClick={() => setAddOpen(true)}
-                            title="Quick add: name, DOB and contact only"
-                            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 dark:border-white/10 dark:bg-transparent dark:text-gray-200 dark:hover:bg-white/5"
-                        >
-                            <Zap className="h-4 w-4" aria-hidden />
-                            Quick Add
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => navigate('/app/patients/register')}
-                            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-semibold text-white shadow-primary transition hover:opacity-90"
-                        >
-                            <UserPlus className="h-4 w-4" aria-hidden />
-                            Register Patient
-                        </button>
+                        {can('patients.register') ? (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setAddOpen(true)}
+                                    title="Quick add: name, DOB and contact only"
+                                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 dark:border-white/10 dark:bg-transparent dark:text-gray-200 dark:hover:bg-white/5"
+                                >
+                                    <Zap className="h-4 w-4" aria-hidden />
+                                    Quick Add
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => navigate('/app/patients/register')}
+                                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-semibold text-white shadow-primary transition hover:opacity-90"
+                                >
+                                    <UserPlus className="h-4 w-4" aria-hidden />
+                                    Register Patient
+                                </button>
+                            </>
+                        ) : null}
                     </div>
                 </div>
 
@@ -499,7 +505,11 @@ const PatientList = () => {
                         sortDisabled={loading}
                         serverActivePatientIds={serverActivePatientIds}
                         activeEncounterIdByPatientId={encounterMapForTable}
-                        onOpenAdt={(patient, intent) => setAdtModal({ patient, intent })}
+                        onOpenAdt={
+                            can('adt.admit', 'adt.transfer', 'adt.discharge')
+                                ? (patient, intent) => setAdtModal({ patient, intent })
+                                : undefined
+                        }
                     />
                 </div>
 

@@ -2,12 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
+import { roleHas } from '../lib/permissions.js';
 import { enqueueEvs, iso, sweepExpiredReservations } from '../lib/bedManagement.js';
 import { recordAuditEvent } from '../lib/audit.js';
 
 export const facilityRouter = Router();
-const admin = requireRole(); // admin only
+const admin = requirePermission('settings.facility'); // RBAC Phase A: facility administration
 
 const idOf = (b) => b?.id ?? b?._id;
 const text = (max = 200) => z.string().trim().min(1).max(max);
@@ -241,7 +242,17 @@ facilityRouter.get('/Beds/getLiveBedBoard', h(async (req, res) => {
             cleaning: x.evs_id ? { id: x.evs_id, evsStatus: x.evs_status, cleaningType: x.evs_cleaning_type, dirtyAt: iso(x.evs_created_at) } : null,
         };
     });
-    const rowsOut = typeof bedStatus === 'string' && bedStatus ? all.filter((x) => x.bed.bedStatus === bedStatus.toLowerCase()) : all;
+    // RBAC Phase A (matrix §5: housekeeping sees the bed board "status only"): a caller without
+    // patients.view gets occupancy, isolation and cleaning state but no patient identity.
+    const scoped = roleHas(req.user.role, 'patients.view')
+        ? all
+        : all.map((x) => ({
+              ...x,
+              patient: null,
+              encounter: x.encounter ? { id: x.encounter.id, status: x.encounter.status, bedId: x.encounter.bedId } : null,
+              reservation: x.reservation ? { id: x.reservation.id, expiresAt: x.reservation.expiresAt } : null,
+          }));
+    const rowsOut = typeof bedStatus === 'string' && bedStatus ? scoped.filter((x) => x.bed.bedStatus === bedStatus.toLowerCase()) : scoped;
     const byStatus = {};
     for (const x of rowsOut) byStatus[x.bed.bedStatus] = (byStatus[x.bed.bedStatus] ?? 0) + 1;
     ok(res, {

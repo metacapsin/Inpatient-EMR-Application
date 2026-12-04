@@ -2,10 +2,15 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 
 export const revenueRouter = Router();
-const billing = requireRole('billing', 'physician');
+// RBAC Phase A: billing works CDI queries and denials; physicians hold billing.cdi to receive and
+// answer queries; admin reads via billing.view (matrix §5: admin V).
+const billing = requirePermission('billing.cdi');
+const cdiReaders = requirePermission('billing.cdi', 'billing.view');
+const denials = requirePermission('billing.denials');
+const denialReaders = requirePermission('billing.denials', 'billing.view');
 
 // ================================================================= CDI
 const cdiOut = (q) => ({
@@ -39,7 +44,7 @@ const formSchema = z.object({
 
 const getCdi = async (db, req, id) => (await db.query('SELECT * FROM cdi_queries WHERE query_id = $1 AND tenant_id = $2 FOR UPDATE', [id, req.user.tenantId])).rows[0];
 
-revenueRouter.get('/api/CDI/worklist/:tenantId', billing, h(async (req, res) => {
+revenueRouter.get('/api/CDI/worklist/:tenantId', cdiReaders, h(async (req, res) => {
     const r = await query('SELECT * FROM cdi_queries WHERE tenant_id = $1 ORDER BY created_at DESC', [req.user.tenantId]);
     ok(res, r.rows.map(cdiOut));
 }));
@@ -84,12 +89,12 @@ revenueRouter.put('/api/CDI/query/:queryId/send', billing, h(async (req, res) =>
     ok(res, cdiOut(out));
 }));
 
-revenueRouter.get('/api/CDI/query/inbox/:physicianId', billing, h(async (req, res) => {
+revenueRouter.get('/api/CDI/query/inbox/:physicianId', cdiReaders, h(async (req, res) => {
     const r = await query(`SELECT * FROM cdi_queries WHERE tenant_id = $1 AND sent_to_physician_id = $2 ORDER BY created_at DESC`, [req.user.tenantId, req.params.physicianId]);
     ok(res, r.rows.map(cdiOut));
 }));
 
-revenueRouter.put('/api/CDI/query/:queryId/answer', requireRole('physician'), h(async (req, res) => {
+revenueRouter.put('/api/CDI/query/:queryId/answer', requirePermission('billing.cdi'), h(async (req, res) => {
     const b = parse(z.object({ selectedOptionId: z.string().min(1), physicianResponse: z.string().max(5000).default('') }), req.body);
     const out = await withTx(async (db) => {
         const q = await getCdi(db, req, req.params.queryId);
@@ -145,12 +150,12 @@ const denialBody = z.object({
     appeal: z.record(z.string(), z.unknown()).default({}),
 });
 
-revenueRouter.get('/api/Denial/worklist/:tenantId', billing, h(async (req, res) => {
+revenueRouter.get('/api/Denial/worklist/:tenantId', denialReaders, h(async (req, res) => {
     const r = await query('SELECT * FROM claim_denials WHERE tenant_id = $1 ORDER BY created_at DESC', [req.user.tenantId]);
     ok(res, r.rows.map(denialOut));
 }));
 
-revenueRouter.post('/api/Denial/create', billing, h(async (req, res) => {
+revenueRouter.post('/api/Denial/create', denials, h(async (req, res) => {
     const { tenantId: _ignored, ...body } = req.body ?? {};
     const b = parse(denialBody, body);
     if (b.deniedAmount > b.billedAmount) throw badRequest('deniedAmount cannot exceed billedAmount');
@@ -161,7 +166,7 @@ revenueRouter.post('/api/Denial/create', billing, h(async (req, res) => {
     created(res, denialOut(r.rows[0]));
 }));
 
-revenueRouter.get('/api/Denial/analytics/:tenantId', billing, h(async (req, res) => {
+revenueRouter.get('/api/Denial/analytics/:tenantId', denialReaders, h(async (req, res) => {
     const rows = (await query('SELECT * FROM claim_denials WHERE tenant_id = $1', [req.user.tenantId])).rows.map(denialOut);
     const by = (keyFn, valFn = () => 1) => {
         const m = new Map();
@@ -198,7 +203,7 @@ async function mutateDenial(req, fn) {
     });
 }
 
-revenueRouter.put('/api/Denial/:denialId/writeoff', billing, h(async (req, res) => {
+revenueRouter.put('/api/Denial/:denialId/writeoff', denials, h(async (req, res) => {
     const b = parse(z.object({ writeOffAmount: money, writeOffApprovedBy: z.string().trim().min(1).max(200) }), req.body);
     const out = await mutateDenial(req, (d) => {
         if (b.writeOffAmount > d.data.deniedAmount) throw badRequest('writeOffAmount cannot exceed the denied amount');
@@ -207,7 +212,7 @@ revenueRouter.put('/api/Denial/:denialId/writeoff', billing, h(async (req, res) 
     ok(res, denialOut(out));
 }));
 
-revenueRouter.post('/api/Denial/:denialId/appeal', billing, h(async (req, res) => {
+revenueRouter.post('/api/Denial/:denialId/appeal', denials, h(async (req, res) => {
     const appeal = parse(
         z.object({
             appealLevel: z.string().max(50), appealType: z.string().max(50),
@@ -227,7 +232,7 @@ revenueRouter.post('/api/Denial/:denialId/appeal', billing, h(async (req, res) =
     ok(res, denialOut(out));
 }));
 
-revenueRouter.put('/api/Denial/:denialId', billing, h(async (req, res) => {
+revenueRouter.put('/api/Denial/:denialId', denials, h(async (req, res) => {
     const patch = parse(denialBody.partial().omit({ patientId: true }), req.body);
     const out = await mutateDenial(req, (d) => {
         const { status, ...rest } = patch;

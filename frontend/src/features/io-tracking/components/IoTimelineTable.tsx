@@ -97,6 +97,8 @@ export type IoTimelineTableProps = {
     rows: IoTimelineRow[];
     loading?: boolean;
     disabled?: boolean;
+    /** flowsheet.write — Add intake / Add output (POST /api/IORecord/add) render only when true. */
+    canEdit?: boolean;
     patientId: string;
     encounterId: string;
     tenantId: string;
@@ -110,6 +112,7 @@ export function IoTimelineTable({
     rows,
     loading,
     disabled,
+    canEdit = false,
     patientId,
     encounterId,
     tenantId,
@@ -181,6 +184,7 @@ export function IoTimelineTable({
                                 aria-label="Search chronological timeline"
                             />
                         </div>
+                        {canEdit ? (
                         <div className="flex shrink-0 items-center gap-2">
                             <AppButton
                                 type="button"
@@ -199,6 +203,7 @@ export function IoTimelineTable({
                                 Add output
                             </AppButton>
                         </div>
+                        ) : null}
                     </div>
                 </div>
 
@@ -306,6 +311,8 @@ export function IoTimelineTable({
                 )}
             </section>
 
+            {canEdit ? (
+            <>
             <AppModal
                 open={intakeOpen}
                 title="Intake entry"
@@ -335,6 +342,8 @@ export function IoTimelineTable({
                     onSubmit={onAddRecord}
                 />
             </AppModal>
+            </>
+            ) : null}
         </>
     );
 }

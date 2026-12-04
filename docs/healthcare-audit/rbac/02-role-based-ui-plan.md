@@ -1,6 +1,6 @@
 # RBAC Phase 2: Department Portals and Role-Based UI
 
-Date: 2026-11-17. Status: **proposal, not started**. Builds on `01-completed-work.md` (read/action gating done 2026-11-13). Nothing in this document is implemented yet.
+Date: 2026-11-17 (handoff section added 2026-11-19). Status: **Phase A implemented 2026-11-19** — see `03-phase-a-completed.md`; Phases B–D not started. Builds on `01-completed-work.md` (read/action gating done 2026-11-13).
 
 ## 1. Where the app stands today
 
@@ -22,7 +22,7 @@ Conclusion: the backend boundary is mostly real, but the UI shows every role eve
 
 ## 2. Hospital sectors and roles
 
-A real inpatient hospital breaks into these sectors. The right-hand column is what we map each to in the app. Twelve roles total, eight departments. The six that exist are kept so no data migration is needed.
+A real inpatient hospital breaks into these sectors. The right-hand column is what we map each to in the app. Thirteen roles across ten departments in this phase; allied health is deferred. The six roles that exist are kept so no data migration is needed.
 
 | # | Department (sector) | Real-world staff | App role | Status |
 |---|---|---|---|---|
@@ -38,11 +38,11 @@ A real inpatient hospital breaks into these sectors. The right-hand column is wh
 | 10 | Quality & Infection Control | Quality analyst, infection preventionist | `quality` | new |
 | 11 | Allied Health (Phase 3) | PT/OT/RT, dietitian, social work | `allied_health` | new, deferred |
 
-Recommendation: ship roles 1-8 in this phase (`lab_tech`, `radiology_tech`, `him`, `bed_manager`, `charge_nurse` added; `staff` kept as the stored value but labelled "Registration / Front desk" in the UI). Add `evs`, `quality`, `allied_health` in Phase 3 when those modules have real backends. Keep `staff` as the DB value for registration to avoid rewriting 20 existing `requireRole('staff')` gates.
+Recommendation: ship departments 1-10 in this phase (new roles: `lab_tech`, `radiology_tech`, `him`, `bed_manager`, `charge_nurse`, `evs`, `quality`; `staff` kept as the stored value but labelled "Registration clerk" in the UI). `evs` and `quality` get thin portals over the existing EVS queue and quality pages; `allied_health` waits for Phase 3. Keep `staff` as the DB value for registration to avoid rewriting the existing `requireRole('staff')` gates. The customer-facing design (`role-based-ui-design.html`) is the agreed matrix and takes precedence over any older wording in this file.
 
 ## 3. Permission model
 
-Hard-coded role lists in 75 route gates do not scale to 12 roles. Introduce a **permission registry** and derive both backend and frontend gating from it.
+Hard-coded role lists in 128 gate call sites do not scale to 13 roles. Introduce a **permission registry** and derive both backend and frontend gating from it.
 
 ### 3.1 Permission keys
 
@@ -248,3 +248,97 @@ Frontend: new `src/auth/permissions.ts`, `src/auth/usePermissions.ts`, `src/comp
 ## 9. Shareable customer design
 
 An interactive one-page design (department map, role switcher showing each role's portal, access matrix, lab request → upload → review flow, rollout timeline) is published as a Claude artifact; the link is in the session summary. Source is kept in this repo at `docs/healthcare-audit/rbac/role-based-ui-design.html` so it can be regenerated or handed to the customer as a file.
+
+---
+
+## 10. Implementation handoff (start here in a fresh session)
+
+Added 2026-11-19. This section is written so a new session can begin Phase A without re-reading the codebase. Verify any line marked *(verify)* before relying on it.
+
+### 10.1 Ground truth to load first
+
+| Need | Where |
+|---|---|
+| Role column and allowed values | `backend/src/db/migrations/001_init.sql:17-18` (CHECK on `users.role`) |
+| Latest migration | `031_vitals_labs_imaging.sql`; new file is `032_rbac_phase2.sql`. Runner: `backend/src/db/migrate.js` (applies by filename, records in `schema_migrations`) |
+| Auth middleware | `backend/src/middleware/auth.js`: `requireAuth` (reloads `u.role`, tenant modules per request), `requireRole` (admin bypass), `requireClinicalRole` (no bypass) |
+| Gate call sites | 128 `requireRole`/`requireClinicalRole` occurrences across 29 files in `backend/src/routes/` (`grep -c` list in this doc's git history); largest: `medication.js` 15, `auth.js` 9, `clinicalNotes.js` 7 |
+| Profile endpoint | `GET /auth/profile` → `publicUser(u)` at `backend/src/routes/auth.js:534`. Frontend hydrates role from `/Users/getUserProfile` in `frontend/src/store/authSlice.tsx:100` *(verify how that path reaches the backend; it is not defined in `auth.js`)* |
+| Admin user update | `PUT /auth/users/:id` at `auth.js:716` (`updateUserBody` schema) |
+| Frontend role state | `frontend/src/store/authSlice.tsx` (`role: string | null`, also persisted in `localStorage.role`); `frontend/src/hooks/useAuth.ts` |
+| Frontend role gate | `frontend/src/components/auth/RoleGuard.tsx` (`hasRole`, admin always passes) |
+| Nav config | `frontend/src/components/Layouts/mainNavConfig.ts` (`MainNavLink.roles?`, `module?`), filtered in `MainNavMenu.tsx:55-57`; settings nav in `frontend/src/modules/settings/config/settingsNav.config.ts` |
+| Routes | `frontend/src/router/routes.tsx` (`guard(...)` wrapper; `RoleGuard` only on `/app/billing/cdi`) |
+| Facesheet tab registry | `frontend/src/facesheet/facesheetModules.ts` (`FACESHEET_MODULES`, `visibleFacesheetModules()`) |
+| Role options in UI | `frontend/src/pages/onboarding/OnboardingWizardPage.tsx:11` (`ROLE_OPTIONS`); user-management screen *(verify location under `frontend/src/modules/settings`)* |
+| Legacy role aliasing to delete | `frontend/src/features/clinical-workflows/clinicalRole.ts` (used by `Dashboard.tsx`, `MedicationManagementPage.tsx`, and others; `grep -rn clinicalRole frontend/src`) |
+| Tests | `backend/tests/rbac.test.js`; run one file with `npm test -- tests/rbac.test.js` *(verify; `package.json:18` lists files explicitly, so add new test files there too)* |
+| Lab flow | `backend/src/routes/labs.js:163-310` (`collect`, `results`, `critical`, `acknowledge`); orders in `backend/src/routes/orders.js:295-764` |
+| Document upload | `POST /Patient/uploadDocument` at `backend/src/routes/records.js:67` (base64 body, 2 MB cap) |
+| Notifications | table `002_notifications.sql`; `GET /notifications`, `PUT /notifications/:id/read` in `backend/src/routes/dashboard.js:96-104`; no producer helper exists |
+
+Dev environment notes from memory: shared dev servers on 4000 (backend) and 5173 (frontend); re-login after a backend restart; rate limiter is off under `NODE_ENV=test`; `node --watch` can silently stop reloading.
+
+### 10.2 Phase A task list (do in this order)
+
+Each task is one commit. Acceptance criteria are what the session should prove before moving on.
+
+**A1. Migration `032_rbac_phase2.sql`**
+- Drop and recreate the `users.role` CHECK with: `admin, physician, nurse, charge_nurse, pharmacist, lab_tech, radiology_tech, him, staff, bed_manager, billing, evs, quality`.
+- Create `departments(id TEXT PK default uuid, tenant_id TEXT FK, name TEXT, type TEXT CHECK (...), created_at)`; add `users.department_id TEXT NULL REFERENCES departments(id)`.
+- Accept: `npm run migrate` *(verify script name)* applies cleanly on the dev DB; inserting a `lab_tech` user succeeds; inserting `foo` fails.
+
+**A2. Permission registry `backend/src/lib/permissions.js`**
+- Export `PERMISSIONS` (array of the keys in section 3.1), `ROLE_PERMISSIONS` (role → Set of keys, per section 3.2 and the matrix in section 5), `roleHas(role, key)`, `permissionsForRole(role)`.
+- Encode SEC-17 here: `admin` never receives `notes.physician.sign`, `notes.nursing.sign`, `labs.critical.acknowledge`, `labs.result.verify`, `meds.sign`, `meds.dispense`, `mar.administer`, `medrec.complete`, `discharge.summary.sign`, `imaging.critical.acknowledge`.
+- Add a unit test `backend/tests/permissions.unit.test.js`: every key in every role set exists in `PERMISSIONS`; admin lacks the ten clinical keys; every role has at least one key.
+- Accept: test passes; `node -e "import('./src/lib/permissions.js').then(m=>console.log(m.permissionsForRole('lab_tech')))"` prints only lab/patient-view keys.
+
+**A3. `requirePermission` middleware** in `middleware/auth.js`
+- `requirePermission(...keys)`: 403 unless `keys.some(k => roleHas(req.user.role, k))`. No admin bypass (admin's reach comes from the map). Keep `requireRole` and `requireClinicalRole` exported until A6 finishes.
+- In `requireAuth`, after loading the row, set `req.user.permissions = permissionsForRole(row.role)`.
+- Accept: a new test in `rbac.test.js` proves `lab_tech` gets 200 on `GET /lab-results/critical` once that route is converted and 403 on `GET` clinical notes.
+
+**A4. Profile response carries permissions**
+- `publicUser(u)` (or the `/auth/profile` handler) adds `permissions: [...]` and `landingRoute` from a `ROLE_HOME` map in `permissions.js` (`physician: '/app/worklist/provider'`, `nurse: '/app/worklist/nursing'`, `lab_tech: '/app/lab/worklist'`, `radiology_tech: '/app/imaging/worklist'`, `him: '/app/him/queue'`, `staff: '/app/front-desk'`, `bed_manager: '/app/bed-board'`, `pharmacist: '/app/pharmacy/queue'`, `billing: '/app/billing/denials'`, `evs: '/app/operations/evs-queue'`, `quality: '/app/quality/infection-dashboard'`, `charge_nurse: '/app/worklist/nursing'`, `admin: '/app/dashboard'`). Until Phase B pages exist, point unbuilt routes at `/app/dashboard`.
+- Accept: `curl` the profile as a nurse and see the arrays.
+
+**A5. Frontend permission plumbing**
+- `frontend/src/auth/permissions.ts`: generated by `scripts/sync-permissions.mjs` (reads the backend module, emits `export const ROLE_PERMISSIONS = {...} as const`). Add `npm run sync:permissions` in the root `package.json` and a CI step that fails on a diff.
+- `authSlice.tsx`: store `permissions: string[]` from the profile payload (fall back to `ROLE_PERMISSIONS[role]` when the payload lacks it).
+- `frontend/src/auth/usePermissions.ts`: `can(key)`, `canAny(...keys)`.
+- `frontend/src/components/auth/Can.tsx` and `PermissionGuard.tsx` (same shape as `RoleGuard`, keyed by permission). Leave `RoleGuard` in place as a wrapper that maps its `roles` prop through `ROLE_PERMISSIONS` so nothing breaks mid-migration.
+- `mainNavConfig.ts`: add `permission?: string` to `MainNavLink`; set one on every link (section 5 matrix); `MainNavMenu.tsx` filters on it and drops a dropdown group whose items are all filtered. Same for `settingsNav.config.ts` and `SettingsSidebar.tsx`.
+- `routes.tsx`: wrap each `/app/*` page in `PermissionGuard`; change the `/app` redirect to the `landingRoute` from the store.
+- `facesheetModules.ts`: add `permission` to each `FacesheetModuleDef`; `visibleFacesheetModules()` takes the permission set.
+- Replace `ROLE_OPTIONS` in the onboarding wizard and the user-management role dropdown with the 13 roles, each with a display label (`staff` → "Registration clerk").
+- Accept: log in as each seeded role and screenshot the top nav; nav matches the matrix; `tsc` and `vite build` clean.
+
+**A6. Convert the 128 gates file by file**
+- Order: `labs.js`, `orders.js`, `records.js`, `inpatientDocs.js`, `clinicalNotes.js`, `medication.js`, `medReconciliation.js`, `dischargeReadiness.js`, `patients.js`, `patientData.js`, `problems.js`, `consent.js`, `adt.js`, `bedReservations.js`, `transferRequests.js`, `evs.js`, `appointments.js`, `revenue.js`, `cds.js`, `clinicalOps.js`, `admissionChecklist.js`, `staffing.js`, `adtNotifications.js`, `auditEvents.js`, `facility.js`, `tenantProfile.js`, `patientAccounts.js`, `ai.js`, `auth.js`.
+- Rule: `requireRole(...)` → `requirePermission('<module>.<action>')`; `requireClinicalRole(...)` → `requirePermission` of the matching clinical key (admin exclusion is in the map). Empty `requireRole()` (admin only) → `requirePermission('settings.users')` or the specific `settings.*` key.
+- After each file, run the full backend suite; `tests/api.test.js` and `tests/rbac.test.js` will need their test users' roles adjusted where the matrix moved a boundary (document each in the commit).
+- Accept: `grep -rn "requireRole\|requireClinicalRole" backend/src/routes` returns nothing; remove both exports; suite passes at the prior baseline (79/80 last recorded, one pre-existing patient-access failure).
+
+**A7. Seed users for every role**
+- Extend `backend/src/db/seed.js` with one user per new role (`lab@example.com`, `radiology@example.com`, `him@example.com`, `charge@example.com`, `beds@example.com`, `evs@example.com`, `quality@example.com`) using the same password convention as the existing seed users. Record the convention in the seed file, not in docs.
+- Accept: each seeded user can log in and lands on its `landingRoute`.
+
+**A8. Delete legacy role aliasing**
+- Remove `frontend/src/features/clinical-workflows/clinicalRole.ts`; replace `canNursingActions`, `canSignPhysicianNote`, `canCreateOrders`, `canReconcile` call sites with `can('mar.administer')`, `can('notes.physician.sign')`, `can('orders.place')`, `can('medrec.complete')`.
+- Accept: `grep -rn "clinical-staff\|provider'" frontend/src` returns no role-logic hits; `tsc` clean.
+
+### 10.3 Phase B and C entry points
+
+- Shared worklist: `frontend/src/components/worklist/DepartmentWorklist.tsx` (props: columns, rows, status tabs, `onAssignToMe`). Pages: `frontend/src/pages/worklists/{ProviderWorklistPage,NursingWorklistPage,FrontDeskPage}.tsx`, `pages/lab/LabWorklistPage.tsx`, `pages/imaging/ImagingWorklistPage.tsx`, `pages/him/RecordRequestQueuePage.tsx`, `pages/pharmacy/VerificationQueuePage.tsx`.
+- Backend worklist endpoints live in a new `backend/src/routes/worklists.js` (`GET /api/worklists/provider|nursing|lab|imaging|pharmacy|front-desk`), each a filtered query over existing tables.
+- Phase C tables: `lab_result_attachments(result_id, document_id)`, `record_requests(...)` (section 4.3), and `lib/notifications.js` with `notify(tenantId, userIds, type, message, metadata)`.
+
+### 10.4 Definition of done for Phase A
+
+1. Migration applied; 13 roles accepted by the DB and the user-management UI.
+2. `permissions.js` is the single source of truth; the frontend copy is generated and CI-checked.
+3. Zero `requireRole`/`requireClinicalRole` left; every route uses `requirePermission`.
+4. Logging in as each of the 13 seeded users shows only the nav groups, routes, and facesheet tabs in the section 5 matrix, and lands on the role's home route.
+5. Backend suite at or above the previous baseline; `rbac.test.js` has an allow and a deny case per new role; `permissions.unit.test.js` guards the admin clinical exclusions.
+6. `docs/healthcare-audit/rbac/03-phase-a-completed.md` written in the same format as `01-completed-work.md`, and `progress-log.md` updated.

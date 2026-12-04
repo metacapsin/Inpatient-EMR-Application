@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { LabeledDropdown } from '../shared/LabeledDropdown';
 import { getWards } from '../../services/rooms.service';
+import { usePermissions } from '../../auth/usePermissions';
 import {
     TRANSFER_PRIORITIES,
     cancelTransferRequest,
@@ -33,6 +34,9 @@ export function PriorityChip({ priority }: { priority: TransferPriority }) {
  */
 export function TransferRequestForm({ patientId, encounterId, disabled }: { patientId: string; encounterId: string; disabled?: boolean }) {
     const queryClient = useQueryClient();
+    const { can } = usePermissions();
+    // transfer-requests create/cancel → adt.transfer.request (backend also accepts adt.transfer)
+    const canRequest = can('adt.transfer.request', 'adt.transfer');
     const [wardId, setWardId] = useState('');
     const [priority, setPriority] = useState<TransferPriority>('medium');
     const [reason, setReason] = useState('');
@@ -68,6 +72,9 @@ export function TransferRequestForm({ patientId, encounterId, disabled }: { pati
     });
     const busy = disabled || createMut.isPending || cancelMut.isPending;
 
+    // Without the permission only an existing request is shown (read-only); the form is omitted.
+    if (!canRequest && !mine) return null;
+
     return (
         <div className="space-y-3">
             <div>
@@ -84,16 +91,18 @@ export function TransferRequestForm({ patientId, encounterId, disabled }: { pati
                         {mine.reason ? <span className="opacity-80">· {mine.reason}</span> : null}
                         <span className="opacity-70">· requested by {mine.requestedByName ?? 'staff'}</span>
                     </div>
-                    <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => cancelMut.mutate(mine.id)}
-                        className="shrink-0 rounded-md border border-sky-300/80 bg-white px-2 py-1 font-semibold text-sky-900 disabled:opacity-50 dark:border-sky-800/60 dark:bg-transparent dark:text-sky-100"
-                    >
-                        Withdraw
-                    </button>
+                    {canRequest ? (
+                        <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => cancelMut.mutate(mine.id)}
+                            className="shrink-0 rounded-md border border-sky-300/80 bg-white px-2 py-1 font-semibold text-sky-900 disabled:opacity-50 dark:border-sky-800/60 dark:bg-transparent dark:text-sky-100"
+                        >
+                            Withdraw
+                        </button>
+                    ) : null}
                 </div>
-            ) : (
+            ) : canRequest ? (
                 <>
                     <div className="grid gap-3 sm:grid-cols-3">
                         <LabeledDropdown
@@ -139,7 +148,7 @@ export function TransferRequestForm({ patientId, encounterId, disabled }: { pati
                         {createMut.isPending ? 'Sending…' : 'Request transfer'}
                     </button>
                 </>
-            )}
+            ) : null}
         </div>
     );
 }

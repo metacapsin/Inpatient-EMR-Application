@@ -6,8 +6,10 @@ import { recordRequiresIsolation, severityBadgeClass } from '../../lib/infection
 
 type InfectionCardProps = {
     record: InfectionRecord;
-    onEdit: (record: InfectionRecord) => void;
-    onDelete: (id: string) => void;
+    /** Omit to hide the Edit control (role lacks `quality.infection.write`). */
+    onEdit?: (record: InfectionRecord) => void;
+    /** Omit to hide the Delete control (role lacks `quality.infection.write`). */
+    onDelete?: (id: string) => void;
 };
 
 function formatDate(iso: string): string {
@@ -72,7 +74,9 @@ export function InfectionCard({ record, onEdit, onDelete }: InfectionCardProps) 
                 ) : null}
             </dl>
 
+            {onEdit || onDelete ? (
             <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-3 dark:border-white/[0.06]">
+                {onEdit ? (
                 <button
                     type="button"
                     onClick={() => onEdit(record)}
@@ -81,6 +85,8 @@ export function InfectionCard({ record, onEdit, onDelete }: InfectionCardProps) 
                     <Pencil className="h-3.5 w-3.5" aria-hidden />
                     Edit
                 </button>
+                ) : null}
+                {onDelete ? (
                 <button
                     type="button"
                     onClick={() => onDelete(record.id)}
@@ -89,7 +95,9 @@ export function InfectionCard({ record, onEdit, onDelete }: InfectionCardProps) 
                     <Trash2 className="h-3.5 w-3.5" aria-hidden />
                     Delete
                 </button>
+                ) : null}
             </div>
+            ) : null}
         </article>
     );
 }

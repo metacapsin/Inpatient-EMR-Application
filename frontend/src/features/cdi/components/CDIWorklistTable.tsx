@@ -8,6 +8,8 @@ type Props = {
     busy: boolean;
     onCreateQuery: (row: CDIWorklistRecord) => void;
     onAssignSpecialist: (queryId: string, specialist: string) => void;
+    /** billing.cdi — assign / create query controls are omitted when false. */
+    canManage?: boolean;
 };
 
 function statusBadgeClass(status: CDIWorklistRecord['queryStatus']): string {
@@ -23,7 +25,7 @@ function formatCurrency(n: number): string {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
 }
 
-export function CDIWorklistTable({ rows, busy, onCreateQuery, onAssignSpecialist }: Props) {
+export function CDIWorklistTable({ rows, busy, onCreateQuery, onAssignSpecialist, canManage = true }: Props) {
     const specialistOptions = MOCK_CDI_SPECIALISTS.map((s) => ({ label: s, value: s }));
 
     return (
@@ -42,7 +44,7 @@ export function CDIWorklistTable({ rows, busy, onCreateQuery, onAssignSpecialist
                             <th className="p-2 font-medium">Queries Sent</th>
                             <th className="p-2 font-medium">Query Status</th>
                             <th className="p-2 font-medium">Assign CDI Specialist</th>
-                            <th className="p-2 font-medium">Actions</th>
+                            {canManage ? <th className="p-2 font-medium">Actions</th> : null}
                         </tr>
                     </thead>
                     <tbody>
@@ -76,25 +78,31 @@ export function CDIWorklistTable({ rows, busy, onCreateQuery, onAssignSpecialist
                                         </span>
                                     </td>
                                     <td className="p-2 min-w-[140px]">
-                                        <NewDropdown
-                                            options={specialistOptions}
-                                            value={row.assignCdiSpecialist || ''}
-                                            onChange={(v) => onAssignSpecialist(row.queryId, String(v))}
-                                            placeholder="Assign…"
-                                            disabled={busy}
-                                        />
+                                        {canManage ? (
+                                            <NewDropdown
+                                                options={specialistOptions}
+                                                value={row.assignCdiSpecialist || ''}
+                                                onChange={(v) => onAssignSpecialist(row.queryId, String(v))}
+                                                placeholder="Assign…"
+                                                disabled={busy}
+                                            />
+                                        ) : (
+                                            <span className="text-xs text-gray-600 dark:text-gray-300">{row.assignCdiSpecialist || '—'}</span>
+                                        )}
                                     </td>
-                                    <td className="p-2">
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => onCreateQuery(row)}
-                                            className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
-                                        >
-                                            <FileQuestion className="h-3 w-3" aria-hidden />
-                                            Query
-                                        </button>
-                                    </td>
+                                    {canManage ? (
+                                        <td className="p-2">
+                                            <button
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={() => onCreateQuery(row)}
+                                                className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                                            >
+                                                <FileQuestion className="h-3 w-3" aria-hidden />
+                                                Query
+                                            </button>
+                                        </td>
+                                    ) : null}
                                 </tr>
                             ))
                         )}

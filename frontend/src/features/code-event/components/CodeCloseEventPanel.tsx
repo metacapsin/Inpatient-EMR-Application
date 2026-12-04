@@ -17,10 +17,12 @@ type Props = {
     onSaveNote: () => Promise<{ noteId: string; noteText: string } | null>;
     readOnly?: boolean;
     closed?: boolean;
+    /** codeevent.manage — when false the outcome fields render as text and close / save-note are omitted. */
+    canManage?: boolean;
     initial?: Partial<CloseCodeEventPayload>;
 };
 
-export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, onSaveNote, readOnly, closed, initial }: Props) {
+export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, onSaveNote, readOnly, closed, canManage = true, initial }: Props) {
     const [endTime, setEndTime] = useState(initial?.endTime ?? new Date().toISOString());
     const [outcome, setOutcome] = useState<CodeEventOutcome>(initial?.outcome ?? 'ROSC');
     const [disposition, setDisposition] = useState<CodePostEventDisposition>(initial?.postEventDisposition ?? 'ICU');
@@ -89,6 +91,15 @@ export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, onSaveN
             <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Outcome &amp; close event</h2>
             <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">End documentation · debrief · disposition</p>
 
+            {!canManage ? (
+                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                    <div><dt className="text-[11px] font-medium text-gray-600 dark:text-gray-400">End time</dt><dd>{endTime ? new Date(endTime).toLocaleString() : '—'}</dd></div>
+                    <div><dt className="text-[11px] font-medium text-gray-600 dark:text-gray-400">Total duration</dt><dd>{totalMinutes} min</dd></div>
+                    <div><dt className="text-[11px] font-medium text-gray-600 dark:text-gray-400">Outcome</dt><dd>{outcome || '—'}</dd></div>
+                    <div><dt className="text-[11px] font-medium text-gray-600 dark:text-gray-400">Post-event disposition</dt><dd>{disposition || '—'}</dd></div>
+                    <div className="sm:col-span-2"><dt className="text-[11px] font-medium text-gray-600 dark:text-gray-400">Debrief notes</dt><dd className="whitespace-pre-wrap">{debrief || '—'}</dd></div>
+                </dl>
+            ) : (
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <div>
                     <label className="mb-0.5 block text-[11px] font-medium text-gray-600 dark:text-gray-400">End time</label>
@@ -145,8 +156,9 @@ export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, onSaveN
                     />
                 </div>
             </div>
+            )}
 
-            {!readOnly && !closed ? (
+            {canManage && !readOnly && !closed ? (
                 <div className="mt-4 flex flex-wrap gap-2">
                     <AppButton type="button" className="!bg-white dark:!bg-gray-900" disabled={busy} onClick={() => void handleGenerateNote()}>
                         Generate clinical note
@@ -168,11 +180,11 @@ export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, onSaveN
                     </pre>
                     {noteSaved ? (
                         <p className="mt-2 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Saved to the chart.</p>
-                    ) : (
+                    ) : canManage ? (
                         <AppButton type="button" className="mt-2 !bg-white dark:!bg-gray-900" disabled={busy} onClick={() => void handleSaveNote()}>
                             Save as note
                         </AppButton>
-                    )}
+                    ) : null}
                 </>
             ) : null}
         </section>

@@ -18,6 +18,7 @@ import { Search } from 'lucide-react';
 import { HeaderTopBar } from './HeaderTopBar';
 import { HeaderGlobalSearch } from './HeaderGlobalSearch';
 import { emrHeaderUtilityBtnClass } from '../../styles/emrLayoutClasses';
+import { roleLabel } from '../../auth/permissions';
 import { cn } from '@/lib/utils';
 
 const Header = () => {
@@ -42,6 +43,8 @@ const Header = () => {
         user?.email ||
         'User';
     const displayEmail = patient?.emailAddress ?? patient?.email ?? user?.email ?? '';
+    const authRole = useSelector((state: IRootState) => state.auth.role);
+    const roleCaption = (user?.roleLabel as string | undefined) || roleLabel(authRole);
     const profilePhoto =
         patient?.profilePictureUrl ??
         patient?.profilePhoto ??
@@ -464,6 +467,11 @@ const Header = () => {
                                                 <p className="truncate text-sm text-black/60 dark:text-dark-light/60">
                                                     {displayEmail || '—'}
                                                 </p>
+                                                {roleCaption ? (
+                                                    <span className="mt-1 inline-flex rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary">
+                                                        {roleCaption}
+                                                    </span>
+                                                ) : null}
                                             </div>
                                         </div>
                                     </li>

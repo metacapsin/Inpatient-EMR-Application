@@ -96,12 +96,31 @@ type OrdersTableProps = {
     busyId?: string | null;
     onStatusChange?: (order: CpoeOrderRow, status: 'held' | 'discontinued' | 'cancelled') => void;
     onAction?: (order: CpoeOrderRow, action: OrderAction) => void;
+    /** orders.place — resume / renew / hold / discontinue / cancel (PUT …/status, POST …/renew). */
+    canPlace?: boolean;
+    /** orders.radiology.place — renew of a radiology order. */
+    canPlaceRadiology?: boolean;
+    /** orders.acknowledge — POST …/acknowledge. */
+    canAcknowledge?: boolean;
+    /** orders.cosign — POST …/cosign. */
+    canCosign?: boolean;
 };
 
 const ACTION_BTN =
     'inline-flex h-6 items-center rounded-md border border-gray-200/80 bg-white px-1.5 text-[10px] font-semibold text-gray-700 transition hover:bg-gray-50 disabled:opacity-50 dark:border-white/[0.08] dark:bg-[#1a1816] dark:text-gray-200 dark:hover:bg-white/[0.04]';
 
-export function OrdersTable({ orderType, orders, loading, busyId, onStatusChange, onAction }: OrdersTableProps) {
+export function OrdersTable({
+    orderType,
+    orders,
+    loading,
+    busyId,
+    onStatusChange,
+    onAction,
+    canPlace = false,
+    canPlaceRadiology = false,
+    canAcknowledge = false,
+    canCosign = false,
+}: OrdersTableProps) {
     if (loading) {
         return (
             <div className="flex items-center gap-2 px-3 py-8 text-xs text-gray-500 dark:text-gray-400">
@@ -159,32 +178,32 @@ export function OrdersTable({ orderType, orders, loading, busyId, onStatusChange
                             </td>
                             <td className={TD_CLASS}>
                                 <div className="flex flex-wrap items-center gap-1">
-                                    {o.status === 'held' && onAction ? (
+                                    {canPlace && o.status === 'held' && onAction ? (
                                         <button type="button" disabled={busyId === o.id} onClick={() => onAction(o, 'resume')} className={ACTION_BTN}>
                                             Resume
                                         </button>
                                     ) : null}
-                                    {o.requiresCosign && !o.cosignedBy && onAction ? (
+                                    {canCosign && o.requiresCosign && !o.cosignedBy && onAction ? (
                                         <button type="button" disabled={busyId === o.id} onClick={() => onAction(o, 'cosign')} className={ACTION_BTN}>
                                             Co-sign
                                         </button>
                                     ) : null}
-                                    {o.status === 'active' && !o.acknowledgedAt && onAction ? (
+                                    {canAcknowledge && o.status === 'active' && !o.acknowledgedAt && onAction ? (
                                         <button type="button" disabled={busyId === o.id} onClick={() => onAction(o, 'acknowledge')} className={ACTION_BTN}>
                                             Acknowledge
                                         </button>
                                     ) : null}
-                                    {!TERMINAL_STATUSES.includes(o.status) && onAction ? (
+                                    {(o.orderType === 'radiology' ? canPlaceRadiology : canPlace) && !TERMINAL_STATUSES.includes(o.status) && onAction ? (
                                         <button type="button" disabled={busyId === o.id} onClick={() => onAction(o, 'renew')} className={ACTION_BTN}>
                                             Renew
                                         </button>
                                     ) : null}
-                                    {o.status === 'active' && onStatusChange ? (
+                                    {canPlace && o.status === 'active' && onStatusChange ? (
                                         <button type="button" disabled={busyId === o.id} onClick={() => onStatusChange(o, 'held')} className={ACTION_BTN}>
                                             Hold
                                         </button>
                                     ) : null}
-                                    {!TERMINAL_STATUSES.includes(o.status) && onStatusChange ? (
+                                    {canPlace && !TERMINAL_STATUSES.includes(o.status) && onStatusChange ? (
                                         <>
                                             <button type="button" disabled={busyId === o.id} onClick={() => onStatusChange(o, 'discontinued')} className={ACTION_BTN}>
                                                 Discontinue

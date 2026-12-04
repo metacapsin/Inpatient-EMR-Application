@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { query } from '../db/pool.js';
 import { h, notFound, ok } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { medRecComplete } from '../lib/medRec.js';
 
 /**
@@ -13,7 +13,10 @@ import { medRecComplete } from '../lib/medRec.js';
  * Nursing documentation module), and a fake green check would be worse than no check at all.
  */
 export const admissionChecklistRouter = Router();
-const clinical = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: the computed admission checklist is an ADT view; confirming the allergy review is
+// the clinical allergies.write step (physician, nurse, charge nurse).
+const viewers = requirePermission('adt.view');
+const reviewers = requirePermission('allergies.write');
 
 async function loadEncounter(req, encounterId) {
     const e = (await query('SELECT * FROM encounters WHERE id = $1 AND tenant_id = $2', [encounterId, req.user.tenantId])).rows[0];
@@ -22,7 +25,7 @@ async function loadEncounter(req, encounterId) {
 }
 
 // GET /api/admissions/:encounterId/checklist
-admissionChecklistRouter.get('/api/admissions/:encounterId/checklist', clinical, h(async (req, res) => {
+admissionChecklistRouter.get('/api/admissions/:encounterId/checklist', viewers, h(async (req, res) => {
     const enc = await loadEncounter(req, req.params.encounterId);
     const allergyCount = (await query('SELECT COUNT(*)::int AS n FROM patient_allergies WHERE patient_id = $1 AND is_active', [enc.patient_id])).rows[0].n;
     const allergiesOk = allergyCount > 0 || Boolean(enc.allergies_reviewed_at);
@@ -55,7 +58,7 @@ admissionChecklistRouter.get('/api/admissions/:encounterId/checklist', clinical,
 
 // POST /api/admissions/:encounterId/allergies-reviewed — attests "reviewed, no known allergies" when
 // there's nothing to list (a patient legitimately having none wouldn't otherwise show as reviewed).
-admissionChecklistRouter.post('/api/admissions/:encounterId/allergies-reviewed', clinical, h(async (req, res) => {
+admissionChecklistRouter.post('/api/admissions/:encounterId/allergies-reviewed', reviewers, h(async (req, res) => {
     const enc = await loadEncounter(req, req.params.encounterId);
     await query('UPDATE encounters SET allergies_reviewed_at = now(), allergies_reviewed_by = $1 WHERE id = $2', [req.user.id, enc.id]);
     ok(res, { encounterId: enc.id, allergiesReviewedAt: new Date().toISOString() });

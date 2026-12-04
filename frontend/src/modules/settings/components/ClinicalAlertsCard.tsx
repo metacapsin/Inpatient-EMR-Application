@@ -4,16 +4,16 @@ import { SettingsCardHeader } from './SettingsCardHeader';
 import { settingsFieldLabelClass, settingsSecondaryCardClass } from '../../../styles/settingsPageClasses';
 import { clearSeverityOverride, listCdsRules, setSeverityOverride } from '../../../services/cds.service';
 import { CDS_OVERRIDE_SEVERITIES, type CdsOverrideSeverity, type CdsRuleRow } from '../../../types/cds';
-import { useSelector } from 'react-redux';
-import type { IRootState } from '../../../store';
+import { usePermissions } from '../../../auth/usePermissions';
 
 const SELECT =
     'h-9 w-full max-w-[11rem] rounded-lg border border-emr-border/90 bg-white px-2 text-[13px] text-emr-text outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 dark:border-white/10 dark:bg-[#1c1916] dark:text-gray-100';
 
 /** Admin severity policy for CDS interaction rules (ONC §170.315(a)(4)). */
 export const ClinicalAlertsCard = forwardRef<HTMLElement>(function ClinicalAlertsCard(_, ref) {
-    const role = useSelector((s: IRootState) => s.auth.user?.role ?? s.auth.role);
-    const isAdmin = role === 'admin';
+    const { can } = usePermissions();
+    // PUT/DELETE /api/cds/rules/:id/severity → settings.facility (backend cds.js)
+    const isAdmin = can('settings.facility');
     const [rows, setRows] = useState<CdsRuleRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [savingId, setSavingId] = useState<string | null>(null);
@@ -60,9 +60,6 @@ export const ClinicalAlertsCard = forwardRef<HTMLElement>(function ClinicalAlert
                 Clinical Alerts
             </h2>
             <div className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
-                {!isAdmin ? (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">View only — severity overrides require an admin account.</p>
-                ) : null}
                 {loading ? (
                     <p className="text-sm text-gray-500">Loading rules…</p>
                 ) : rows.length === 0 ? (

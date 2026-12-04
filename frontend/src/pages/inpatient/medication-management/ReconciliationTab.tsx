@@ -21,7 +21,10 @@ import {
 interface Props {
     patientId: string;
     encounterId?: string;
+    /** medrec.edit — home-medication CRUD, worksheet editing and Save draft (PUT med-reconciliation/:type). */
     canEdit: boolean;
+    /** medrec.complete — the Complete action (…/complete). */
+    canComplete?: boolean;
 }
 
 const cell = 'h-9 w-full min-w-0 rounded border border-gray-300 px-2 text-sm dark:border-gray-600 dark:bg-gray-800';
@@ -39,7 +42,7 @@ const ACTIONS: { id: ReconciliationAction; label: string; cls: string }[] = [
 const emptyLine = (): ReconciliationLine => ({ id: `new-${Date.now()}`, name: '', dose: '', route: '', frequency: '', duration: '', instructions: '', action: 'new', reason: '', originalMedicationId: null, source: null });
 
 /** Two-column compare: the patient's home medications on the left, the reconciliation worksheet on the right. */
-export function ReconciliationTab({ patientId, encounterId, canEdit }: Props) {
+export function ReconciliationTab({ patientId, encounterId, canEdit, canComplete = false }: Props) {
     const eid = encounterId?.trim() ?? '';
     const [type, setType] = useState<ReconciliationType>('admission');
     const [home, setHome] = useState<HomeMedication[]>([]);
@@ -84,6 +87,8 @@ export function ReconciliationTab({ patientId, encounterId, canEdit }: Props) {
     }, [loadRec]);
 
     const locked = !canEdit || !rec || rec.status === 'completed';
+    /** Without medrec.edit the worksheet is rendered as plain text instead of inline editors. */
+    const readOnly = !canEdit;
     const statusOf = (t: ReconciliationType) => overview.find((r) => r.type === t)?.status;
 
     const missing = useMemo(() => lines.filter((l) => !l.action).length, [lines]);
@@ -230,6 +235,26 @@ export function ReconciliationTab({ patientId, encounterId, canEdit }: Props) {
                                             return (
                                                 <tr key={l.id} className={cn('border-t border-gray-100 dark:border-gray-700', l.action === 'stop' && 'opacity-60')}>
                                                     <td className="px-2 py-1.5 text-xs text-gray-500">{l.source === 'home' ? 'Home' : l.source === 'inpatient' ? 'Inpatient' : 'New'}</td>
+                                                    {readOnly ? (
+                                                        <>
+                                                            <td className="px-2 py-1.5">{l.name || '—'}</td>
+                                                            <td className="px-2 py-1.5">{l.dose || '—'}</td>
+                                                            <td className="px-2 py-1.5">{l.route || '—'}</td>
+                                                            <td className="px-2 py-1.5">{l.frequency || '—'}</td>
+                                                            {type === 'discharge' ? <td className="px-2 py-1.5">{l.duration || '—'}</td> : null}
+                                                            <td className="px-2 py-1.5">
+                                                                {l.action === 'new' ? (
+                                                                    <span className="rounded px-2 py-0.5 text-xs font-semibold bg-blue-600 text-white">New</span>
+                                                                ) : l.action ? (
+                                                                    <span className={cn('rounded px-2 py-0.5 text-xs font-semibold', ACTIONS.find((a) => a.id === l.action)?.cls)}>{ACTIONS.find((a) => a.id === l.action)?.label}</span>
+                                                                ) : (
+                                                                    <span className="text-xs text-gray-400">—</span>
+                                                                )}
+                                                            </td>
+                                                            <td className="px-2 py-1.5 text-xs text-gray-600 dark:text-gray-400">{l.reason || '—'}</td>
+                                                        </>
+                                                    ) : (
+                                                        <>
                                                     <td className="px-2 py-1.5"><input className={cell} disabled={!editable} value={l.name} onChange={(e) => setLine(l.id, { name: e.target.value })} /></td>
                                                     <td className="px-2 py-1.5"><input className={cell} disabled={!editable} value={l.dose} onChange={(e) => setLine(l.id, { dose: e.target.value })} /></td>
                                                     <td className="px-2 py-1.5"><input className={cell} disabled={!editable} value={l.route ?? ''} onChange={(e) => setLine(l.id, { route: e.target.value })} /></td>
@@ -249,6 +274,8 @@ export function ReconciliationTab({ patientId, encounterId, canEdit }: Props) {
                                                         )}
                                                     </td>
                                                     <td className="px-2 py-1.5"><input className={cell} disabled={locked} value={l.reason} onChange={(e) => setLine(l.id, { reason: e.target.value })} placeholder={l.action === 'stop' ? 'Why stopped' : 'Notes'} /></td>
+                                                        </>
+                                                    )}
                                                     <td className="px-2 py-1.5">{!locked && l.action === 'new' ? <button type="button" className="text-gray-400 hover:text-red-600" onClick={() => setLines((p) => p.filter((x) => x.id !== l.id))}><Trash2 className="h-4 w-4" aria-hidden /></button> : null}</td>
                                                 </tr>
                                             );
@@ -260,14 +287,15 @@ export function ReconciliationTab({ patientId, encounterId, canEdit }: Props) {
                                 <div className="mt-3 flex flex-wrap gap-2">
                                     <button type="button" className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-2 text-sm dark:border-gray-600" onClick={() => setLines((p) => [...p, emptyLine()])}><Plus className="h-4 w-4" aria-hidden /> Add new medication</button>
                                     <button type="button" disabled={busy} className="rounded-md border border-gray-300 px-3 py-2 text-sm dark:border-gray-600" onClick={() => void save()}>Save draft</button>
-                                    <button type="button" disabled={busy} className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50" onClick={() => void complete()}>
-                                        <CheckCircle2 className="h-4 w-4" aria-hidden /> Complete {TYPES.find((t) => t.id === type)?.label.toLowerCase()} reconciliation
-                                    </button>
+                                    {canComplete ? (
+                                        <button type="button" disabled={busy} className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50" onClick={() => void complete()}>
+                                            <CheckCircle2 className="h-4 w-4" aria-hidden /> Complete {TYPES.find((t) => t.id === type)?.label.toLowerCase()} reconciliation
+                                        </button>
+                                    ) : null}
                                 </div>
                             ) : rec.status === 'completed' && type === 'transfer' && canEdit ? (
                                 <button type="button" className="mt-3 rounded-md border border-gray-300 px-3 py-2 text-sm dark:border-gray-600" onClick={() => { setRec({ ...rec, status: 'draft' }); }}>Start another transfer reconciliation</button>
                             ) : null}
-                            {!canEdit ? <p className="mt-2 text-sm text-gray-500">Your role cannot edit medication reconciliation.</p> : null}
                         </>
                     )}
                 </section>

@@ -5,6 +5,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { toast } from 'sonner';
 import { Hospital } from 'lucide-react';
 import { usePatientId } from '../../../hooks/usePatientId';
+import { usePermissions } from '../../../auth/usePermissions';
 import type { AdmissionType } from '../../../types/adt';
 import {
     activeEncounterRowsToAdtMergePayload,
@@ -79,6 +80,7 @@ function BedStatusLegend({ beds }: { beds: EmrBedListItem[] }) {
 
 const AdtModulePage = () => {
     const navigate = useNavigate();
+    const { can } = usePermissions();
     const location = useLocation();
     const isFacesheetAdt = FACESHEET_ADT_PATH.test(location.pathname);
     const patientId = usePatientId();
@@ -378,6 +380,7 @@ const AdtModulePage = () => {
 
             {!adtSession ? (
                 <>
+                {can('adt.admit') ? (
                 <section className={sectionClass}>
                     <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Admit</h3>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -459,12 +462,16 @@ const AdtModulePage = () => {
                         {admitMutation.isPending ? 'Admitting…' : 'Admit patient'}
                     </button>
                 </section>
+                ) : null}
+                {can('beds.reserve') ? (
                 <section className={sectionClass}>
                     <BedHoldPanel patientId={patientId.trim()} beds={beds} disabled={busy} />
                 </section>
+                ) : null}
                 </>
             ) : (
                 <>
+                    {can('adt.transfer') ? (
                     <section className={sectionClass}>
                         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Transfer</h3>
                         <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -523,19 +530,25 @@ const AdtModulePage = () => {
                             {transferMutation.isPending ? 'Transferring…' : 'Transfer'}
                         </button>
                     </section>
+                    ) : null}
 
+                    {can('adt.transfer.request') ? (
                     <section className={sectionClass}>
                         <TransferRequestForm patientId={patientId.trim()} encounterId={adtSession.encounterId} disabled={busy || adtSession.dischargeInitiated} />
                     </section>
+                    ) : null}
 
+                    {can('beds.reserve') ? (
                     <section className={sectionClass}>
                         <BedHoldPanel patientId={patientId.trim()} encounterId={adtSession.encounterId} beds={beds} disabled={busy || adtSession.dischargeInitiated} />
                     </section>
+                    ) : null}
 
                     <section className={sectionClass}>
                         <AdmissionChecklistPanel encounterId={adtSession.encounterId} />
                     </section>
 
+                    {can('adt.discharge') ? (
                     <section className={sectionClass}>
                         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Discharge</h3>
                         <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -549,6 +562,7 @@ const AdtModulePage = () => {
                             Open discharge &amp; billing readiness
                         </Link>
                     </section>
+                    ) : null}
                 </>
             )}
         </div>

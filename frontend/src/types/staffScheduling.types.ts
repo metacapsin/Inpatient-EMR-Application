@@ -1,4 +1,4 @@
-/** Clinical role token aligned with `clinicalRole.ts` normalization. */
+/** Clinical role token used by the staff-scheduling mock service and filters (legacy EMR-Backend naming; the app's real roles live in src/auth/permissions.ts). */
 export type StaffClinicalRole = 'clinical-staff' | 'provider' | 'non-clinical-staff' | 'admin' | 'super-admin';
 
 export interface StaffMember {

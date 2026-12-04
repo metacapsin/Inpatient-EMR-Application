@@ -11,7 +11,8 @@ import { ModuleContainer } from '../../components/facesheet/ModuleContainer';
 import { FacesheetModuleTabs } from '../../components/facesheet/FacesheetModuleTabs';
 import { FacesheetEmptyState } from '../../components/facesheet/FacesheetEmptyState';
 import { FacesheetChartNav } from '../../components/Layouts/FacesheetChartNav';
-import { isFacesheetModuleEnabled } from '../../facesheet/facesheetModules';
+import { isFacesheetModuleAllowed, visibleFacesheetModules } from '../../facesheet/facesheetModules';
+import { usePermissions } from '../../auth/usePermissions';
 
 const Demographic = lazy(() => import('../patient/Demographic'));
 const Vitals = lazy(() => import('../patient/Vitals'));
@@ -54,6 +55,11 @@ const FacesheetPage = () => {
     const { id } = useParams<{ id: string }>();
     const dispatch = useDispatch<AppDispatch>();
     const { patient, loading, error } = useSelector((s: IRootState) => s.facesheet);
+    const { permissions } = usePermissions();
+    // RBAC Phase A: a chart tab only mounts when the role holds its permission; the first allowed tab
+    // is the chart's index so a lab tech opening a chart lands on Demographics, not a 403.
+    const allowed = (path: string) => isFacesheetModuleAllowed(path, permissions);
+    const firstTab = visibleFacesheetModules(permissions)[0]?.path ?? 'demographic';
 
     useEffect(() => {
         if (!id?.trim()) return;
@@ -141,34 +147,34 @@ const FacesheetPage = () => {
                 <ModuleContainer>
                     <Suspense fallback={<ModuleFallback />}>
                     <Routes>
-                        <Route index element={<Navigate to="demographic" replace />} />
-                        <Route path="demographic" element={<Demographic />} />
-                        {isFacesheetModuleEnabled('dietary') ? <Route path="dietary" element={<DietaryTab />} /> : null}
-                        <Route path="vitals" element={<Vitals />} />
-                        <Route path="location" element={<PatientLocation />} />
-                        <Route path="adt" element={<Adt />} />
-                        {isFacesheetModuleEnabled('prior-auth') ? <Route path="prior-auth" element={<PriorAuth />} /> : null}
-                        {isFacesheetModuleEnabled('invoices') ? <Route path="invoices" element={<Invoices />} /> : null}
-                        <Route path="history" element={<History />} />
-                        <Route path="diagnoses" element={<Diagnoses />} />
-                        <Route path="medications" element={<Medications />} />
-                        <Route path="prescriptions" element={<Prescriptions />} />
-                        <Route path="allergies" element={<Allergies />} />
-                        <Route path="immunizations" element={<Immunizations />} />
-                        <Route path="risk-assessments" element={<Navigate to={`${base}/clinical/nursing-flowsheet?sub=risk`} replace />} />
-                        <Route path="clinical/nursing-flowsheet" element={<NursingFlowsheetPage />} />
-                        <Route path="clinical/care-plan" element={<CarePlanFacesheetRedirect />} />
-                        <Route path="infection-control" element={<InfectionControlTab />} />
-                        <Route path="labs" element={<Labs />} />
-                        <Route path="lab-orders" element={<LabOrders />} />
-                        <Route path="radiology" element={<Radiology />} />
-                        <Route path="clinical/unified-orders" element={<UnifiedOrders />} />
-                        <Route path="documents" element={<Documents />} />
-                        <Route path="consents" element={<Consents />} />
-                        <Route path="notes" element={<Notes />} />
-                        {isFacesheetModuleEnabled('preventive-screening') ? <Route path="preventive-screening" element={<PreventiveScreening />} /> : null}
-                        <Route path="visitors-contacts" element={<VisitorsContacts />} />
-                        <Route path="*" element={<Navigate to="demographic" replace />} />
+                        <Route index element={<Navigate to={firstTab} replace />} />
+                        {allowed('demographic') ? <Route path="demographic" element={<Demographic />} /> : null}
+                        {allowed('dietary') ? <Route path="dietary" element={<DietaryTab />} /> : null}
+                        {allowed('vitals') ? <Route path="vitals" element={<Vitals />} /> : null}
+                        {allowed('location') ? <Route path="location" element={<PatientLocation />} /> : null}
+                        {allowed('adt') ? <Route path="adt" element={<Adt />} /> : null}
+                        {allowed('prior-auth') ? <Route path="prior-auth" element={<PriorAuth />} /> : null}
+                        {allowed('invoices') ? <Route path="invoices" element={<Invoices />} /> : null}
+                        {allowed('history') ? <Route path="history" element={<History />} /> : null}
+                        {allowed('diagnoses') ? <Route path="diagnoses" element={<Diagnoses />} /> : null}
+                        {allowed('medications') ? <Route path="medications" element={<Medications />} /> : null}
+                        {allowed('prescriptions') ? <Route path="prescriptions" element={<Prescriptions />} /> : null}
+                        {allowed('allergies') ? <Route path="allergies" element={<Allergies />} /> : null}
+                        {allowed('immunizations') ? <Route path="immunizations" element={<Immunizations />} /> : null}
+                        {allowed('clinical/nursing-flowsheet') ? <Route path="risk-assessments" element={<Navigate to={`${base}/clinical/nursing-flowsheet?sub=risk`} replace />} /> : null}
+                        {allowed('clinical/nursing-flowsheet') ? <Route path="clinical/nursing-flowsheet" element={<NursingFlowsheetPage />} /> : null}
+                        {allowed('clinical/care-plan') ? <Route path="clinical/care-plan" element={<CarePlanFacesheetRedirect />} /> : null}
+                        {allowed('infection-control') ? <Route path="infection-control" element={<InfectionControlTab />} /> : null}
+                        {allowed('labs') ? <Route path="labs" element={<Labs />} /> : null}
+                        {allowed('lab-orders') ? <Route path="lab-orders" element={<LabOrders />} /> : null}
+                        {allowed('radiology') ? <Route path="radiology" element={<Radiology />} /> : null}
+                        {allowed('clinical/unified-orders') ? <Route path="clinical/unified-orders" element={<UnifiedOrders />} /> : null}
+                        {allowed('documents') ? <Route path="documents" element={<Documents />} /> : null}
+                        {allowed('consents') ? <Route path="consents" element={<Consents />} /> : null}
+                        {allowed('notes') ? <Route path="notes" element={<Notes />} /> : null}
+                        {allowed('preventive-screening') ? <Route path="preventive-screening" element={<PreventiveScreening />} /> : null}
+                        {allowed('visitors-contacts') ? <Route path="visitors-contacts" element={<VisitorsContacts />} /> : null}
+                        <Route path="*" element={<Navigate to={firstTab} replace />} />
                     </Routes>
                 </Suspense>
                 </ModuleContainer>

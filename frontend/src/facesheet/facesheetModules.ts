@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
+import { hasAnyPermission } from '../auth/usePermissions';
 import {
     Activity,
     BedDouble,
@@ -33,6 +34,10 @@ export interface FacesheetModuleDef {
     label: string;
     icon: LucideIcon;
     group: FacesheetModuleGroupId;
+    /** Permission key(s) a role needs to open this chart tab (any-of) — mirrors the backend read gate
+     *  on the tab's data (RBAC Phase A, matrix §5: "a role sees a tab only if it has the matching
+     *  *.view permission"). */
+    permission: string | readonly string[];
 }
 
 export const FACESHEET_MODULE_GROUPS: Record<FacesheetModuleGroupId, string> = {
@@ -44,51 +49,55 @@ export const FACESHEET_MODULE_GROUPS: Record<FacesheetModuleGroupId, string> = {
 };
 
 export const FACESHEET_MODULES: FacesheetModuleDef[] = [
-    { path: 'demographic', label: 'Demographics', icon: UserRound, group: 'overview' },
-    { path: 'dietary', label: 'Dietary', icon: UtensilsCrossed, group: 'overview' },
-    { path: 'vitals', label: 'Vitals', icon: Activity, group: 'overview' },
-    { path: 'location', label: 'Location', icon: BedDouble, group: 'overview' },
-    { path: 'adt', label: 'ADT', icon: Hospital, group: 'overview' },
-    { path: 'prior-auth', label: 'Prior Auth', icon: ShieldCheck, group: 'overview' },
-    { path: 'invoices', label: 'Invoices', icon: Receipt, group: 'overview' },
-    { path: 'history', label: 'History', icon: History, group: 'clinical' },
-    { path: 'diagnoses', label: 'Diagnoses', icon: Stethoscope, group: 'clinical' },
-    { path: 'medications', label: 'Medications', icon: Pill, group: 'clinical' },
-    { path: 'prescriptions', label: 'Prescriptions', icon: ClipboardList, group: 'clinical' },
-    { path: 'allergies', label: 'Allergies', icon: ShieldAlert, group: 'clinical' },
-    { path: 'immunizations', label: 'Immunizations', icon: Syringe, group: 'clinical' },
+    { path: 'demographic', label: 'Demographics', icon: UserRound, group: 'overview', permission: 'patients.view' },
+    { path: 'dietary', label: 'Dietary', icon: UtensilsCrossed, group: 'overview', permission: 'orders.view' },
+    { path: 'vitals', label: 'Vitals', icon: Activity, group: 'overview', permission: 'vitals.view' },
+    { path: 'location', label: 'Location', icon: BedDouble, group: 'overview', permission: 'adt.view' },
+    { path: 'adt', label: 'ADT', icon: Hospital, group: 'overview', permission: 'adt.view' },
+    { path: 'prior-auth', label: 'Prior Auth', icon: ShieldCheck, group: 'overview', permission: 'billing.view' },
+    { path: 'invoices', label: 'Invoices', icon: Receipt, group: 'overview', permission: 'billing.invoices' },
+    { path: 'history', label: 'History', icon: History, group: 'clinical', permission: 'history.view' },
+    { path: 'diagnoses', label: 'Diagnoses', icon: Stethoscope, group: 'clinical', permission: 'problems.view' },
+    { path: 'medications', label: 'Medications', icon: Pill, group: 'clinical', permission: 'meds.view' },
+    { path: 'prescriptions', label: 'Prescriptions', icon: ClipboardList, group: 'clinical', permission: 'meds.view' },
+    { path: 'allergies', label: 'Allergies', icon: ShieldAlert, group: 'clinical', permission: 'allergies.view' },
+    { path: 'immunizations', label: 'Immunizations', icon: Syringe, group: 'clinical', permission: 'history.view' },
     {
         path: 'clinical/nursing-flowsheet',
         label: 'Nursing Flowsheet',
         icon: ClipboardPenLine,
         group: 'clinical',
+        permission: 'flowsheet.view',
     },
     {
         path: 'clinical/care-plan',
         label: 'Care Plan',
         icon: ClipboardList,
         group: 'clinical',
+        permission: 'careplan.view',
     },
     {
         path: 'infection-control',
         label: 'Infection Control',
         icon: Biohazard,
         group: 'clinical',
+        permission: 'quality.infection.view',
     },
     {
         path: 'clinical/unified-orders',
         label: 'Orders',
         icon: ListChecks,
         group: 'clinical',
+        permission: 'orders.view',
     },
-    { path: 'labs', label: 'Labs', icon: FlaskConical, group: 'labs' },
-    { path: 'lab-orders', label: 'Lab Orders', icon: TestTubes, group: 'labs' },
-    { path: 'radiology', label: 'Radiology', icon: ScanLine, group: 'labs' },
-    { path: 'documents', label: 'Documents', icon: FileStack, group: 'labs' },
-    { path: 'consents', label: 'Consents', icon: FileSignature, group: 'labs' },
-    { path: 'notes', label: 'Notes', icon: NotebookPen, group: 'care' },
-    { path: 'preventive-screening', label: 'Preventive', icon: FileText, group: 'care' },
-    { path: 'visitors-contacts', label: 'Visitors & Contacts', icon: UsersRound, group: 'social' },
+    { path: 'labs', label: 'Labs', icon: FlaskConical, group: 'labs', permission: 'labs.result.view' },
+    { path: 'lab-orders', label: 'Lab Orders', icon: TestTubes, group: 'labs', permission: 'labs.result.view' },
+    { path: 'radiology', label: 'Radiology', icon: ScanLine, group: 'labs', permission: 'imaging.result.view' },
+    { path: 'documents', label: 'Documents', icon: FileStack, group: 'labs', permission: 'documents.view' },
+    { path: 'consents', label: 'Consents', icon: FileSignature, group: 'labs', permission: 'consents.view' },
+    { path: 'notes', label: 'Notes', icon: NotebookPen, group: 'care', permission: 'notes.view' },
+    { path: 'preventive-screening', label: 'Preventive', icon: FileText, group: 'care', permission: 'notes.view' },
+    { path: 'visitors-contacts', label: 'Visitors & Contacts', icon: UsersRound, group: 'social', permission: 'patients.contacts.view' },
 ];
 
 /**
@@ -110,22 +119,30 @@ export function isFacesheetModuleEnabled(path: string): boolean {
     return FACESHEET_PREVIEW_TABS_ENABLED || !FACESHEET_PREVIEW_MODULE_PATHS.has(path);
 }
 
-function isVisibleInChartNav(m: FacesheetModuleDef): boolean {
-    return isFacesheetModuleEnabled(m.path);
+/** Preview-flag check AND the role's permission set (RBAC Phase A). */
+export function isFacesheetModuleAllowed(path: string, permissions: readonly string[]): boolean {
+    if (!isFacesheetModuleEnabled(path)) return false;
+    const m = FACESHEET_MODULES.find((x) => x.path === path);
+    if (!m) return false;
+    return hasAnyPermission(permissions, m.permission);
+}
+
+function isVisibleInChartNav(m: FacesheetModuleDef, permissions: readonly string[]): boolean {
+    return isFacesheetModuleEnabled(m.path) && hasAnyPermission(permissions, m.permission);
 }
 
 const ORDER: FacesheetModuleGroupId[] = ['overview', 'clinical', 'labs', 'care', 'social'];
 
-/** Modules shown in patient chart sidebar and mobile tab strip. */
-export function visibleFacesheetModules(): FacesheetModuleDef[] {
-    return FACESHEET_MODULES.filter(isVisibleInChartNav);
+/** Modules shown in patient chart sidebar and mobile tab strip for the signed-in role. */
+export function visibleFacesheetModules(permissions: readonly string[]): FacesheetModuleDef[] {
+    return FACESHEET_MODULES.filter((m) => isVisibleInChartNav(m, permissions));
 }
 
-export function facesheetModulesByGroup(): { group: FacesheetModuleGroupId; title: string; items: FacesheetModuleDef[] }[] {
+export function facesheetModulesByGroup(permissions: readonly string[]): { group: FacesheetModuleGroupId; title: string; items: FacesheetModuleDef[] }[] {
     return ORDER.map((group) => ({
         group,
         title: FACESHEET_MODULE_GROUPS[group],
-        items: FACESHEET_MODULES.filter((m) => m.group === group && isVisibleInChartNav(m)),
+        items: FACESHEET_MODULES.filter((m) => m.group === group && isVisibleInChartNav(m, permissions)),
     })).filter((g) => g.items.length > 0);
 }
 

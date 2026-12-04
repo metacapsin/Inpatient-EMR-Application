@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { conflict, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { boss, QUEUES } from '../db/queue.js';
 import { deliverAdt } from '../lib/adtTransport.js';
 import { buildAdtMessage } from '../lib/hl7Adt.js';
@@ -11,11 +11,12 @@ import { encryptSecret } from '../lib/crypto.js';
 
 /** Recipient directory (admin) + delivery log / retry for CMS CoP ADT notifications (#65). */
 export const adtNotificationsRouter = Router();
-const admin = requireRole();
-// SEC-05: admin passes any requireRole() call already, so this just adds 'staff' alongside it —
-// matching the original finding's "admin/staff gate on ADT log" (the recipient directory gets the
-// same gate for consistency, since it's the same sensitivity of operational/PHI-adjacent data).
-const adminOrStaff = requireRole('staff');
+// RBAC Phase A / SEC-05: the recipient directory is admin-managed (adt.notifications.manage); the
+// log and directory are read by admin and registration (adt.notifications.view); a failed delivery
+// can be retried by the ward or registration (adt.notifications.retry).
+const admin = requirePermission('adt.notifications.manage');
+const adminOrStaff = requirePermission('adt.notifications.view');
+const retriers = requirePermission('adt.notifications.retry');
 const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? null);
 
 const recipientOut = (r) => ({
@@ -128,7 +129,7 @@ adtNotificationsRouter.get('/api/adt-notifications', adminOrStaff, h(async (req,
 }));
 
 // POST /api/adt-notifications/:id/retry — re-queue a failed delivery
-adtNotificationsRouter.post('/api/adt-notifications/:id/retry', requireRole('physician', 'nurse', 'staff'), h(async (req, res) => {
+adtNotificationsRouter.post('/api/adt-notifications/:id/retry', retriers, h(async (req, res) => {
     const l = (await query('SELECT * FROM adt_notification_log WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId])).rows[0];
     if (!l) throw notFound('Notification not found');
     if (l.status === 'sent') throw conflict('Notification was already delivered');
@@ -139,7 +140,7 @@ adtNotificationsRouter.post('/api/adt-notifications/:id/retry', requireRole('phy
 }));
 
 // POST /api/adt-notifications/:id/deliver-now — synchronous delivery (used by the UI retry button and tests)
-adtNotificationsRouter.post('/api/adt-notifications/:id/deliver-now', requireRole('physician', 'nurse', 'staff'), h(async (req, res) => {
+adtNotificationsRouter.post('/api/adt-notifications/:id/deliver-now', retriers, h(async (req, res) => {
     const l = (await query('SELECT * FROM adt_notification_log WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId])).rows[0];
     if (!l) throw notFound('Notification not found');
     if (l.status === 'sent') throw conflict('Notification was already delivered');

@@ -16,7 +16,18 @@ interface PharmacyTabProps {
     patientId: string;
     encounterId?: string;
     defaultDispensedBy: string;
+    /** meds.prescribe — new prescription form (POST /api/prescriptions). */
     canPrescribe: boolean;
+    /** meds.sign — POST /api/prescriptions/:id/sign. */
+    canSign?: boolean;
+    /** meds.sign | meds.verify — POST /api/prescriptions/:id/transmit. */
+    canTransmit?: boolean;
+    /** meds.view — POST /api/prescriptions/:id/print. */
+    canPrint?: boolean;
+    /** meds.prescribe | meds.verify — POST /api/prescriptions/:id/cancel. */
+    canCancel?: boolean;
+    /** meds.dispense — POST /api/dispense (and the dispense line editors). */
+    canDispense?: boolean;
 }
 
 type EditableRx = PrescriptionRow & {
@@ -43,7 +54,17 @@ const cell = 'h-9 w-full min-w-0 rounded border border-gray-300 px-2 text-sm dar
 const SCHEDULES = ['', 'II', 'III', 'IV', 'V'] as const;
 const emptyLine = (): NewPrescriptionLine => ({ name: '', strength: '', dose: '', route: 'PO', frequency: '', duration: '', instructions: '', quantity: 30, refills: 0, unitPrice: 0, controlledSchedule: null, rxnormCode: '' });
 
-export function PharmacyTab({ patientId, encounterId, defaultDispensedBy, canPrescribe }: PharmacyTabProps) {
+export function PharmacyTab({
+    patientId,
+    encounterId,
+    defaultDispensedBy,
+    canPrescribe,
+    canSign = false,
+    canTransmit = false,
+    canPrint = false,
+    canCancel = false,
+    canDispense = false,
+}: PharmacyTabProps) {
     const [prescriptions, setPrescriptions] = useState<EditableRx[]>([]);
     const [pharmacies, setPharmacies] = useState<Pharmacy[]>([]);
     const [filter, setFilter] = useState<'open' | 'all'>('open');
@@ -183,10 +204,12 @@ export function PharmacyTab({ patientId, encounterId, defaultDispensedBy, canPre
 
             <div className="flex flex-wrap items-end justify-between gap-3">
                 <div className="flex flex-wrap items-end gap-3">
-                    <div className="min-w-[200px]">
-                        <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Dispensed by</label>
-                        <input className="h-10 w-full rounded-md border border-gray-300 px-2 text-sm dark:border-gray-600 dark:bg-gray-800" value={dispensedBy} onChange={(e) => setDispensedBy(e.target.value)} />
-                    </div>
+                    {canDispense ? (
+                        <div className="min-w-[200px]">
+                            <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Dispensed by</label>
+                            <input className="h-10 w-full rounded-md border border-gray-300 px-2 text-sm dark:border-gray-600 dark:bg-gray-800" value={dispensedBy} onChange={(e) => setDispensedBy(e.target.value)} />
+                        </div>
+                    ) : null}
                     <div className="flex gap-1">
                         {(['open', 'all'] as const).map((f) => (
                             <button key={f} type="button" onClick={() => setFilter(f)} className={cn('rounded px-3 py-2 text-sm', filter === f ? 'bg-primary text-white' : 'bg-gray-100 dark:bg-gray-800')}>{f === 'open' ? 'Open' : 'All statuses'}</button>
@@ -200,7 +223,7 @@ export function PharmacyTab({ patientId, encounterId, defaultDispensedBy, canPre
                 ) : null}
             </div>
 
-            {showForm ? (
+            {canPrescribe && showForm ? (
                 <div className="rounded-md border border-primary/30 bg-primary/5 p-4">
                     <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">New prescription (e-Rx)</h3>
                     <p className="text-xs text-gray-500">Saved as a draft. Signing records your NPI/DEA; transmit sends it to the selected pharmacy. Controlled substances cannot be signed electronically until EPCS is enabled.</p>
@@ -263,6 +286,7 @@ export function PharmacyTab({ patientId, encounterId, defaultDispensedBy, canPre
                     const status = rx.status ?? 'draft';
                     const controlled = rx.controlledSchedule || rx.medicines.find((m) => m.controlledSchedule)?.controlledSchedule;
                     const dispensable = !['dispensed', 'cancelled'].includes(status);
+                    const canEditDispenseLines = dispensable && canDispense;
                     return (
                         <div key={rx.prescriptionId} className="rounded-md border border-gray-200 p-4 dark:border-gray-700">
                             <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
@@ -293,9 +317,19 @@ export function PharmacyTab({ patientId, encounterId, defaultDispensedBy, canPre
                                                     <td className="px-2 py-2"><div className="font-medium">{m.name}</div><div className="text-xs text-gray-500">{m.strength || m.dose}</div></td>
                                                     <td className="px-2 py-2 text-xs text-gray-600 dark:text-gray-400">{[m.dose, m.route, m.frequency, m.duration ? `× ${m.duration}` : ''].filter(Boolean).join(' ')}{m.instructions ? ` — ${m.instructions}` : ''}</td>
                                                     <td className="px-2 py-2">{m.quantity ?? m.quantityOrdered}{m.refills != null ? ` / ${m.refills}` : ''}</td>
-                                                    <td className="px-2 py-2"><input type="number" min={0} disabled={!dispensable} className="h-9 w-20 rounded border border-gray-300 px-1 dark:border-gray-600 dark:bg-gray-800" value={line.quantityDispensed} onChange={(e) => updateLine(rx.prescriptionId, m.medicineId, { quantityDispensed: Number(e.target.value) || 0 })} /></td>
-                                                    <td className="px-2 py-2"><input disabled={!dispensable} className="h-9 w-28 rounded border border-gray-300 px-1 text-xs dark:border-gray-600 dark:bg-gray-800" value={line.batchNumber} placeholder="Batch #" onChange={(e) => updateLine(rx.prescriptionId, m.medicineId, { batchNumber: e.target.value })} /></td>
-                                                    <td className="px-2 py-2"><Input type="date" disabled={!dispensable} className="min-w-[7.5rem] max-w-[9.5rem]" value={line.expiryDate} onChange={(e) => updateLine(rx.prescriptionId, m.medicineId, { expiryDate: e.target.value })} /></td>
+                                                    {canEditDispenseLines ? (
+                                                        <>
+                                                            <td className="px-2 py-2"><input type="number" min={0} className="h-9 w-20 rounded border border-gray-300 px-1 dark:border-gray-600 dark:bg-gray-800" value={line.quantityDispensed} onChange={(e) => updateLine(rx.prescriptionId, m.medicineId, { quantityDispensed: Number(e.target.value) || 0 })} /></td>
+                                                            <td className="px-2 py-2"><input className="h-9 w-28 rounded border border-gray-300 px-1 text-xs dark:border-gray-600 dark:bg-gray-800" value={line.batchNumber} placeholder="Batch #" onChange={(e) => updateLine(rx.prescriptionId, m.medicineId, { batchNumber: e.target.value })} /></td>
+                                                            <td className="px-2 py-2"><Input type="date" className="min-w-[7.5rem] max-w-[9.5rem]" value={line.expiryDate} onChange={(e) => updateLine(rx.prescriptionId, m.medicineId, { expiryDate: e.target.value })} /></td>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <td className="px-2 py-2">{line.quantityDispensed}</td>
+                                                            <td className="px-2 py-2 text-xs">{m.batchNumber || '—'}</td>
+                                                            <td className="px-2 py-2 text-xs">{m.expiryDate || '—'}</td>
+                                                        </>
+                                                    )}
                                                     <td className="px-2 py-2">${m.unitPrice.toFixed(2)}</td>
                                                 </tr>
                                             );
@@ -309,11 +343,11 @@ export function PharmacyTab({ patientId, encounterId, defaultDispensedBy, canPre
                                 </ol>
                             ) : null}
                             <div className="mt-3 flex flex-wrap justify-end gap-2">
-                                {canPrescribe && status === 'draft' ? <button type="button" disabled={busyId === rx.prescriptionId} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-2 text-sm dark:border-gray-600" onClick={() => void act(rx, 'sign')}><PenLine className="h-4 w-4" aria-hidden /> Sign</button> : null}
-                                {status === 'signed' ? <button type="button" disabled={busyId === rx.prescriptionId || (!rx.pharmacyId && !pharmacyId)} title={!rx.pharmacyId && !pharmacyId ? 'Choose a pharmacy first' : 'Send to pharmacy'} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-2 text-sm disabled:opacity-50 dark:border-gray-600" onClick={() => void act(rx, 'transmit')}><Send className="h-4 w-4" aria-hidden /> Transmit</button> : null}
-                                {status === 'signed' || status === 'error' ? <button type="button" disabled={busyId === rx.prescriptionId} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-2 text-sm dark:border-gray-600" onClick={() => void act(rx, 'print')}><Printer className="h-4 w-4" aria-hidden /> Print</button> : null}
-                                {dispensable ? <button type="button" disabled={busyId === rx.prescriptionId} className="inline-flex items-center gap-1 rounded-md border border-red-300 px-3 py-2 text-sm text-red-700 dark:border-red-800" onClick={() => void act(rx, 'cancel')}><Ban className="h-4 w-4" aria-hidden /> Cancel</button> : null}
-                                {dispensable ? <button type="button" disabled={busyId === rx.prescriptionId} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50" onClick={() => void handleDispense(rx)}>{busyId === rx.prescriptionId ? 'Working…' : 'Dispense'}</button> : null}
+                                {canSign && status === 'draft' ? <button type="button" disabled={busyId === rx.prescriptionId} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-2 text-sm dark:border-gray-600" onClick={() => void act(rx, 'sign')}><PenLine className="h-4 w-4" aria-hidden /> Sign</button> : null}
+                                {canTransmit && status === 'signed' ? <button type="button" disabled={busyId === rx.prescriptionId || (!rx.pharmacyId && !pharmacyId)} title={!rx.pharmacyId && !pharmacyId ? 'Choose a pharmacy first' : 'Send to pharmacy'} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-2 text-sm disabled:opacity-50 dark:border-gray-600" onClick={() => void act(rx, 'transmit')}><Send className="h-4 w-4" aria-hidden /> Transmit</button> : null}
+                                {canPrint && (status === 'signed' || status === 'error') ? <button type="button" disabled={busyId === rx.prescriptionId} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-2 text-sm dark:border-gray-600" onClick={() => void act(rx, 'print')}><Printer className="h-4 w-4" aria-hidden /> Print</button> : null}
+                                {canCancel && dispensable ? <button type="button" disabled={busyId === rx.prescriptionId} className="inline-flex items-center gap-1 rounded-md border border-red-300 px-3 py-2 text-sm text-red-700 dark:border-red-800" onClick={() => void act(rx, 'cancel')}><Ban className="h-4 w-4" aria-hidden /> Cancel</button> : null}
+                                {canEditDispenseLines ? <button type="button" disabled={busyId === rx.prescriptionId} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50" onClick={() => void handleDispense(rx)}>{busyId === rx.prescriptionId ? 'Working…' : 'Dispense'}</button> : null}
                             </div>
                         </div>
                     );

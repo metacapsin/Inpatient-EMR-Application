@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { RefreshCw, FileText } from 'lucide-react';
 import { AppModal } from '../shared/AppModal';
+import { usePermissions } from '../../auth/usePermissions';
 import { ADT_EVENT_LABELS, deliverNow, TRANSPORT_LABELS, type AdtNotificationLogRow } from '../../services/adtNotifications.service';
 
 type Props = { rows: AdtNotificationLogRow[]; onChanged?: () => void | Promise<void>; compact?: boolean };
@@ -16,6 +17,9 @@ const statusClass: Record<AdtNotificationLogRow['status'], string> = {
 export function AdtNotificationLogTable({ rows, onChanged, compact }: Props) {
     const [open, setOpen] = useState<AdtNotificationLogRow | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
+    const { can } = usePermissions();
+    // adt-notifications/:id/deliver-now → adt.notifications.retry
+    const canRetry = can('adt.notifications.retry');
 
     async function retry(row: AdtNotificationLogRow) {
         setBusy(row.id);
@@ -63,7 +67,7 @@ export function AdtNotificationLogTable({ rows, onChanged, compact }: Props) {
                                         <button type="button" className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-[12px] hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/5" onClick={() => setOpen(r)} title="View HL7 message">
                                             <FileText className="h-3.5 w-3.5" aria-hidden /> HL7
                                         </button>
-                                        {r.status !== 'sent' ? (
+                                        {r.status !== 'sent' && canRetry ? (
                                             <button type="button" disabled={busy === r.id} className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-[12px] hover:bg-gray-50 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5" onClick={() => void retry(r)}>
                                                 <RefreshCw className={`h-3.5 w-3.5 ${busy === r.id ? 'animate-spin' : ''}`} aria-hidden /> Retry
                                             </button>

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Circle } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '../../services/api';
+import { usePermissions } from '../../auth/usePermissions';
 
 type ChecklistItem = {
     id: string;
@@ -29,6 +30,8 @@ async function fetchChecklist(encounterId: string): Promise<ChecklistResponse> {
  */
 export function AdmissionChecklistPanel({ encounterId }: { encounterId: string }) {
     const queryClient = useQueryClient();
+    // The allergy review is a clinical attestation (allergies.write) — hidden for other roles.
+    const { can } = usePermissions();
     const query = useQuery({
         queryKey: ['admission-checklist', encounterId],
         queryFn: () => fetchChecklist(encounterId),
@@ -69,7 +72,7 @@ export function AdmissionChecklistPanel({ encounterId }: { encounterId: string }
                             {item.detail ? <span className="text-gray-400"> · {item.detail}</span> : null}
                             {item.overdue ? ' (overdue)' : ''}
                         </span>
-                        {item.id === 'allergies' && !allergiesItem?.completed ? (
+                        {item.id === 'allergies' && !allergiesItem?.completed && can('allergies.write') ? (
                             <button
                                 type="button"
                                 className="ml-auto shrink-0 text-[11px] font-semibold text-primary hover:underline"

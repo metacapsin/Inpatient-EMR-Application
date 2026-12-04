@@ -8,6 +8,7 @@ import { getWards } from '../../services/rooms.service';
 import { getCoverageSummary, listShiftTypes } from '../../services/staffScheduling.service';
 import type { CoverageSummary, OpenShiftRow, StaffShift } from '../../types/staffScheduling.types';
 import { canManageStaffSchedule, canViewStaffSchedule } from '../../features/staff-scheduling/staffScheduleRole';
+import { usePermissions } from '../../auth/usePermissions';
 import { ScheduleFiltersBar, type ScheduleFilters } from '../../features/staff-scheduling/components/ScheduleFiltersBar';
 import { CoverageSummaryChips } from '../../features/staff-scheduling/components/CoverageSummaryChips';
 import { StaffScheduleWeekView } from '../../features/staff-scheduling/components/StaffScheduleWeekView';
@@ -41,11 +42,11 @@ function parseTab(raw: string | null): TabId {
 
 export default function StaffSchedulingPage() {
     const [searchParams, setSearchParams] = useSearchParams();
-    const role = useSelector((s: IRootState) => s.auth.role);
     const user = useSelector((s: IRootState) => s.auth.user);
+    const { permissions } = usePermissions();
 
-    const canView = canViewStaffSchedule(role, user);
-    const canManage = canManageStaffSchedule(role, user);
+    const canView = canViewStaffSchedule(permissions);
+    const canManage = canManageStaffSchedule(permissions);
     const tenantId = String(
         (user as { tenant?: { id?: string }; tenantId?: string } | null)?.tenant?.id ??
             (user as { tenantId?: string } | null)?.tenantId ??

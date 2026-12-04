@@ -90,6 +90,7 @@ async function seedStaffing({ tenantId, wardId, bedId, nurseId, chargeNurseId })
 test('critical lab result: routed to the ordering physician and the assigned nurse, not a tenant-wide broadcast', async () => {
     const t = await newTenant('route');
     const md = await addUser(t, 'mdroute', 'physician');
+    const lt = await addUser(t, 'mdroute-lt', 'lab_tech'); // Phase A: only lab_tech collects/enters results
     const bystander = await addUser(t, 'bystanderroute', 'physician');
     const nurse = await addUser(t, 'nurseroute', 'nurse');
     const { patient, encounterId, ward, bed } = await admitPatient(t.token, 'Route');
@@ -100,9 +101,9 @@ test('critical lab result: routed to the ordering physician and the assigned nur
         body: { orderType: 'lab', patientId: patient.id, encounterId, labTests: [{ name: 'BMP' }], priority: 'STAT' },
     });
     const orderId = order.body.data.refId;
-    await call('POST', `/lab-orders/${orderId}/collect`, { token: md.token, body: {} });
+    await call('POST', `/lab-orders/${orderId}/collect`, { token: lt.token, body: {} });
     const res = await call('POST', `/lab-orders/${orderId}/results`, {
-        token: md.token,
+        token: lt.token,
         body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] },
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));
@@ -118,17 +119,18 @@ test('critical lab result: routed to the ordering physician and the assigned nur
 test('critical lab result: falls back to a broadcast when no specific target can be resolved', async () => {
     const t = await newTenant('fallback');
     const md = await addUser(t, 'mdfallback', 'physician');
+    const lt = await addUser(t, 'mdfallback-lt', 'lab_tech'); // Phase A: only lab_tech collects/enters results
     const otherNurse = await addUser(t, 'nursefallback', 'nurse');
     // No admission/encounter/staffing at all for this patient — nothing to route to specifically.
     const patient = (await call('POST', '/Patient/createPatient', { token: t.token, body: { firstName: 'Fallback', lastName: 'Patient', dOB: '1970-01-01', sex: 'M' } })).body.data;
     const order = await call('POST', '/lab-orders', { token: md.token, body: { patientId: patient.id, labTests: [{ name: 'BMP' }] } });
     const orderId = order.body.data.id;
-    await call('POST', `/lab-orders/${orderId}/collect`, { token: md.token, body: {} });
+    await call('POST', `/lab-orders/${orderId}/collect`, { token: lt.token, body: {} });
     // Deactivate the ordering physician so even that target fails to resolve.
     await call('PUT', `/auth/users/${md.id}`, { token: t.token, body: { isActive: false } });
 
     const res = await call('POST', `/lab-orders/${orderId}/results`, {
-        token: t.token,
+        token: lt.token,
         body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] },
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));
@@ -140,11 +142,12 @@ test('critical lab result: falls back to a broadcast when no specific target can
 test('acknowledge: requires a matching read-back value', async () => {
     const t = await newTenant('readback');
     const md = await addUser(t, 'mdreadback', 'physician');
+    const lt = await addUser(t, 'mdreadback-lt', 'lab_tech'); // Phase A: only lab_tech collects/enters results
     const { patient, encounterId } = await admitPatient(t.token, 'Readback');
     const order = await call('POST', '/api/orders', { token: md.token, body: { orderType: 'lab', patientId: patient.id, encounterId, labTests: [{ name: 'BMP' }], priority: 'STAT' } });
     const orderId = order.body.data.refId;
-    await call('POST', `/lab-orders/${orderId}/collect`, { token: md.token, body: {} });
-    const res = await call('POST', `/lab-orders/${orderId}/results`, { token: md.token, body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
+    await call('POST', `/lab-orders/${orderId}/collect`, { token: lt.token, body: {} });
+    const res = await call('POST', `/lab-orders/${orderId}/results`, { token: lt.token, body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
     const rid = res.body.data.results[0].id;
 
     assert.equal((await call('POST', `/lab-results/${rid}/acknowledge`, { token: md.token, body: {} })).status, 400, 'empty read-back must be rejected');
@@ -157,18 +160,19 @@ test('acknowledge: requires a matching read-back value', async () => {
 test('correction: a critical value corrected to a different critical value clears the stale acknowledgement and re-notifies', async () => {
     const t = await newTenant('staleack');
     const md = await addUser(t, 'mdstaleack', 'physician');
+    const lt = await addUser(t, 'mdstaleack-lt', 'lab_tech'); // Phase A: only lab_tech collects/enters results
     const { patient, encounterId } = await admitPatient(t.token, 'StaleAck');
     const order = await call('POST', '/api/orders', { token: md.token, body: { orderType: 'lab', patientId: patient.id, encounterId, labTests: [{ name: 'BMP' }], priority: 'STAT' } });
     const orderId = order.body.data.refId;
-    await call('POST', `/lab-orders/${orderId}/collect`, { token: md.token, body: {} });
-    const res = await call('POST', `/lab-orders/${orderId}/results`, { token: md.token, body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 6.0, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
+    await call('POST', `/lab-orders/${orderId}/collect`, { token: lt.token, body: {} });
+    const res = await call('POST', `/lab-orders/${orderId}/results`, { token: lt.token, body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 6.0, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
     const rid = res.body.data.results[0].id;
     const ack = await call('POST', `/lab-results/${rid}/acknowledge`, { token: md.token, body: { readBackValue: '6' } });
     assert.equal(ack.status, 200, JSON.stringify(ack.body));
     assert.ok(ack.body.data.acknowledgedAt);
 
     // Correct to a different, still-critical value — the old ack must not silently carry over.
-    const corrected = await call('PUT', `/lab-orders/${orderId}/results/${rid}`, { token: md.token, body: { valueNum: 7.5 } });
+    const corrected = await call('PUT', `/lab-orders/${orderId}/results/${rid}`, { token: lt.token, body: { valueNum: 7.5 } });
     assert.equal(corrected.status, 200, JSON.stringify(corrected.body));
     assert.equal(corrected.body.data.isCritical, true);
     assert.equal(corrected.body.data.acknowledgedAt, null, 'a corrected critical value must require a fresh acknowledgement');
@@ -221,14 +225,15 @@ test('radiology: finalizing or cancelling an order closes its CPOE ledger row', 
 test('escalation: an unacknowledged critical past the window notifies the charge nurse exactly once', async () => {
     const t = await newTenant('escalate');
     const md = await addUser(t, 'mdescalate', 'physician');
+    const lt = await addUser(t, 'mdescalate-lt', 'lab_tech'); // Phase A: only lab_tech collects/enters results
     const charge = await addUser(t, 'chargeescalate', 'nurse');
     const { patient, encounterId, ward, bed } = await admitPatient(t.token, 'Escalate');
     await seedStaffing({ tenantId: t.user.tenant.id, wardId: ward.id, bedId: bed.id, chargeNurseId: charge.id });
 
     const order = await call('POST', '/api/orders', { token: md.token, body: { orderType: 'lab', patientId: patient.id, encounterId, labTests: [{ name: 'BMP' }], priority: 'STAT' } });
     const orderId = order.body.data.refId;
-    await call('POST', `/lab-orders/${orderId}/collect`, { token: md.token, body: {} });
-    const res = await call('POST', `/lab-orders/${orderId}/results`, { token: md.token, body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
+    await call('POST', `/lab-orders/${orderId}/collect`, { token: lt.token, body: {} });
+    const res = await call('POST', `/lab-orders/${orderId}/results`, { token: lt.token, body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
     const rid = res.body.data.results[0].id;
     // Back-date it past the escalation window instead of waiting in real time.
     await pool.query(`UPDATE lab_results SET resulted_at = now() - interval '1 hour' WHERE id = $1`, [rid]);
@@ -250,15 +255,16 @@ test('escalation: an unacknowledged critical past the window notifies the charge
 test('portal release hold: preliminary and unacknowledged-critical lab results are withheld from the FHIR API', async () => {
     const t = await newTenant('releaseHold');
     const md = await addUser(t, 'mdreleasehold', 'physician');
+    const lt = await addUser(t, 'mdreleasehold-lt', 'lab_tech'); // Phase A: only lab_tech collects/enters results
     const email = `patient-${suffix}@test.example`;
     const { patient, encounterId } = await admitPatient(t.token, 'ReleaseHold');
     await pool.query('UPDATE patients SET email = $1 WHERE id = $2', [email, patient.id]);
 
     const order = await call('POST', '/api/orders', { token: md.token, body: { orderType: 'lab', patientId: patient.id, encounterId, labTests: [{ name: 'BMP' }, { name: 'Sodium' }], priority: 'STAT' } });
     const orderId = order.body.data.refId;
-    await call('POST', `/lab-orders/${orderId}/collect`, { token: md.token, body: {} });
+    await call('POST', `/lab-orders/${orderId}/collect`, { token: lt.token, body: {} });
     const res = await call('POST', `/lab-orders/${orderId}/results`, {
-        token: md.token,
+        token: lt.token,
         body: {
             results: [
                 { testName: 'BMP', testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }, // critical, unacknowledged
@@ -296,7 +302,7 @@ test('portal release hold: preliminary and unacknowledged-critical lab results a
 
     // Acknowledge the critical and finalize the preliminary — both should now release.
     await call('POST', `/lab-results/${critId}/acknowledge`, { token: md.token, body: { readBackValue: '2.4' } });
-    await call('PUT', `/lab-orders/${orderId}/results/${prelimId}`, { token: md.token, body: { status: 'final' } });
+    await call('PUT', `/lab-orders/${orderId}/results/${prelimId}`, { token: lt.token, body: { status: 'final' } });
 
     assert.equal((await call('GET', `/fhir/Observation/lab-${critId}`, { token: smartToken })).status, 200);
     assert.equal((await call('GET', `/fhir/Observation/lab-${prelimId}`, { token: smartToken })).status, 200);

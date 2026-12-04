@@ -5,6 +5,7 @@ import { useSelector } from 'react-redux';
 import { ClipboardList, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { IRootState } from '../../store';
+import { usePermissions } from '../../auth/usePermissions';
 import { tenantIdFromUser } from '../../features/consent/utils/consentLinks';
 import { CDIWorklistTable } from '../../features/cdi/components/CDIWorklistTable';
 import { CDIQueryFormDrawer } from '../../features/cdi/components/CDIQueryFormDrawer';
@@ -20,6 +21,8 @@ import { billingDenialsPath } from '../../features/denial-management/services/de
 
 export default function CDIWorklistPage() {
     const authUser = useSelector((s: IRootState) => s.auth.user);
+    const { can } = usePermissions();
+    const canManageCdi = can('billing.cdi'); // CDI query create/send/assign
     const tenantId = tenantIdFromUser(authUser);
     const cdiUserName =
         [authUser?.firstName, authUser?.lastName].filter(Boolean).join(' ') || 'CDI Specialist (mock)';
@@ -121,6 +124,7 @@ export default function CDIWorklistPage() {
                 <CDIWorklistTable
                     rows={rows}
                     busy={busy}
+                    canManage={canManageCdi}
                     onCreateQuery={(row) => {
                         setSelected(row);
                         setDrawerOpen(true);

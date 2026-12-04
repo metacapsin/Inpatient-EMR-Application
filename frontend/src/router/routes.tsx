@@ -1,7 +1,8 @@
 import { lazy, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import ProtectedRoute from '../components/auth/ProtectedRoute';
-import RoleGuard from '../components/auth/RoleGuard';
+import PermissionGuard from '../components/auth/PermissionGuard';
+import RoleLandingRedirect from '../components/auth/RoleLandingRedirect';
 import PlatformProtectedRoute from '../components/platform/PlatformProtectedRoute';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 
@@ -60,8 +61,15 @@ const SubscriptionSuccessPage = lazy(() => import('../pages/subscription/Subscri
 const DenialWorklistPage = lazy(() => import('../pages/billing/DenialWorklistPage'));
 const CDIWorklistPage = lazy(() => import('../pages/billing/CDIWorklistPage'));
 
-function guard(page: ReactNode) {
-    return <ProtectedRoute>{page}</ProtectedRoute>;
+/**
+ * Authenticated route. `permission` (one key, or any-of several) mirrors the backend
+ * requirePermission() gate on the page's data (RBAC Phase A, matrix in
+ * docs/healthcare-audit/rbac/02-role-based-ui-plan.md §5). Only /app/dashboard and /app/settings are
+ * open to every role: the dashboard renders a permission-aware surface and Settings filters its own
+ * sections (Security is the per-user MFA/sessions page).
+ */
+function guard(page: ReactNode, permission?: string | readonly string[]) {
+    return <ProtectedRoute>{permission ? <PermissionGuard permission={permission}>{page}</PermissionGuard> : page}</ProtectedRoute>;
 }
 
 function platformGuard(page: ReactNode) {
@@ -75,8 +83,10 @@ const routes = [
         layout: 'blank' as const,
     },
     {
+        // Role landing: profile `landingRoute` (bed_manager → bed board, billing → denials, evs → EVS
+        // queue, quality → infection analytics; everyone else → the permission-aware dashboard).
         path: '/app',
-        element: <Navigate to="/app/dashboard" replace />,
+        element: <RoleLandingRedirect />,
         layout: 'blank' as const,
     },
     {
@@ -126,7 +136,7 @@ const routes = [
     },
     {
         path: '/app/onboarding',
-        element: guard(<OnboardingWizardPage />),
+        element: guard(<OnboardingWizardPage />, 'settings.users'),
         layout: 'blank' as const,
     },
     {
@@ -136,83 +146,78 @@ const routes = [
     },
     {
         path: '/app/patients/list',
-        element: guard(<PatientList />),
+        element: guard(<PatientList />, 'patients.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/patients/register',
-        element: guard(<PatientRegistrationPage />),
+        element: guard(<PatientRegistrationPage />, 'patients.register'),
         layout: 'default' as const,
     },
     {
         path: '/app/patients/:id/edit',
-        element: guard(<PatientRegistrationPage />),
+        element: guard(<PatientRegistrationPage />, 'patients.edit'),
         layout: 'default' as const,
     },
     {
         path: '/app/adt',
-        element: guard(<AdtStandalonePage />),
+        element: guard(<AdtStandalonePage />, 'adt.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/bed-board',
-        element: guard(<LiveBedBoardPage />),
+        element: guard(<LiveBedBoardPage />, 'beds.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/inpatient/clinical',
-        element: guard(<ClinicalWorkflowsPage />),
+        element: guard(<ClinicalWorkflowsPage />, 'notes.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/inpatient/orders',
-        element: guard(<OrderDashboardPage />),
+        element: guard(<OrderDashboardPage />, 'orders.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/inpatient/discharge-readiness',
-        element: guard(<DischargeReadinessPage />),
+        element: guard(<DischargeReadinessPage />, 'discharge.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/billing/denials',
-        element: guard(<DenialWorklistPage />),
+        element: guard(<DenialWorklistPage />, 'billing.view'),
         layout: 'default' as const,
     },
     {
-        // SEC-05: matches the backend's `billing = requireRole('billing', 'physician')` gate on
-        // GET /api/CDI/query/inbox/:physicianId.
+        // SEC-05: billing works the CDI queue, physicians answer queries, admin reads (billing.view).
         path: '/app/billing/cdi',
-        element: guard(
-            <RoleGuard roles={['billing', 'physician']}>
-                <CDIWorklistPage />
-            </RoleGuard>,
-        ),
+        element: guard(<CDIWorklistPage />, ['billing.cdi', 'billing.view']),
         layout: 'default' as const,
     },
     {
         path: '/app/inpatient/medication-management',
-        element: guard(<MedicationManagementPage />),
+        element: guard(<MedicationManagementPage />, 'meds.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/inpatient/care-plan/:patientId/:encounterId',
-        element: guard(<CarePlanPage />),
+        element: guard(<CarePlanPage />, 'careplan.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/inpatient/care-plan',
-        element: guard(<CarePlanPage />),
+        element: guard(<CarePlanPage />, 'careplan.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/inpatient/code-event/:eventId',
-        element: guard(<CodeEventPage />),
+        element: guard(<CodeEventPage />, 'codeevent.manage'),
         layout: 'default' as const,
     },
     {
         path: '/app/health-monitoring',
-        element: guard(<HealthMonitoring />),
+        element: guard(<HealthMonitoring />, 'vitals.view'),
         layout: 'default' as const,
     },
     {
@@ -222,27 +227,27 @@ const routes = [
     },
     {
         path: '/app/ai-assistant',
-        element: guard(<AIAssistantPage />),
+        element: guard(<AIAssistantPage />, 'ai.assistant'),
         layout: 'default' as const,
     },
     {
         path: '/app/appointments',
-        element: guard(<AppointmentList />),
+        element: guard(<AppointmentList />, 'appointments.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/staff-scheduling',
-        element: guard(<StaffSchedulingPage />),
+        element: guard(<StaffSchedulingPage />, 'staffing.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/appointments/calendar',
-        element: guard(<AppointmentCalendarPage />),
+        element: guard(<AppointmentCalendarPage />, 'appointments.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/appointments/add',
-        element: guard(<AddAppointment />),
+        element: guard(<AddAppointment />, 'appointments.manage'),
         layout: 'default' as const,
     },
     {
@@ -252,97 +257,97 @@ const routes = [
     },
     {
         path: '/app/settings/facility',
-        element: guard(<FacilitySettingsPage />),
+        element: guard(<FacilitySettingsPage />, 'settings.facility'),
         layout: 'default' as const,
     },
     {
         path: '/app/operations/evs-queue',
-        element: guard(<EVSQueuePage />),
+        element: guard(<EVSQueuePage />, 'evs.queue.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/quality/infection-dashboard',
-        element: guard(<InfectionDashboardPage />),
+        element: guard(<InfectionDashboardPage />, 'quality.infection.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/reports/quality-measures',
-        element: guard(<QualityMeasuresPage />),
+        element: guard(<QualityMeasuresPage />, 'quality.measures.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/facesheet',
-        element: guard(<Navigate to="/app/patients/list" replace />),
+        element: guard(<Navigate to="/app/patients/list" replace />, 'patients.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/facesheet/:id/*',
-        element: guard(<FacesheetPage />),
+        element: guard(<FacesheetPage />, 'patients.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/demographic',
-        element: guard(<Demographic />),
+        element: guard(<Demographic />, 'patients.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/vitals',
-        element: guard(<Vitals />),
+        element: guard(<Vitals />, 'vitals.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/history',
-        element: guard(<History />),
+        element: guard(<History />, 'history.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/diagnoses',
-        element: guard(<DiagnosesLegacyRedirect />),
+        element: guard(<DiagnosesLegacyRedirect />, 'problems.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/medications',
-        element: guard(<Medications />),
+        element: guard(<Medications />, 'meds.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/prescriptions',
-        element: guard(<Prescriptions />),
+        element: guard(<Prescriptions />, 'meds.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/allergies',
-        element: guard(<Allergies />),
+        element: guard(<Allergies />, 'allergies.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/documents',
-        element: guard(<Documents />),
+        element: guard(<Documents />, 'documents.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/labs',
-        element: guard(<Labs />),
+        element: guard(<Labs />, 'labs.result.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/lab-orders',
-        element: guard(<LabOrders />),
+        element: guard(<LabOrders />, 'labs.result.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/notes',
-        element: guard(<Notes />),
+        element: guard(<Notes />, 'notes.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/immunizations',
-        element: guard(<Immunizations />),
+        element: guard(<Immunizations />, 'history.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/preventive-screening',
-        element: guard(<PreventiveScreening />),
+        element: guard(<PreventiveScreening />, 'notes.view'),
         layout: 'default' as const,
     },
     {
@@ -351,32 +356,32 @@ const routes = [
             <ErrorBoundary fallbackTitle="Assessment error" fallbackMessage="Something went wrong with the symptom assessment. Please try again or go back to the dashboard.">
                 <PatientAssessment />
             </ErrorBoundary>
-        ),
+        , 'notes.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/daily-log',
-        element: guard(<DailyLog />),
+        element: guard(<DailyLog />, 'vitals.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/health-alerts',
-        element: guard(<HealthAlerts />),
+        element: guard(<HealthAlerts />, 'vitals.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/health-trends',
-        element: guard(<HealthTrends />),
+        element: guard(<HealthTrends />, 'vitals.view'),
         layout: 'default' as const,
     },
     {
         path: '/app/subscription',
-        element: guard(<SubscriptionPage />),
+        element: guard(<SubscriptionPage />, 'settings.facility'),
         layout: 'default' as const,
     },
     {
         path: '/app/subscription/success',
-        element: guard(<SubscriptionSuccessPage />),
+        element: guard(<SubscriptionSuccessPage />, 'settings.facility'),
         layout: 'default' as const,
     },
 ];

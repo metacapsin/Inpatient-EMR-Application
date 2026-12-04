@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { LabeledDropdown } from '../shared/LabeledDropdown';
 import { PlacementWarningsBanner } from './PlacementWarningsBanner';
 import { invalidateAdtSurfaces } from '../../lib/adtInvalidate';
+import { usePermissions } from '../../auth/usePermissions';
 import type { EmrBedListItem } from '../../services/emrBeds.service';
 import {
     HOLD_DURATION_OPTIONS,
@@ -38,6 +39,9 @@ function expiresIn(iso: string): string {
  */
 export function BedHoldPanel({ patientId, encounterId, beds, disabled }: BedHoldPanelProps) {
     const queryClient = useQueryClient();
+    const { can } = usePermissions();
+    // POST /api/beds/:id/reserve, bed-reservations cancel/extend → beds.reserve
+    const canReserve = can('beds.reserve');
     const [bedId, setBedId] = useState('');
     const [minutes, setMinutes] = useState('120');
     const [notes, setNotes] = useState('');
@@ -90,6 +94,9 @@ export function BedHoldPanel({ patientId, encounterId, beds, disabled }: BedHold
 
     const busy = disabled || reserveMut.isPending || cancelMut.isPending || extendMut.isPending;
 
+    // Without beds.reserve the panel is read-only: show existing holds (if any) and nothing else.
+    if (!canReserve && !holds.length) return null;
+
     return (
         <div className="space-y-3">
             <div>
@@ -114,6 +121,7 @@ export function BedHoldPanel({ patientId, encounterId, beds, disabled }: BedHold
                                 </span>
                                 {h.notes ? <span className="ml-2 opacity-80">· {h.notes}</span> : null}
                             </div>
+                            {canReserve ? (
                             <div className="flex shrink-0 gap-2">
                                 <button
                                     type="button"
@@ -132,11 +140,14 @@ export function BedHoldPanel({ patientId, encounterId, beds, disabled }: BedHold
                                     Release
                                 </button>
                             </div>
+                            ) : null}
                         </li>
                     ))}
                 </ul>
             ) : null}
 
+            {canReserve ? (
+            <>
             <div className="grid gap-3 sm:grid-cols-3">
                 <div className="sm:col-span-2">
                     <LabeledDropdown
@@ -187,6 +198,8 @@ export function BedHoldPanel({ patientId, encounterId, beds, disabled }: BedHold
             >
                 {reserveMut.isPending ? 'Holding…' : 'Hold bed'}
             </button>
+            </>
+            ) : null}
         </div>
     );
 }

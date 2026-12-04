@@ -7,7 +7,7 @@ import { config, devTokensAllowed } from '../config.js';
 import { q } from '../lib/sql.js';
 import { conflict, created, h, notFound, ok, parse } from '../lib/http.js';
 import { sendEmail } from '../lib/email.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { recordAuditEvent } from '../lib/audit.js';
 
 export const patientAccountsRouter = Router();
@@ -30,7 +30,10 @@ const FHIR_READ_SCOPES = [
     'patient/DocumentReference.read',
 ];
 
-const portalStaff = requireRole('admin', 'physician', 'nurse');
+// RBAC Phase A: portal invitations are patients.portal.manage; SMART client registration is an
+// integration setting (settings.integrations).
+const portalStaff = requirePermission('patients.portal.manage');
+const integrationAdmins = requirePermission('settings.integrations');
 
 /**
  * @param {(req: import('express').Request, res: import('express').Response) => Promise<void>} fn
@@ -243,7 +246,7 @@ patientAccountsRouter.post(
 
 patientAccountsRouter.get(
     '/api/smart-clients',
-    requireRole(),
+    integrationAdmins,
     route(async (req, res) => {
         const r = await q(`SELECT * FROM smart_clients WHERE tenant_id = $1 ORDER BY created_at DESC`, [
             req.user?.tenantId,
@@ -257,7 +260,7 @@ patientAccountsRouter.get(
 
 patientAccountsRouter.post(
     '/api/smart-clients',
-    requireRole(),
+    integrationAdmins,
     route(async (req, res) => {
         const b = parse(
             z.object({
@@ -298,7 +301,7 @@ patientAccountsRouter.post(
 
 patientAccountsRouter.put(
     '/api/smart-clients/:id',
-    requireRole(),
+    integrationAdmins,
     route(async (req, res) => {
         const b = parse(
             z.object({
@@ -332,7 +335,7 @@ patientAccountsRouter.put(
 
 patientAccountsRouter.delete(
     '/api/smart-clients/:id',
-    requireRole(),
+    integrationAdmins,
     route(async (req, res) => {
         const r = await q(`DELETE FROM smart_clients WHERE id = $1 AND tenant_id = $2 RETURNING id`, [
             req.params.id,

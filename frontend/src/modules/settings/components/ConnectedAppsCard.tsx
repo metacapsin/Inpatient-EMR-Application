@@ -6,15 +6,14 @@ import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
 import { settingsFieldLabelClass, settingsGhostButtonClass, settingsSecondaryCardClass } from '../../../styles/settingsPageClasses';
 import { createSmartClient, deleteSmartClient, listSmartClients, updateSmartClient } from '../../../services/patientAccess.service';
 import { SMART_SCOPES, type SmartClient } from '../../../types/patientAccess';
-import { useSelector } from 'react-redux';
-import type { IRootState } from '../../../store';
+import { usePermissions } from '../../../auth/usePermissions';
 
 const INPUT = 'h-9 w-full rounded-lg border border-emr-border/90 bg-white px-2.5 text-[13px] text-emr-text outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 dark:border-white/10 dark:bg-[#1c1916] dark:text-gray-100';
 
 /** Admin registry for SMART App Launch clients (Connected Apps). */
 export const ConnectedAppsCard = forwardRef<HTMLElement>(function ConnectedAppsCard(_, ref) {
-    const role = useSelector((s: IRootState) => s.auth.role || s.auth.user?.role);
-    const isAdmin = role === 'admin';
+    const { can } = usePermissions();
+    const isAdmin = can('settings.integrations'); // app registration mirrors the backend smart-clients gate
     const [rows, setRows] = useState<SmartClient[]>([]);
     const [loading, setLoading] = useState(true);
     const [adding, setAdding] = useState(false);
@@ -110,7 +109,6 @@ export const ConnectedAppsCard = forwardRef<HTMLElement>(function ConnectedAppsC
                 Connected Apps
             </h2>
             <div className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
-                {!isAdmin ? <p className="text-xs text-amber-700 dark:text-amber-300">View only — app registration requires an admin account.</p> : null}
                 {createdSecret ? (
                     <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 p-3 text-sm text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-100">
                         <p className="font-semibold">Copy these credentials now</p>

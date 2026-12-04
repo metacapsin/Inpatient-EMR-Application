@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Eye, FilePenLine, ShieldOff } from 'lucide-react';
 import { TablePagination } from '../../../components/shared/TablePagination';
+import { usePermissions } from '../../../auth/usePermissions';
 import { cn } from '../../../lib/utils';
 import type { ConsentRecord, ConsentStatus, ConsentType } from '../../../types/consent';
 import { ALL_CONSENT_TYPES, CONSENT_STATUSES } from '../constants/consentOptions';
@@ -34,6 +35,8 @@ function formatDate(iso: string | null): string {
 }
 
 export function ActiveConsentsTable({ records, patientId, onViewPdf, onReObtain, onRevoke }: Props) {
+    const { can } = usePermissions();
+    const canCapture = can('consents.capture');
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState<ConsentStatus | ''>('');
     const [typeFilter, setTypeFilter] = useState<ConsentType | ''>('');
@@ -198,7 +201,7 @@ export function ActiveConsentsTable({ records, patientId, onViewPdf, onReObtain,
                                             <Eye className="h-3 w-3" aria-hidden />
                                             View PDF
                                         </button>
-                                        {(row.status === 'Signed' || row.status === 'Expired' || row.status === 'Revoked') && (
+                                        {canCapture && (row.status === 'Signed' || row.status === 'Expired' || row.status === 'Revoked') && (
                                             <button
                                                 type="button"
                                                 onClick={() => onReObtain(row)}
@@ -208,7 +211,7 @@ export function ActiveConsentsTable({ records, patientId, onViewPdf, onReObtain,
                                                 Re-obtain
                                             </button>
                                         )}
-                                        {row.status === 'Signed' && (
+                                        {canCapture && row.status === 'Signed' && (
                                             <button
                                                 type="button"
                                                 onClick={() => onRevoke(row)}

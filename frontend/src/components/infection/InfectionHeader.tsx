@@ -2,7 +2,8 @@ import { Biohazard, Plus } from 'lucide-react';
 import AppButton from '@/components/ui/AppButton';
 
 type InfectionHeaderProps = {
-    onAdd: () => void;
+    /** Omit (undefined) to hide the Add control — e.g. when the role lacks `quality.infection.write`. */
+    onAdd?: () => void;
 };
 
 export function InfectionHeader({ onAdd }: InfectionHeaderProps) {
@@ -19,14 +20,16 @@ export function InfectionHeader({ onAdd }: InfectionHeaderProps) {
                     </p>
                 </div>
             </div>
-            <AppButton
-                type="button"
-                onClick={onAdd}
-                className="!h-8 !px-3 !py-0 !text-xs font-semibold"
-            >
-                <Plus className="h-4 w-4" aria-hidden />
-                Add Infection
-            </AppButton>
+            {onAdd ? (
+                <AppButton
+                    type="button"
+                    onClick={onAdd}
+                    className="!h-8 !px-3 !py-0 !text-xs font-semibold"
+                >
+                    <Plus className="h-4 w-4" aria-hidden />
+                    Add Infection
+                </AppButton>
+            ) : null}
         </div>
     );
 }
