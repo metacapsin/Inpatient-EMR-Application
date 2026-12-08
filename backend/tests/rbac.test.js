@@ -277,7 +277,7 @@ test('rbac(A3): lab_tech can read the critical worklist and enter results, but c
     assert.ok(Array.isArray(me.body.data.permissions), 'profile must carry permissions');
     assert.ok(me.body.data.permissions.includes('labs.result.enter'));
     assert.equal(me.body.data.permissions.includes('notes.view'), false);
-    assert.equal(me.body.data.landingRoute, '/app/dashboard');
+    assert.equal(me.body.data.landingRoute, '/app/lab/worklist'); // RBAC Phase B: lab techs land on the lab worklist
     assert.equal(me.body.data.roleLabel, 'Lab technician');
     assert.equal(me.body.data.department, 'laboratory');
 });
