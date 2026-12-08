@@ -339,3 +339,43 @@ test('worklists: nursing — assigned nurse sees only her beds with meds due / v
     const prof = await call('GET', '/auth/profile', { token: fx.rn.token });
     assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/worklist/nursing');
 });
+
+// ------------------------------------------------------------------- 5. charge nurse unit view
+test('worklists: unit — charge nurse gets census / transfers / awaiting clean / staff and a bed row per bed; staff nurse 403', async () => {
+    // Bed B's patient asks for a transfer; bed A was cleaned earlier and bed B is dirty via a direct status change.
+    const tr = await call('POST', '/api/transfer-requests', { token: fx.rn.token, body: { encounterId: fx.encounter2, requestedWardId: fx.ward.id, priority: 'high', reason: 'Telemetry needed' } });
+    assert.equal(tr.status, 201, JSON.stringify(tr.body));
+    const bed3 = (await call('POST', '/Beds/CreateBed', { token: fx.admin.token, body: { roomId: fx.room.id, bedLabel: 'C' } })).body.data;
+    await pool.query(`UPDATE beds SET status = 'dirty' WHERE id = $1`, [bed3.id]);
+
+    const r = await call('GET', '/api/worklists/unit', { token: fx.charge.token });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertPayloadShape(r.body);
+    assert.equal(r.body.data.ward.id, fx.ward.id, 'resolved from today\'s staffing assignment (charge nurse)');
+    assert.ok(Array.isArray(r.body.data.wards) && r.body.data.wards.length >= 1);
+    assert.equal(tileValue(r.body, 'census'), 2);
+    assert.equal(tileValue(r.body, 'transfers'), 1);
+    assert.equal(tileValue(r.body, 'awaiting_clean'), 1);
+    assert.equal(tileValue(r.body, 'staff'), 1, 'one nurse on today\'s assignment for the current shift');
+    assert.equal(r.body.data.rows.length, 3, 'one row per bed on the ward');
+    const a = r.body.data.rows.find((x) => x.id === fx.bed.id);
+    assert.equal(a.bedStatus, 'occupied');
+    assert.equal(a.patientName, 'Worklist Patient');
+    assert.equal(a.nurseName, fx.rn.name);
+    assert.equal(a.criticalOpen, 1);
+    const b = r.body.data.rows.find((x) => x.id === fx.bed2.id);
+    assert.equal(b.openTransfer, true);
+    assert.equal(b.nurseName, null);
+    const c = r.body.data.rows.find((x) => x.id === bed3.id);
+    assert.equal(c.bedStatus, 'awaiting_clean');
+    assert.equal(c.patientName, null);
+
+    assert.equal((await call('GET', `/api/worklists/unit?wardId=${fx.ward.id}`, { token: fx.charge.token })).body.data.ward.id, fx.ward.id);
+    // Bed managers hold beds.manage too; staff nurses, physicians, lab, HIM, registration do not.
+    assert.equal((await call('GET', '/api/worklists/unit', { token: fx.admin.token })).status, 200);
+    for (const u of [fx.rn, fx.md, fx.lab, fx.him, fx.clerk, fx.pharm, fx.evs]) {
+        assert.equal((await call('GET', '/api/worklists/unit', { token: u.token })).status, 403, `${u.role} must not read the unit view`);
+    }
+    const prof = await call('GET', '/auth/profile', { token: fx.charge.token });
+    assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/worklist/nursing');
+});

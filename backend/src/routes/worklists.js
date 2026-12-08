@@ -440,3 +440,100 @@ worklistsRouter.get('/api/worklists/nursing', requirePermission('mar.administer'
         rows,
     });
 }));
+
+// ------------------------------------------------------------------- 5. Charge nurse: unit view
+// GET /api/worklists/unit?wardId=   (beds.manage — charge nurse, bed manager, admin)
+// Rendered as an extra section on the nursing worklist. Ward: ?wardId → the ward of my staffing
+// assignment today → the first ward. Tiles: census, open transfer requests touching the ward,
+// beds awaiting clean, staff on shift. Rows: every bed on the ward with status, patient (identity
+// per patients.view) and the nurse assigned today. Links: bed board, transfer queue, EVS queue.
+worklistsRouter.get('/api/worklists/unit', requirePermission('beds.manage'), h(async (req, res) => {
+    const q = parse(z.object({ wardId: z.string().trim().min(1).optional() }), req.query);
+    const t = req.user.tenantId;
+    const shift = currentShift();
+    const wards = (await query('SELECT id, name, code FROM wards WHERE tenant_id = $1 ORDER BY name', [t])).rows;
+    let wardId = q.wardId && wards.some((w) => w.id === q.wardId) ? q.wardId : null;
+    if (!wardId) {
+        const mine = await query(
+            `SELECT a.ward_id FROM staffing_assignments a
+             LEFT JOIN staffing_nurse_assignments na ON na.assignment_id = a.id
+             WHERE a.tenant_id = $1 AND a.assignment_date = CURRENT_DATE AND (a.charge_nurse_id = $2 OR na.nurse_id = $2)
+             ORDER BY (a.shift = $3) DESC LIMIT 1`,
+            [t, req.user.id, shift],
+        );
+        wardId = mine.rows[0]?.ward_id ?? wards[0]?.id ?? null;
+    }
+    if (!wardId) return ok(res, { ward: null, wards: [], shift, tiles: [], rows: [] });
+    const ward = wards.find((w) => w.id === wardId);
+
+    const [beds, transfers, staff] = await Promise.all([
+        query(
+            `SELECT b.id AS bed_id, b.label AS bed_label, b.status AS bed_status, rm.room_number, rm.isolation_required, rm.isolation_type, w.name AS ward_name,
+                    e.id AS encounter_id, e.patient_id, e.admitted_at, e.status AS encounter_status, e.attending_physician_id,
+                    p.first_name, p.last_name, p.mrn,
+                    au.first_name || ' ' || au.last_name AS attending_name,
+                    (SELECT u.first_name || ' ' || u.last_name FROM staffing_nurse_assignments na JOIN staffing_assignments a ON a.id = na.assignment_id JOIN users u ON u.id = na.nurse_id
+                      WHERE a.tenant_id = $1 AND a.ward_id = $2 AND a.assignment_date = CURRENT_DATE AND na.assigned_bed_ids ? b.id ORDER BY (a.shift = $3) DESC LIMIT 1) AS nurse_name,
+                    (SELECT q.status FROM evs_queue q WHERE q.bed_id = b.id AND q.status <> 'clean' ORDER BY q.created_at DESC LIMIT 1) AS evs_status,
+                    (SELECT count(*)::int FROM transfer_requests tr WHERE tr.encounter_id = e.id AND tr.status = 'open') AS open_transfer,
+                    (SELECT count(*)::int FROM lab_results lr WHERE lr.patient_id = e.patient_id AND lr.is_critical AND lr.acknowledged_at IS NULL) AS critical_open
+             FROM beds b
+             JOIN rooms rm ON rm.id = b.room_id
+             JOIN wards w ON w.id = rm.ward_id
+             LEFT JOIN encounters e ON e.bed_id = b.id AND e.status <> 'discharged'
+             LEFT JOIN patients p ON p.id = e.patient_id
+             LEFT JOIN users au ON au.id = e.attending_physician_id
+             WHERE b.tenant_id = $1 AND w.id = $2
+             ORDER BY rm.room_number, b.label`,
+            [t, wardId, shift],
+        ),
+        count(
+            `SELECT count(*)::int AS n FROM transfer_requests tr
+             LEFT JOIN encounters e ON e.id = tr.encounter_id LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id
+             WHERE tr.tenant_id = $1 AND tr.status = 'open' AND (tr.requested_ward_id = $2 OR rm.ward_id = $2)`,
+            [t, wardId],
+        ),
+        query(
+            `SELECT count(DISTINCT na.nurse_id)::int AS assigned,
+                    (SELECT count(DISTINCT s.staff_id)::int FROM staff_shifts s WHERE s.tenant_id = $1 AND s.ward_id = $2 AND s.status = 'scheduled' AND s.start_at <= now() AND s.end_at > now()) AS scheduled
+             FROM staffing_assignments a JOIN staffing_nurse_assignments na ON na.assignment_id = a.id
+             WHERE a.tenant_id = $1 AND a.ward_id = $2 AND a.assignment_date = CURRENT_DATE AND a.shift = $3`,
+            [t, wardId, shift],
+        ),
+    ]);
+    const rows = beds.rows.map((x) => {
+        const occupied = Boolean(x.encounter_id);
+        const awaitingClean = x.bed_status === 'dirty' || (x.evs_status && x.evs_status !== 'clean');
+        return {
+            id: x.bed_id,
+            ...(occupied ? patientDisplay(req, x) : { patientId: null, encounterId: null, patientName: null, mrn: null, location: `${x.ward_name} · ${x.room_number}-${x.bed_label}` }),
+            bedLabel: `${x.room_number}-${x.bed_label}`,
+            bedStatus: occupied ? 'occupied' : awaitingClean ? 'awaiting_clean' : x.bed_status,
+            evsStatus: x.evs_status ?? null,
+            isolation: Boolean(x.isolation_required),
+            isolationType: x.isolation_type ?? null,
+            nurseName: x.nurse_name ?? null,
+            attendingName: occupied ? x.attending_name ?? null : null,
+            encounterStatus: x.encounter_status ?? null,
+            openTransfer: (x.open_transfer ?? 0) > 0,
+            criticalOpen: x.critical_open ?? 0,
+            admittedAt: iso(x.admitted_at),
+            ageMinutes: ageMinutes(x.admitted_at),
+        };
+    });
+    const census = rows.filter((r) => r.bedStatus === 'occupied').length;
+    const awaitingClean = rows.filter((r) => r.bedStatus === 'awaiting_clean').length;
+    const onShift = Math.max(staff.rows[0]?.assigned ?? 0, staff.rows[0]?.scheduled ?? 0);
+    ok(res, {
+        ward: ward ? { id: ward.id, name: ward.name, code: ward.code } : null,
+        wards: wards.map((w) => ({ id: w.id, name: w.name })),
+        shift,
+        tiles: [
+            tile('census', 'Census', census, 'info'),
+            tile('transfers', 'Open transfer requests', transfers, transfers ? 'warning' : undefined),
+            tile('awaiting_clean', 'Beds awaiting clean', awaitingClean, awaitingClean ? 'warning' : undefined),
+            tile('staff', 'Staff on shift', onShift, 'success'),
+        ],
+        rows,
+    });
+}));

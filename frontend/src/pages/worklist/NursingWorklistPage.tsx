@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, FlaskConical, Pill } from 'lucide-react';
+import { usePermissions } from '../../auth/usePermissions';
 import { DepartmentWorklist, StatusChip, ageTone, formatAge } from '../../components/worklist/DepartmentWorklist';
 import type { WorklistColumn, WorklistRowAction } from '../../components/worklist/DepartmentWorklist';
 import { getNursingWorklist, useWorklist } from '../../services/worklists.service';
 import type { NursingWorklistPayload, NursingWorklistRow } from '../../types/worklists';
+import { UnitOverviewSection } from './UnitOverviewSection';
 
 const SHIFT_LABEL = { day: 'Day shift (07–15)', evening: 'Evening shift (15–23)', night: 'Night shift (23–07)' } as const;
 
@@ -18,7 +20,8 @@ const mar = (r: NursingWorklistRow) => `/app/inpatient/medication-management${r.
  * section (portal 5). Reads only; MAR, vitals and acknowledgements stay on their own screens.
  */
 export default function NursingWorklistPage() {
-    const [unit] = useState<string | undefined>(undefined);
+    const { can } = usePermissions();
+    const [unit, setUnit] = useState<string | undefined>(undefined);
     const q = useWorklist<NursingWorklistRow, NursingWorklistPayload>(['nursing', unit ?? ''], () => getNursingWorklist(unit));
     const tiles = q.data?.tiles ?? [];
     const rows = q.data?.rows ?? [];
@@ -96,6 +99,8 @@ export default function NursingWorklistPage() {
                     Staffing
                 </Link>
             }
-        />
+        >
+            {can('beds.manage') ? <UnitOverviewSection unitId={unit} onUnitChange={setUnit} /> : null}
+        </DepartmentWorklist>
     );
 }

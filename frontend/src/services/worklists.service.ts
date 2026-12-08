@@ -6,7 +6,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import api from './api';
 import { getApiErrorMessage } from '../lib/httpError';
-import type { ImagingWorklistRow, LabWorklistRow, NursingWorklistPayload, ProviderWorklistRow, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
+import type { ImagingWorklistRow, LabWorklistRow, NursingWorklistPayload, ProviderWorklistRow, UnitOverviewPayload, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
 
 type Envelope<T> = { status: string; message?: string; data?: T };
 
@@ -50,6 +50,11 @@ export async function getProviderWorklist(tab?: string): Promise<WorklistPayload
 export async function getNursingWorklist(unit?: string): Promise<NursingWorklistPayload> {
     const raw = await get<NursingWorklistPayload>('/api/worklists/nursing', { unit });
     return { ...normalize(raw), scope: raw?.scope ?? 'all', shift: raw?.shift ?? 'day', unitId: raw?.unitId ?? null };
+}
+
+export async function getUnitOverview(wardId?: string): Promise<UnitOverviewPayload> {
+    const raw = await get<UnitOverviewPayload>('/api/worklists/unit', { wardId });
+    return { ...normalize(raw), ward: raw?.ward ?? null, wards: Array.isArray(raw?.wards) ? raw.wards : [], shift: raw?.shift ?? 'day' };
 }
 
 /** Shared query options: 30 s refetch, refetch on focus, keep the previous rows while a tab changes. */

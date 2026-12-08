@@ -119,3 +119,23 @@ export interface NursingWorklistPayload extends WorklistPayload<NursingWorklistR
     shift: 'day' | 'evening' | 'night';
     unitId: string | null;
 }
+
+export interface UnitBedRow extends WorklistRowBase {
+    bedLabel: string;
+    bedStatus: 'occupied' | 'awaiting_clean' | 'available' | string;
+    evsStatus: string | null;
+    isolation: boolean;
+    isolationType: string | null;
+    nurseName: string | null;
+    attendingName: string | null;
+    encounterStatus: string | null;
+    openTransfer: boolean;
+    criticalOpen: number;
+    admittedAt: string | null;
+}
+
+export interface UnitOverviewPayload extends WorklistPayload<UnitBedRow> {
+    ward: { id: string; name: string; code?: string | null } | null;
+    wards: { id: string; name: string }[];
+    shift: 'day' | 'evening' | 'night';
+}
