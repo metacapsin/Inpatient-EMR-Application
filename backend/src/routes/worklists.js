@@ -10,7 +10,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
-import { h, ok, parse } from '../lib/http.js';
+import { h, ok as okHttp, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { roleHas } from '../lib/permissions.js';
 import { currentShift } from '../lib/criticalNotify.js';
@@ -18,6 +18,11 @@ import { REQUIRED_DISCHARGE_CONSENTS } from './consent.js';
 import { LOCATION_COLUMNS, PRIORITY_ORDER, activeLocationJoin, ageMinutes, encounterLocationJoin, iso, patientDisplay, tile } from '../lib/worklists/common.js';
 
 export const worklistsRouter = Router();
+
+/** Every row query stops here; the payload says so (`truncated`) so the page can tell the user. */
+export const ROW_LIMIT = 500;
+const ok = (res, data) =>
+    okHttp(res, data && !Array.isArray(data) && Array.isArray(data.rows) ? { ...data, truncated: data.rows.length >= ROW_LIMIT } : data);
 
 /**
  * Portal registry: route, permission and endpoint, in the plan's delivery order. `GET /api/worklists`
@@ -83,7 +88,7 @@ worklistsRouter.get('/api/worklists/lab', requirePermission('labs.worklist'), h(
          ${encounterLocationJoin('COALESCE(lo.encounter_id, (SELECT e2.id FROM encounters e2 WHERE e2.patient_id = lo.patient_id AND e2.status <> \'discharged\' ORDER BY e2.admitted_at DESC LIMIT 1))')}
          WHERE lo.tenant_id = $1 AND ${LAB_STATUS_WHERE[q.status]}
          ORDER BY ${PRIORITY_ORDER('lo.priority')}, lo.created_at ASC
-         LIMIT 500`,
+         LIMIT ${ROW_LIMIT}`,
         [t],
     );
     ok(res, {
@@ -142,7 +147,7 @@ worklistsRouter.get('/api/worklists/imaging', requirePermission('imaging.worklis
          ${encounterLocationJoin('ro.encounter_id')}
          WHERE ro.tenant_id = $1 AND ${RAD_STATUS_WHERE[q.status]}
          ORDER BY ${PRIORITY_ORDER('ro.priority')}, ro.ordered_at ASC
-         LIMIT 500`,
+         LIMIT ${ROW_LIMIT}`,
         [t],
     );
     ok(res, {
@@ -248,7 +253,7 @@ worklistsRouter.get('/api/worklists/provider', requirePermission('orders.cosign'
              JOIN patients p ON p.id = cn.patient_id
              ${encounterLocationJoin('cn.encounter_id')}
              WHERE cn.tenant_id = $1 AND cn.status = 'draft' AND cn.created_by = $2
-             ORDER BY cn.created_at ASC LIMIT 500`,
+             ORDER BY cn.created_at ASC LIMIT ${ROW_LIMIT}`,
             [t, me],
         );
         rows = r.rows.map((x) => ({
@@ -271,7 +276,7 @@ worklistsRouter.get('/api/worklists/provider', requirePermission('orders.cosign'
              WHERE lr.tenant_id = $1 AND lr.is_critical AND lr.acknowledged_at IS NULL
                AND (EXISTS (SELECT 1 FROM encounters ex WHERE ex.tenant_id = $1 AND ex.status <> 'discharged' AND ex.attending_physician_id = $2 AND ex.patient_id = lr.patient_id)
                     OR EXISTS (SELECT 1 FROM lab_orders lo WHERE lo.id = lr.lab_order_id AND lo.created_by = $2))
-             ORDER BY lr.resulted_at ASC LIMIT 500`,
+             ORDER BY lr.resulted_at ASC LIMIT ${ROW_LIMIT}`,
             [t, me],
         );
         rows = r.rows.map((x) => ({
@@ -298,7 +303,7 @@ worklistsRouter.get('/api/worklists/provider', requirePermission('orders.cosign'
                  LEFT JOIN users ou ON ou.id = o.ordered_by
                  LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
                  WHERE o.tenant_id = $1 AND o.requires_cosign AND o.cosigned_by IS NULL AND o.status NOT IN ('cancelled','discontinued') AND ${MY_ENCOUNTERS}
-                 ORDER BY o.ordered_at ASC LIMIT 500`,
+                 ORDER BY o.ordered_at ASC LIMIT ${ROW_LIMIT}`,
                 [t, me],
             ),
             query(
@@ -311,7 +316,7 @@ worklistsRouter.get('/api/worklists/provider', requirePermission('orders.cosign'
                  LEFT JOIN users su ON su.id = cn.signed_by
                  LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
                  WHERE cn.tenant_id = $1 AND cn.requires_cosign AND cn.cosigned_at IS NULL AND cn.status = 'signed' AND ${MY_ENCOUNTERS}
-                 ORDER BY cn.signed_at ASC LIMIT 500`,
+                 ORDER BY cn.signed_at ASC LIMIT ${ROW_LIMIT}`,
                 [t, me],
             ),
         ]);
@@ -405,7 +410,7 @@ worklistsRouter.get('/api/worklists/nursing', requirePermission('mar.administer'
          LEFT JOIN users au ON au.id = e.attending_physician_id
          WHERE ${where.join(' AND ')}
          ORDER BY w.name, rm.room_number, b.label, e.admitted_at
-         LIMIT 500`,
+         LIMIT ${ROW_LIMIT}`,
         params,
     );
     const rows = r.rows.map((x) => {
@@ -581,7 +586,7 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
              ${encounterLocationJoin('o.encounter_id')}
              WHERE o.tenant_id = $1 AND ${PHARM_VERIFY_WHERE}
              ORDER BY ${PRIORITY_ORDER("COALESCE(m.priority, ps.urgency_level, 'routine')")}, o.ordered_at ASC
-             LIMIT 500`,
+             LIMIT ${ROW_LIMIT}`,
             [t],
         );
         rows = r.rows.map((x) => ({
@@ -612,7 +617,7 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
              ${activeLocationJoin('ca')}
              WHERE ca.tenant_id = $1 AND ${PHARM_ALERT_WHERE}
              ORDER BY CASE ca.severity WHEN 'contraindicated' THEN 0 WHEN 'major' THEN 1 WHEN 'moderate' THEN 2 WHEN 'minor' THEN 3 ELSE 4 END, ca.created_at DESC
-             LIMIT 500`,
+             LIMIT ${ROW_LIMIT}`,
             [t],
         );
         rows = r.rows.map((x) => ({
@@ -640,7 +645,7 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
              WHERE e.tenant_id = $1 AND e.status <> 'discharged'
                AND (EXISTS (SELECT 1 FROM medication_reconciliations mr WHERE mr.encounter_id = e.id AND mr.status = 'draft')
                     OR NOT EXISTS (SELECT 1 FROM medication_reconciliations mr WHERE mr.encounter_id = e.id AND mr.type = 'admission'))
-             ORDER BY e.admitted_at ASC LIMIT 500`,
+             ORDER BY e.admitted_at ASC LIMIT ${ROW_LIMIT}`,
             [t],
         );
         rows = r.rows.map((x) => {
@@ -667,7 +672,7 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
              JOIN patients p ON p.id = dm.patient_id
              LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
              WHERE dm.tenant_id = $1 AND e.status <> 'discharged'
-             ORDER BY (e.status = 'discharge_initiated') DESC, dm.updated_at ASC LIMIT 500`,
+             ORDER BY (e.status = 'discharge_initiated') DESC, dm.updated_at ASC LIMIT ${ROW_LIMIT}`,
             [t],
         );
         rows = r.rows.map((x) => ({
@@ -737,7 +742,7 @@ worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'),
                  LEFT JOIN users au ON au.id = cn.created_by
                  ${encounterLocationJoin('cn.encounter_id')}
                  WHERE cn.tenant_id = $1 AND ${UNSIGNED_CLINICAL}
-                 ORDER BY cn.created_at ASC LIMIT 500`,
+                 ORDER BY cn.created_at ASC LIMIT ${ROW_LIMIT}`,
                 [t],
             ),
             query(
@@ -749,7 +754,7 @@ worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'),
                  LEFT JOIN users au ON au.id = pcn.created_by
                  ${encounterLocationJoin('pcn.encounter_id')}
                  WHERE pcn.tenant_id = $1 AND ${UNSIGNED_CHART}
-                 ORDER BY pcn.created_at ASC LIMIT 500`,
+                 ORDER BY pcn.created_at ASC LIMIT ${ROW_LIMIT}`,
                 [t],
             ),
         ]);
@@ -780,7 +785,7 @@ worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'),
              LEFT JOIN users cu ON cu.id = pd.created_by
              ${activeLocationJoin('pd')}
              WHERE pd.tenant_id = $1 AND ${DOCS_TODAY}
-             ORDER BY pd.created_at DESC LIMIT 500`,
+             ORDER BY pd.created_at DESC LIMIT ${ROW_LIMIT}`,
             [t],
         );
         rows = r.rows.map((x) => ({
@@ -799,7 +804,7 @@ worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'),
              JOIN patients p ON p.id = e.patient_id
              LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
              WHERE e.tenant_id = $1 AND ${MISSING_CONSENT}
-             ORDER BY e.admitted_at ASC LIMIT 500`,
+             ORDER BY e.admitted_at ASC LIMIT ${ROW_LIMIT}`,
             [t, required],
         );
         rows = r.rows.map((x) => ({
@@ -860,7 +865,7 @@ worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.reg
              LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
              LEFT JOIN users au ON au.id = e.attending_physician_id
              WHERE e.tenant_id = $1 AND ${ADMITTED_TODAY}
-             ORDER BY e.admitted_at DESC LIMIT 500`,
+             ORDER BY e.admitted_at DESC LIMIT ${ROW_LIMIT}`,
             [t, required],
         );
         rows = r.rows.map((x) => ({
@@ -882,7 +887,7 @@ worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.reg
              LEFT JOIN visit_types vt ON vt.id = a.visit_type_id
              LEFT JOIN service_locations sl ON sl.id = a.service_location_id
              WHERE a.tenant_id = $1 AND ${APPTS_TODAY}
-             ORDER BY a.start_time ASC LIMIT 500`,
+             ORDER BY a.start_time ASC LIMIT ${ROW_LIMIT}`,
             [t],
         );
         rows = r.rows.map((x) => {
@@ -906,7 +911,7 @@ worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.reg
                     (SELECT a.start_time::text FROM appointments a WHERE a.patient_id = p.id AND ${APPTS_TODAY} ORDER BY a.start_time LIMIT 1) AS appt_time,
                     NULL::text AS ward_name, NULL::text AS ward_id, NULL::text AS room_number, NULL::text AS bed_label, NULL::text AS bed_id
              ${ELIG_PENDING_FROM}
-             ORDER BY p.id, pi.rank ASC LIMIT 500`,
+             ORDER BY p.id, pi.rank ASC LIMIT ${ROW_LIMIT}`,
             [t],
         );
         rows = r.rows.map((x) => ({
@@ -924,7 +929,7 @@ worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.reg
              JOIN patients p ON p.id = e.patient_id
              LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
              WHERE e.tenant_id = $1 AND ${MISSING_CONSENT}
-             ORDER BY e.admitted_at ASC LIMIT 500`,
+             ORDER BY e.admitted_at ASC LIMIT ${ROW_LIMIT}`,
             [t, required],
         );
         rows = r.rows.map((x) => ({

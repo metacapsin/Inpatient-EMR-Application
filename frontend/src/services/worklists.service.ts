@@ -24,7 +24,7 @@ async function get<T>(url: string, params?: Record<string, string | undefined>, 
 }
 
 function normalize<Row extends WorklistRowBase>(raw: WorklistPayload<Row> | undefined): WorklistPayload<Row> {
-    return { tiles: Array.isArray(raw?.tiles) ? raw.tiles : [], rows: Array.isArray(raw?.rows) ? raw.rows : [] };
+    return { tiles: Array.isArray(raw?.tiles) ? raw.tiles : [], rows: Array.isArray(raw?.rows) ? raw.rows : [], truncated: Boolean(raw?.truncated) };
 }
 
 export const WORKLIST_REFETCH_MS = 30_000;
@@ -69,7 +69,9 @@ export async function getFrontDeskBoard(tab?: string): Promise<WorklistPayload<F
     return normalize(await get<WorklistPayload<FrontDeskRow>>('/api/worklists/front-desk', { tab }));
 }
 
-/** Shared query options: 30 s refetch, refetch on focus, keep the previous rows while a tab changes. */
+/** Shared query options: 30 s refetch, refetch on focus. The previous payload is kept as placeholder
+ *  data so the tiles do not blank out on a tab change; pages must not render placeholder rows under the
+ *  new tab's columns (check `isPlaceholderData`). */
 export function useWorklist<Row extends WorklistRowBase, P extends WorklistPayload<Row> = WorklistPayload<Row>>(
     key: readonly unknown[],
     fetcher: () => Promise<P>,

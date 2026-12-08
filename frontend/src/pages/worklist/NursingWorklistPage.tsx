@@ -23,8 +23,9 @@ export default function NursingWorklistPage() {
     const { can } = usePermissions();
     const [unit, setUnit] = useState<string | undefined>(undefined);
     const q = useWorklist<NursingWorklistRow, NursingWorklistPayload>(['nursing', unit ?? ''], () => getNursingWorklist(unit));
-    const tiles = q.data?.tiles ?? [];
-    const rows = q.data?.rows ?? [];
+    const tiles = useMemo(() => q.data?.tiles ?? [], [q.data?.tiles]);
+    // Rows kept from the previous tab (placeholderData) are not shown under the new tab's columns.
+    const rows = q.isPlaceholderData ? [] : q.data?.rows ?? [];
     const scope = q.data?.scope ?? 'all';
     const shift = q.data?.shift ?? 'day';
 
@@ -90,12 +91,14 @@ export default function NursingWorklistPage() {
             rowActions={rowActions}
             rowHref={(r) => chart(r, '/demographic')}
             emptyText={scope === 'assigned' ? 'No patients in your assigned beds.' : 'No active inpatients.'}
-            loading={q.isFetching}
+            loading={q.isPending || q.isPlaceholderData}
+            refreshing={q.isFetching}
+            truncated={q.data?.truncated}
             error={q.error ? q.error.message : null}
             onRefresh={() => void q.refetch()}
             dataUpdatedAt={q.dataUpdatedAt}
             headerActions={
-                <Link to="/app/staff-scheduling" className="hidden text-[11px] font-semibold text-primary hover:underline sm:inline">
+                <Link to="/app/staff-scheduling" className="text-[11px] font-semibold text-primary hover:underline">
                     Staffing
                 </Link>
             }

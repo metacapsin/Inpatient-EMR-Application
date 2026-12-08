@@ -35,6 +35,18 @@ Live checks against the dev servers (backend 4000, frontend 5173):
 - **Toast swap accepted.** The plan left "the toast import swap if the team wants it" open; since git auto-merged the branch's import changes across ~100 files and the branch also removed the duplicate `Toaster` / `ToastContainer` mounts, keeping the single surface was the smaller diff. `UsersRolesCard.tsx` (Phase A, after the branch point) still imports `sonner` directly, which the wrapper also uses, so behaviour is unchanged.
 - **`/app/notes` standalone route** kept, re-gated to `chartnotes.view`; it shows the "open a patient facesheet" prompt without a patient id, as before.
 
+## Review fixes (2026-12-08, after the initial report)
+
+A review of the merged module found gaps the original branch carried; all are closed (`../progress-log.md` entry 25):
+
+- **Unsigned visibility.** Roles without `notes.unsigned.view` (HIM, registration) now see a chart note only once it carries a signature, unless they authored it or it is assigned to them — by list and by id — the same rule the clinical-workspace notes already applied.
+- **Signing integrity.** The signing check runs against the assignment as stored; reassigning and signing in one request is refused; the assigned provider must hold `chartnotes.sign` (a clerk cannot be an assignee). Drafts may be edited only by the author, the assigned provider or a physician.
+- **Deleted notes are gone.** Soft-deleted notes return 404 on every endpoint, including update / sign / mark-in-error; a note that ever carried a signature can never be deleted.
+- **Signer identity.** Migration 037 adds `signed_by` (FK users) and `signed_at`, populated on all sign paths and returned as `signedBy` / `signedByName` / `signedAt`; the display strings remain for the UI.
+- **Concurrency and input.** Update and sign use an optimistic `WHERE … note_status = 'In Draft' AND provider_signed = ''` guard (409 on a race); visit dates are parsed strictly (no UTC day shift); `structuredPayload` must be an object; `notesType` enum derives from the single allowed list.
+- **Migrations.** 034 and 036 are idempotent so a database that ran the notes branch under the old 032/033 filenames does not abort the runner.
+- **UI.** The create form defaults to the first type the caller's lane can save, `?mode=edit` unlocks only for `chartnotes.write`, the visit date defaults to the local day, Delete shows only for never-signed drafts.
+
 ## Open items
 
 - Nurse unit scoping and per-tenant role overrides (RBAC Phase D) apply to chart notes as to everything else.

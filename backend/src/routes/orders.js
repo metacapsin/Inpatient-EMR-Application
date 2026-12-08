@@ -453,6 +453,8 @@ async function replaceOrder(db, req, old, detailFields) {
 /** Row -> the plain fields insertOrderDetail()/DETAIL_SCHEMAS expect (camelCase, no tenant/id/timestamps). */
 function detailRowToFields(orderType, detailRow) {
     const d = row(detailRow);
+    // Strip the ledger-level columns; only the per-type detail fields remain.
+    // eslint-disable-next-line no-unused-vars
     const { id, tenantId, patientId, encounterId, createdAt, orderedBy, ...fields } = d;
     return fields;
 }

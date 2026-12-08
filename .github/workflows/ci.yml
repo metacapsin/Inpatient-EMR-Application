@@ -47,6 +47,7 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: node src/db/migrate.js
       - run: npm test
 
@@ -67,6 +68,8 @@ jobs:
       # RBAC: the frontend permission map is generated from backend/src/lib/permissions.js and must
       # be committed in sync (scripts/sync-permissions.mjs).
       - run: node ../scripts/sync-permissions.mjs --check
+      # Lint gate on the Phase B / chart-notes files (legacy debt is reported by `npm run lint`).
+      - run: npm run lint:changed
       - run: npx tsc --noEmit -p tsconfig.json
       - run: npx vitest run
       - run: npx vite build

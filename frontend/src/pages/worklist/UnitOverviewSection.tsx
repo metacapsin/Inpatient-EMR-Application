@@ -35,7 +35,7 @@ export function UnitOverviewSection({ unitId, onUnitChange }: Props) {
     const canOpenChart = can('patients.view');
 
     return (
-        <section className={cn(ipdModuleCardClass, 'min-h-0 flex-none')} aria-label="Unit overview" aria-busy={q.isFetching || undefined}>
+        <section className={cn(ipdModuleCardClass, 'min-h-0 flex-none')} aria-label="Unit overview" aria-busy={q.isPending || undefined}>
             <div className={cn(ipdModuleHeaderClass, 'flex flex-wrap items-center justify-between gap-2')}>
                 <div className="min-w-0">
                     <h2 className={ipdModuleTitleClass}>Unit overview{data?.ward ? ` · ${data.ward.name}` : ''}</h2>
@@ -46,10 +46,12 @@ export function UnitOverviewSection({ unitId, onUnitChange }: Props) {
                         <label className="flex items-center gap-1.5 text-[11px] font-semibold text-emr-muted dark:text-gray-400">
                             Unit
                             <select
-                                value={data.ward?.id ?? ''}
+                                value={unitId ?? data.ward?.id ?? ''}
                                 onChange={(e) => onUnitChange(e.target.value || undefined)}
+                                aria-label="Unit"
                                 className="rounded-md border border-emr-border/90 bg-white px-2 py-1 text-xs text-emr-text dark:border-white/10 dark:bg-[#1c1916] dark:text-gray-200"
                             >
+                                <option value="">My unit (today's assignment)</option>
                                 {data.wards.map((w) => (
                                     <option key={w.id} value={w.id}>
                                         {w.name}
@@ -70,7 +72,7 @@ export function UnitOverviewSection({ unitId, onUnitChange }: Props) {
                 </div>
             </div>
             <div className="p-3 sm:p-4">
-                <WorklistTiles tiles={data?.tiles ?? []} loading={q.isFetching} />
+                <WorklistTiles tiles={data?.tiles ?? []} loading={q.isPending} />
                 {q.error ? <p className="mt-3 text-xs text-red-700 dark:text-red-300">{q.error.message}</p> : null}
                 {rows.length ? (
                     <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -100,7 +102,7 @@ export function UnitOverviewSection({ unitId, onUnitChange }: Props) {
                             );
                         })}
                     </ul>
-                ) : !q.isFetching ? (
+                ) : !q.isPending ? (
                     <p className="mt-3 text-xs text-emr-muted dark:text-gray-400">No beds configured on this unit.</p>
                 ) : null}
             </div>

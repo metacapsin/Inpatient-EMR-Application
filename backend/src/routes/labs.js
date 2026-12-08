@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
-import { ApiError, badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
+import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
 

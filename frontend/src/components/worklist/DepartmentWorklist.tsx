@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useId, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, RefreshCw, type LucideIcon } from 'lucide-react';
 import { usePermissions } from '../../auth/usePermissions';
@@ -21,7 +21,7 @@ export interface WorklistColumn<Row extends WorklistRowBase> {
     /** Cell renderer; defaults to the row field named `key`. */
     render?: (row: Row) => ReactNode;
     className?: string;
-    /** Hide below the `md` breakpoint to keep phone layouts readable. */
+    /** Hide below the `md` breakpoint (table) — the phone card layout still shows it. */
     hideOnMobile?: boolean;
 }
 
@@ -53,11 +53,14 @@ export interface DepartmentWorklistProps<Row extends WorklistRowBase> {
     /** Chart link for the row (used for the identity cell). Only rendered when the role holds `patients.view`. */
     rowHref?: (row: Row) => string | null;
     emptyText?: string;
+    /** First load / tab change with no rows to show yet (skeleton + "Loading…"). */
     loading?: boolean;
+    /** Background refetch in progress (small spinner only; the rows stay put). */
+    refreshing?: boolean;
+    /** Server stopped at its row limit; the page says so instead of silently dropping rows. */
+    truncated?: boolean;
     error?: string | null;
     onRefresh?: () => void;
-    /** Optional "Assign to me" affordance (Phase C wires the write); hidden when omitted. */
-    onAssignToMe?: (row: Row) => void;
     headerActions?: ReactNode;
     /** Extra content between the tiles and the table (e.g. a unit section). */
     children?: ReactNode;
@@ -102,18 +105,18 @@ export function StatusChip({ value, tone = 'default' }: { value: string; tone?: 
     return <span className={cn('inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold', map[tone])}>{value}</span>;
 }
 
-/** Identity cell: name + MRN + bed, linking to the chart when the role may open it. */
+/** Identity cell: name + MRN + bed, linking to the chart when the role may open it. Status-only rows show the bed once. */
 export function PatientCell({ row, href }: { row: WorklistRowBase; href: string | null }) {
-    const name = row.patientName ?? 'Patient';
-    const sub = [row.mrn, row.location].filter(Boolean).join(' · ');
+    const primary = row.patientName ?? row.location ?? 'Bed';
+    const sub = row.patientName ? [row.mrn, row.location].filter(Boolean).join(' · ') : null;
     const inner = (
         <>
-            <span className="block truncate font-semibold text-emr-text dark:text-gray-100">{row.patientName ? name : row.location ?? 'Bed'}</span>
+            <span className="block truncate font-semibold text-emr-text dark:text-gray-100">{primary}</span>
             {sub ? <span className="block truncate text-[11px] text-emr-muted dark:text-gray-400">{sub}</span> : null}
         </>
     );
     return href ? (
-        <Link to={href} className="block min-w-0 hover:text-primary">
+        <Link to={href} className="block min-w-0 rounded-sm hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/40">
             {inner}
         </Link>
     ) : (
@@ -121,9 +124,11 @@ export function PatientCell({ row, href }: { row: WorklistRowBase; href: string 
     );
 }
 
+const ACTION_BASE = 'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/40';
+
 function ActionLink<Row extends WorklistRowBase>({ action, row }: { action: WorklistRowAction<Row>; row: Row }) {
     const cls = cn(
-        'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors',
+        ACTION_BASE,
         action.tone === 'primary'
             ? 'border-primary/30 bg-primary/5 text-primary hover:bg-primary/10'
             : action.tone === 'danger'
@@ -151,19 +156,32 @@ function ActionLink<Row extends WorklistRowBase>({ action, row }: { action: Work
     );
 }
 
+function cell<Row extends WorklistRowBase>(c: WorklistColumn<Row>, row: Row, href: string | null): ReactNode {
+    if (c.key === 'patient' && !c.render) return <PatientCell row={row} href={href} />;
+    if (c.render) return c.render(row);
+    return String((row as unknown as Record<string, unknown>)[c.key] ?? '—');
+}
+
 /**
- * The one component every department portal renders (plan §3 B0): count tiles, status tabs, a
- * table of rows with existing-screen actions, and an empty / error state. Read-only by design.
+ * The one component every department portal renders (plan §3 B0): count tiles, status tabs, rows
+ * (a table from `md` up, stacked cards on phones) with existing-screen actions, and empty / error /
+ * truncation states. Read-only by design.
  */
 export function DepartmentWorklist<Row extends WorklistRowBase>(props: DepartmentWorklistProps<Row>) {
     const {
         eyebrow, title, subtitle, tiles, columns, rows, statusTabs, activeStatus, onStatusChange, tileSelectsTab = true,
-        rowActions, rowHref, emptyText = 'Nothing waiting right now.', loading, error, onRefresh, onAssignToMe, headerActions, children, dataUpdatedAt,
+        rowActions, rowHref, emptyText = 'Nothing waiting right now.', loading, refreshing, truncated, error, onRefresh, headerActions, children, dataUpdatedAt,
     } = props;
     const { can, canAny } = usePermissions();
     const canOpenChart = can('patients.view');
+    const regionId = useId();
     const tabKeys = useMemo(() => new Set((statusTabs ?? []).map((t) => t.key)), [statusTabs]);
     const updated = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+    const hasTabs = Boolean(statusTabs && statusTabs.length && onStatusChange);
+    const activeTab = hasTabs ? activeStatus ?? statusTabs![0].key : undefined;
+    const actionsFor = (row: Row) => (rowActions ? rowActions(row) : []).filter((a) => !a.permission || canAny(a.permission));
+    const hasActions = Boolean(rowActions);
+    const busy = loading || refreshing;
 
     return (
         <div className={ipdShellClass}>
@@ -173,18 +191,22 @@ export function DepartmentWorklist<Row extends WorklistRowBase>(props: Departmen
                     <h1 className={ipdPageTitleClass}>{title}</h1>
                     {subtitle ? <p className={`${ipdPageSubtitleClass} mt-0.5`}>{subtitle}</p> : null}
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {headerActions}
-                    {updated ? <span className="hidden text-[11px] text-emr-muted sm:inline dark:text-gray-500">Updated {updated}</span> : null}
+                    {updated ? (
+                        <span className="text-[11px] text-emr-muted dark:text-gray-500" aria-live="polite">
+                            Updated {updated}
+                        </span>
+                    ) : null}
                     {onRefresh ? (
                         <button
                             type="button"
                             onClick={onRefresh}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emr-border/90 text-emr-muted hover:text-primary dark:border-white/10"
-                            aria-label="Refresh"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emr-border/90 text-emr-muted hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/40 dark:border-white/10"
+                            aria-label={busy ? 'Refreshing' : 'Refresh'}
                             title="Refresh"
                         >
-                            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} aria-hidden />
+                            <RefreshCw className={cn('h-3.5 w-3.5', busy && 'animate-spin')} aria-hidden />
                         </button>
                     ) : null}
                 </div>
@@ -194,15 +216,14 @@ export function DepartmentWorklist<Row extends WorklistRowBase>(props: Departmen
                 tiles={tiles}
                 loading={loading}
                 activeKey={tileSelectsTab ? activeStatus ?? null : null}
-                onSelect={tileSelectsTab && onStatusChange ? (k) => (tabKeys.has(k) ? onStatusChange(k) : undefined) : undefined}
+                selectableKeys={tileSelectsTab ? tabKeys : new Set()}
+                onSelect={tileSelectsTab && onStatusChange ? onStatusChange : undefined}
             />
 
             {children}
 
-            <section className={cn(ipdModuleCardClass, 'min-h-[240px]')} aria-busy={loading || undefined}>
-                {statusTabs && statusTabs.length && onStatusChange ? (
-                    <WorklistStatusTabs tabs={statusTabs} active={activeStatus ?? statusTabs[0].key} onChange={onStatusChange} />
-                ) : null}
+            <section className={cn(ipdModuleCardClass, 'min-h-[240px]')} aria-label={`${title} rows`}>
+                {hasTabs ? <WorklistStatusTabs tabs={statusTabs!} active={activeTab!} onChange={onStatusChange!} controlsId={regionId} /> : null}
 
                 {error ? (
                     <div className="m-4 flex items-start gap-2 rounded-lg border border-red-200/80 bg-red-50 px-3 py-2 text-xs text-red-900 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-200" role="alert">
@@ -210,72 +231,108 @@ export function DepartmentWorklist<Row extends WorklistRowBase>(props: Departmen
                         <span>{error}</span>
                     </div>
                 ) : null}
+                {truncated ? (
+                    <p className="mx-4 mt-3 rounded-lg border border-amber-200/80 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-200" role="status">
+                        Showing the first {rows.length} rows. Narrow the list with the status tabs; the counts above are complete.
+                    </p>
+                ) : null}
 
-                <div className="min-h-0 flex-1 overflow-auto">
-                    <table className="w-full min-w-[640px] border-separate border-spacing-0 text-left text-xs">
-                        <thead className="sticky top-0 z-10 bg-[#faf9f7] dark:bg-[#1c1916]">
-                            <tr>
-                                {columns.map((c) => (
-                                    <th
-                                        key={c.key}
-                                        scope="col"
-                                        className={cn(
-                                            'border-b border-emr-border/80 px-3 py-2 text-[10.5px] font-bold uppercase tracking-[0.1em] text-emr-muted dark:border-white/10 dark:text-gray-500',
-                                            c.hideOnMobile && 'hidden md:table-cell',
-                                            c.className,
-                                        )}
-                                    >
-                                        {c.header}
-                                    </th>
-                                ))}
-                                {rowActions || onAssignToMe ? (
-                                    <th scope="col" className="border-b border-emr-border/80 px-3 py-2 text-right text-[10.5px] font-bold uppercase tracking-[0.1em] text-emr-muted dark:border-white/10 dark:text-gray-500">
-                                        Actions
-                                    </th>
-                                ) : null}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {rows.length === 0 ? (
+                <div
+                    id={regionId}
+                    role={hasTabs ? 'tabpanel' : undefined}
+                    aria-labelledby={hasTabs && activeTab ? `${regionId}-tab-${activeTab}` : undefined}
+                    aria-busy={loading || undefined}
+                    className="min-h-0 flex-1"
+                >
+                    {/* ≥ md: table */}
+                    <div className="hidden min-h-0 flex-1 overflow-auto md:block">
+                        <table className="w-full min-w-[640px] border-separate border-spacing-0 text-left text-xs" aria-label={title}>
+                            <thead className="sticky top-0 z-10 bg-[#faf9f7] dark:bg-[#161412]">
                                 <tr>
-                                    <td colSpan={columns.length + (rowActions || onAssignToMe ? 1 : 0)} className="px-3 py-12 text-center text-sm text-emr-muted dark:text-gray-400">
-                                        {loading && !error ? 'Loading…' : emptyText}
-                                    </td>
+                                    {columns.map((c) => (
+                                        <th
+                                            key={c.key}
+                                            scope="col"
+                                            className={cn(
+                                                'border-b border-emr-border/80 px-3 py-2 text-[10.5px] font-bold uppercase tracking-[0.1em] text-emr-muted dark:border-white/10 dark:text-gray-500',
+                                                c.className,
+                                            )}
+                                        >
+                                            {c.header}
+                                        </th>
+                                    ))}
+                                    {hasActions ? (
+                                        <th scope="col" className="border-b border-emr-border/80 px-3 py-2 text-right text-[10.5px] font-bold uppercase tracking-[0.1em] text-emr-muted dark:border-white/10 dark:text-gray-500">
+                                            Actions
+                                        </th>
+                                    ) : null}
                                 </tr>
-                            ) : (
-                                rows.map((row) => {
-                                    const href = canOpenChart && rowHref ? rowHref(row) : null;
-                                    const actions = (rowActions ? rowActions(row) : []).filter((a) => !a.permission || canAny(a.permission));
-                                    return (
-                                        <tr key={row.id} className="group align-top hover:bg-emr-hover/60 dark:hover:bg-white/[0.03]">
-                                            {columns.map((c) => (
-                                                <td
-                                                    key={c.key}
-                                                    className={cn('border-b border-emr-border/60 px-3 py-2 text-emr-text dark:border-white/5 dark:text-gray-200', c.hideOnMobile && 'hidden md:table-cell', c.className)}
-                                                >
-                                                    {c.key === 'patient' && !c.render ? <PatientCell row={row} href={href} /> : c.render ? c.render(row) : String((row as unknown as Record<string, unknown>)[c.key] ?? '—')}
-                                                </td>
+                            </thead>
+                            <tbody>
+                                {rows.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={columns.length + (hasActions ? 1 : 0)} className="px-3 py-12 text-center text-sm text-emr-muted dark:text-gray-400">
+                                            {loading && !error ? 'Loading…' : emptyText}
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    rows.map((row) => {
+                                        const href = canOpenChart && rowHref ? rowHref(row) : null;
+                                        return (
+                                            <tr key={row.id} className="group align-top hover:bg-emr-hover/60 dark:hover:bg-white/[0.03]">
+                                                {columns.map((c) => (
+                                                    <td key={c.key} className={cn('border-b border-emr-border/60 px-3 py-2 text-emr-text dark:border-white/5 dark:text-gray-200', c.className)}>
+                                                        {cell(c, row, href)}
+                                                    </td>
+                                                ))}
+                                                {hasActions ? (
+                                                    <td className="border-b border-emr-border/60 px-3 py-2 text-right dark:border-white/5">
+                                                        <div className="flex flex-wrap justify-end gap-1">
+                                                            {actionsFor(row).map((a) => (
+                                                                <ActionLink key={a.key} action={a} row={row} />
+                                                            ))}
+                                                        </div>
+                                                    </td>
+                                                ) : null}
+                                            </tr>
+                                        );
+                                    })
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    {/* < md: one card per row, every column as a label/value pair, actions in full */}
+                    <ul className="divide-y divide-emr-border/60 md:hidden dark:divide-white/5" aria-label={`${title} list`}>
+                        {rows.length === 0 ? (
+                            <li className="px-4 py-10 text-center text-sm text-emr-muted dark:text-gray-400">{loading && !error ? 'Loading…' : emptyText}</li>
+                        ) : (
+                            rows.map((row) => {
+                                const href = canOpenChart && rowHref ? rowHref(row) : null;
+                                const [first, ...rest] = columns;
+                                return (
+                                    <li key={row.id} className="px-4 py-3">
+                                        <div className="text-sm">{cell(first, row, href)}</div>
+                                        <dl className="mt-2 grid grid-cols-[minmax(0,7rem)_1fr] gap-x-3 gap-y-1 text-xs">
+                                            {rest.map((c) => (
+                                                <div key={c.key} className="contents">
+                                                    <dt className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-emr-muted dark:text-gray-500">{c.header}</dt>
+                                                    <dd className="min-w-0 text-emr-text dark:text-gray-200">{cell(c, row, href)}</dd>
+                                                </div>
                                             ))}
-                                            {rowActions || onAssignToMe ? (
-                                                <td className="border-b border-emr-border/60 px-3 py-2 text-right dark:border-white/5">
-                                                    <div className="flex flex-wrap justify-end gap-1">
-                                                        {onAssignToMe ? (
-                                                            <button type="button" onClick={() => onAssignToMe(row)} className="inline-flex rounded-md border border-emr-border/90 px-2 py-1 text-[11px] font-semibold text-emr-text hover:text-primary dark:border-white/10 dark:text-gray-200">
-                                                                Assign to me
-                                                            </button>
-                                                        ) : null}
-                                                        {actions.map((a) => (
-                                                            <ActionLink key={a.key} action={a} row={row} />
-                                                        ))}
-                                                    </div>
-                                                </td>
-                                            ) : null}
-                                        </tr>
-                                    );
-                                })
-                            )}
-                        </tbody>
-                    </table>
+                                        </dl>
+                                        {hasActions ? (
+                                            <div className="mt-2 flex flex-wrap gap-1">
+                                                {actionsFor(row).map((a) => (
+                                                    <ActionLink key={a.key} action={a} row={row} />
+                                                ))}
+                                            </div>
+                                        ) : null}
+                                    </li>
+                                );
+                            })
+                        )}
+                    </ul>
                 </div>
             </section>
         </div>

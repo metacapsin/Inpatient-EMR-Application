@@ -10,8 +10,8 @@ const admin = requirePermission('settings.facility'); // RBAC Phase A: practice 
 
 // Regexes ported 1:1 from PracticeInformationCard.tsx so client and server agree.
 const namePattern = /^(?!\s)(?!.*\s$).+$/;
-const addressPattern = /^(?! )[A-Za-z0-9,.\/\-#]+(?: [A-Za-z0-9,.\/\-#]+)*(?<! )$/;
-const cityPattern = /^(?! )[A-Za-z.'\-]+(?: [A-Za-z.'\-]+)*(?<! )$/;
+const addressPattern = /^(?! )[A-Za-z0-9,./#-]+(?: [A-Za-z0-9,./#-]+)*(?<! )$/;
+const cityPattern = /^(?! )[A-Za-z.'-]+(?: [A-Za-z.'-]+)*(?<! )$/;
 const zipPattern = /^\d{5}(-\d{4})?$/;
 const phonePattern = /^\(\d{3}\) \d{3}-\d{4}$/;
 const einPattern = /^\d{2}-\d{7}$/;

@@ -606,7 +606,7 @@ test('appointments: dropdowns, slots, conflicts, CRUD, filters, tenant isolation
 
 test('patient records: documents, allergies, immunizations, history, lab orders and results', async () => {
     const a = await newTenant('recs');
-    const nurse = await addUser(a, 'nurserec', 'nurse');
+    await addUser(a, 'nurserec', 'nurse');
     const pharm = await addUser(a, 'pharmrec', 'pharmacist');
     // Phase A matrix: clinical records are written by clinicians, documents are filed by HIM, lab
     // orders are placed by prescribers; the admin token keeps every read.
@@ -1408,6 +1408,7 @@ test('patient registration: full demographics, both insurances and emergency con
     assert.deepEqual(reads[0].body.data, reads[2].body.data);
     assert.deepEqual(reads[1].body.data.pastAppointments, []);
     assert.deepEqual(reads[1].body.data.futureAppointments, []);
+    // eslint-disable-next-line no-unused-vars
     const { pastAppointments, futureAppointments, ...demoPatient } = reads[1].body.data;
     assert.deepEqual(demoPatient, reads[0].body.data);
 
@@ -1475,7 +1476,7 @@ test('tenant profile (Practice Information): GET/PUT round-trip, NPI Luhn checks
     assert.equal(empty.body.data.address, null);
     assert.equal(empty.body.data.groupNpi, null);
 
-    const nurse = (await call('POST', '/auth/register-user', { token: tk, body: { email: `profile-nurse-${suffix}@test.example`, password: 'Nurse-passw0rd', role: 'nurse', firstName: 'N' } }));
+    await call('POST', '/auth/register-user', { token: tk, body: { email: `profile-nurse-${suffix}@test.example`, password: 'Nurse-passw0rd', role: 'nurse', firstName: 'N' } });
     const nurseLogin = await call('POST', '/login', { body: { username: `profile-nurse-${suffix}@test.example`, password: 'Nurse-passw0rd' } });
     assert.equal((await call('PUT', '/api/tenant/profile', { token: nurseLogin.body.token, body: { name: 'Nope' } })).status, 403, 'nurse cannot edit practice information');
 

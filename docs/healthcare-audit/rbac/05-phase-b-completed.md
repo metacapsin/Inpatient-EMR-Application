@@ -78,6 +78,16 @@ Live checks against the dev servers (backend 4000, frontend 5173) with the seed 
 - **Front-desk appointments** fixture is inserted directly in the test (the booking API needs provider calendar hours and slot availability that are irrelevant to the portal).
 - **HIM unsigned list** includes both note stores (clinical workspace drafts and facesheet chart notes) and deliberately omits note content.
 
+## Review fixes (2026-12-08, after the initial report)
+
+An independent review of this change set (see `../progress-log.md` entry 25) led to three follow-up commits. Changes that affect what this report describes:
+
+- **Portals:** every payload now carries `truncated` (row limit 500) and the page says so; "today" and the shift are computed in the facility timezone (`FACILITY_TIMEZONE`, default host zone, applied to every Postgres session); CDS alerts order by the engine's real severities; patient-level (registration-time) consents satisfy the HIM / front-desk requirement; med-rec tile counts distinct encounters; errored eligibility checks keep a patient pending; appointment lateness is computed in SQL; imaging pregnancy badges match the stored values; migration 038 adds the indexes the tenant + status scans needed.
+- **Shared component:** rows kept as placeholder data are not shown under another tab's columns; first-load vs background-refresh are distinct (`loading` / `refreshing`); status tabs are real WAI-ARIA tabs with keyboard support; tiles are buttons only when they select a tab; tables are labelled; phones get a card layout with every column and action; header actions are no longer hidden on small screens.
+- **Chart notes (Step M):** see `../chart-notes/01-completed-work.md` §Review fixes.
+- **Tooling:** ESLint flat configs for frontend and backend, `npm run lint` / `lint:changed`, both gated in CI; backend fully clean, frontend legacy debt measured (198 errors / 347 warnings) and left for a dedicated pass.
+- **Tests:** tenant isolation across every portal and tab, unauthenticated 401, patient-level consents, lab in-progress and imaging in-progress / awaiting-read / final transitions. Backend suite 171/171; role walk re-run green.
+
 ## Hooks left for Phase C (plan §5)
 
 - Lab: "awaiting verify" becomes a real tab once `POST /lab-results/:rid/verify` exists (tile slot: `critical_open` today, `awaiting_verify` then).

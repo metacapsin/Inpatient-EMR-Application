@@ -34,8 +34,9 @@ const chart = (r: FrontDeskRow, tab: string) => (r.patientId ? `/app/facesheet/$
 export default function FrontDeskBoardPage() {
     const [tab, setTab] = useState<TabKey>('admissions');
     const q = useWorklist(['front-desk', tab], () => getFrontDeskBoard(tab));
-    const tiles = q.data?.tiles ?? [];
-    const rows = q.data?.rows ?? [];
+    const tiles = useMemo(() => q.data?.tiles ?? [], [q.data?.tiles]);
+    // Rows kept from the previous tab (placeholderData) are not shown under the new tab's columns.
+    const rows = q.isPlaceholderData ? [] : q.data?.rows ?? [];
     const tabs = useMemo(() => TABS.map((t) => ({ ...t, count: tiles.find((x) => x.key === t.key)?.value })), [tiles]);
 
     const columns = useMemo<WorklistColumn<FrontDeskRow>[]>(() => {
@@ -78,7 +79,7 @@ export default function FrontDeskBoardPage() {
         return [
             patient,
             { key: 'missing', header: 'Missing consents', render: (r) => <span className="flex flex-wrap gap-1">{(r.missing ?? []).map((m) => <StatusChip key={m} value={m} tone="danger" />)}</span> },
-            { key: 'encounterStatus', header: 'Encounter', hideOnMobile: true, render: (r) => <span className="capitalize">{(r.encounterStatus ?? '').replace('_', ' ')}</span> },
+            { key: 'encounterStatus', header: 'Encounter', hideOnMobile: true, render: (r) => <span className="capitalize">{(r.encounterStatus ?? '').replaceAll('_', ' ')}</span> },
             { key: 'ageMinutes', header: 'Admitted', render: (r) => <span className="tabular-nums">{formatAge(r.ageMinutes)} ago</span> },
         ];
     }, [tab]);
@@ -104,16 +105,18 @@ export default function FrontDeskBoardPage() {
             rowActions={rowActions}
             rowHref={(r) => chart(r, '/demographic')}
             emptyText={tab === 'admissions' ? 'No admissions yet today.' : tab === 'appointments' ? 'No appointments today.' : tab === 'eligibility' ? 'Every covered patient has a recent eligibility check.' : 'Every open encounter has its required consents.'}
-            loading={q.isFetching}
+            loading={q.isPending || q.isPlaceholderData}
+            refreshing={q.isFetching}
+            truncated={q.data?.truncated}
             error={q.error ? q.error.message : null}
             onRefresh={() => void q.refetch()}
             dataUpdatedAt={q.dataUpdatedAt}
             headerActions={
                 <>
-                    <Link to="/app/patients/register" className="hidden items-center gap-1 text-[11px] font-semibold text-primary hover:underline sm:inline-flex">
+                    <Link to="/app/patients/register" className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
                         <UserPlus className="h-3.5 w-3.5" aria-hidden /> Register
                     </Link>
-                    <Link to="/app/appointments/add" className="hidden items-center gap-1 text-[11px] font-semibold text-primary hover:underline sm:inline-flex">
+                    <Link to="/app/appointments/add" className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
                         <CalendarPlus className="h-3.5 w-3.5" aria-hidden /> Book
                     </Link>
                 </>

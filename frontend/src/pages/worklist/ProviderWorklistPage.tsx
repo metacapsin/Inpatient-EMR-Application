@@ -31,8 +31,9 @@ export default function ProviderWorklistPage() {
     const [tab, setTab] = useState<TabKey>('patients');
     const user = useSelector((s: IRootState) => s.auth.user);
     const q = useWorklist(['provider', tab], () => getProviderWorklist(tab));
-    const tiles = q.data?.tiles ?? [];
-    const rows = q.data?.rows ?? [];
+    const tiles = useMemo(() => q.data?.tiles ?? [], [q.data?.tiles]);
+    // Rows kept from the previous tab (placeholderData) are not shown under the new tab's columns.
+    const rows = q.isPlaceholderData ? [] : q.data?.rows ?? [];
     const tabs = useMemo(() => TABS.map((t) => ({ ...t, count: tiles.find((x) => x.key === t.key)?.value })), [tiles]);
 
     const columns = useMemo<WorklistColumn<ProviderWorklistRow>[]>(() => {
@@ -113,12 +114,14 @@ export default function ProviderWorklistPage() {
             rowActions={rowActions}
             rowHref={(r) => chart(r, '/demographic')}
             emptyText={tab === 'patients' ? 'No inpatients list you as attending right now.' : 'Nothing waiting here.'}
-            loading={q.isFetching}
+            loading={q.isPending || q.isPlaceholderData}
+            refreshing={q.isFetching}
+            truncated={q.data?.truncated}
             error={q.error ? q.error.message : null}
             onRefresh={() => void q.refetch()}
             dataUpdatedAt={q.dataUpdatedAt}
             headerActions={
-                <Link to="/app/dashboard" className="hidden text-[11px] font-semibold text-primary hover:underline sm:inline">
+                <Link to="/app/dashboard" className="text-[11px] font-semibold text-primary hover:underline">
                     Operations board
                 </Link>
             }

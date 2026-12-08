@@ -1,5 +1,5 @@
 // @ts-check
-import { codeable, coding, instant, patientRef, SYSTEMS } from './terminology.js';
+import { coding, instant, patientRef, SYSTEMS } from './terminology.js';
 
 /**
  * @param {string | null | undefined} status

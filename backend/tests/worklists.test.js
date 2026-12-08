@@ -622,3 +622,30 @@ test('worklists: a registration-time (patient-level) consent satisfies the encou
     await pool.query(`INSERT INTO eligibility_checks (tenant_id, patient_id, insurance_slot, payer_name, status, created_by) VALUES ($1,$2,'primary','Acme Health','error',$3)`, [fx.tenant.tenantId, fx.patient.id, fx.clerk.id]);
     assert.equal(tileValue((await call('GET', '/api/worklists/front-desk', { token: fx.clerk.token })).body, 'eligibility'), 1);
 });
+
+test('worklists: lab in-progress and imaging in-progress / awaiting-read tabs populate as orders move', async () => {
+    // Collect the open lab order: it leaves "to collect" and appears under "in progress".
+    assert.equal((await call('POST', `/lab-orders/${fx.labOrder.id}/collect`, { token: fx.lab.token, body: {} })).status, 200);
+    const inProg = await call('GET', '/api/worklists/lab?status=in_progress', { token: fx.lab.token });
+    assert.ok(inProg.body.data.rows.some((x) => x.id === fx.labOrder.id && x.status === 'Collected'));
+    assert.equal(tileValue(inProg.body, 'to_collect'), 0);
+    assert.equal(tileValue(inProg.body, 'in_progress'), 1);
+    assert.ok(!(await call('GET', '/api/worklists/lab?status=to_collect', { token: fx.lab.token })).body.data.rows.some((x) => x.id === fx.labOrder.id));
+
+    // Imaging: acknowledging keeps the study in the "ordered" bucket (Scheduled); a performed study with
+    // no report sits under "awaiting read"; a final report removes it from every open tab.
+    assert.equal((await call('PUT', `/api/Radiology/order/${fx.radOrder.id}/acknowledge`, { token: fx.rn.token, body: {} })).status, 200);
+    let r = await call('GET', '/api/worklists/imaging?status=ordered', { token: fx.rad.token });
+    assert.equal(r.body.data.rows.find((x) => x.id === fx.radOrder.id)?.status, 'Scheduled');
+    await pool.query(`UPDATE radiology_orders SET status = 'In Progress', performed_at = now() WHERE id = $1`, [fx.radOrder.id]);
+    r = await call('GET', '/api/worklists/imaging?status=awaiting_read', { token: fx.rad.token });
+    assert.ok(r.body.data.rows.some((x) => x.id === fx.radOrder.id), 'performed study awaits a read');
+    assert.equal(tileValue(r.body, 'awaiting_read'), 1);
+    assert.equal(tileValue(r.body, 'in_progress'), 0, 'performed studies are not "in progress"');
+    const fin = await call('PUT', `/api/Radiology/order/${fx.radOrder.id}/result`, { token: fx.md.token, body: { impression: 'No acute intracranial abnormality.', findings: 'Normal study.', status: 'Final' } });
+    assert.ok(fin.status === 200, JSON.stringify(fin.body));
+    r = await call('GET', '/api/worklists/imaging?status=all', { token: fx.rad.token });
+    assert.ok(!r.body.data.rows.some((x) => x.id === fx.radOrder.id), 'final studies leave the open list');
+    // Payload truncation flag is present and false on small lists.
+    assert.equal(r.body.data.truncated, false);
+});

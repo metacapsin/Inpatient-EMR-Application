@@ -34,8 +34,9 @@ const chartLabOrders = (row: LabWorklistRow) => (row.patientId ? `/app/facesheet
 export default function LabWorklistPage() {
     const [status, setStatus] = useState<StatusKey>('to_collect');
     const q = useWorklist(['lab', status], () => getLabWorklist(status));
-    const tiles = q.data?.tiles ?? [];
-    const rows = q.data?.rows ?? [];
+    const tiles = useMemo(() => q.data?.tiles ?? [], [q.data?.tiles]);
+    // Rows kept from the previous tab (placeholderData) are not shown under the new tab's columns.
+    const rows = q.isPlaceholderData ? [] : q.data?.rows ?? [];
 
     const tabs = useMemo(
         () => STATUS_TABS.map((t) => ({ ...t, count: tiles.find((x) => x.key === t.key)?.value })),
@@ -98,12 +99,14 @@ export default function LabWorklistPage() {
             rowActions={rowActions}
             rowHref={chartLabOrders}
             emptyText={status === 'to_collect' ? 'No specimens waiting to be collected.' : 'Nothing in this list right now.'}
-            loading={q.isFetching}
+            loading={q.isPending || q.isPlaceholderData}
+            refreshing={q.isFetching}
+            truncated={q.data?.truncated}
             error={q.error ? q.error.message : null}
             onRefresh={() => void q.refetch()}
             dataUpdatedAt={q.dataUpdatedAt}
             headerActions={
-                <Link to="/app/inpatient/orders" className="hidden text-[11px] font-semibold text-primary hover:underline sm:inline">
+                <Link to="/app/inpatient/orders" className="text-[11px] font-semibold text-primary hover:underline">
                     Orders dashboard
                 </Link>
             }

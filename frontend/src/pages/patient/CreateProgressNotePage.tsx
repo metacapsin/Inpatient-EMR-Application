@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from '@/lib/toast';
+import { getApiErrorMessage } from '../../lib/httpError';
 import { Button } from 'primereact/button';
 import { Dropdown } from 'primereact/dropdown';
 import { InputTextarea } from 'primereact/inputtextarea';
@@ -509,13 +510,13 @@ const CreateProgressNotePage: React.FC = () => {
             if (n.noteStatus === 'Completed' || n.noteStatus === 'Marked in Error') setMode('view');
             else if (searchParams.get('mode') === 'edit' && canWrite) setMode('edit');
             else setMode('view');
-        } catch (err: any) {
-            toast.error(err?.response?.data?.message || 'Failed to load note');
+        } catch (err: unknown) {
+            toast.error(getApiErrorMessage(err, 'Failed to load note'));
             navigate(facesheetBase);
         } finally {
             setLoading(false);
         }
-    }, [noteId, navigate, facesheetBase, searchParams]);
+    }, [noteId, navigate, facesheetBase, searchParams, canWrite]);
 
     useEffect(() => {
         loadLookups();
@@ -594,8 +595,8 @@ const CreateProgressNotePage: React.FC = () => {
                 toast.success('Note updated');
                 setMode('view');
             }
-        } catch (err: any) {
-            toast.error(err?.response?.data?.message || 'Failed to save note');
+        } catch (err: unknown) {
+            toast.error(getApiErrorMessage(err, 'Failed to save note'));
         } finally {
             setSaving(false);
         }
@@ -615,8 +616,8 @@ const CreateProgressNotePage: React.FC = () => {
             await signPatientChartNote(note.id, userName);
             toast.success('Note signed');
             navigate(facesheetBase, { replace: true });
-        } catch (err: any) {
-            toast.error(err?.response?.data?.message || 'Failed to sign note');
+        } catch (err: unknown) {
+            toast.error(getApiErrorMessage(err, 'Failed to sign note'));
         } finally {
             setSaving(false);
         }

@@ -14,7 +14,8 @@ const TABS = [
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
-const SEVERITY_TONE: Record<string, 'danger' | 'warning' | 'info' | 'default'> = { critical: 'danger', high: 'danger', moderate: 'warning', low: 'info' };
+/** CDS engine vocabulary (lib/cds/schemas.js): contraindicated > major > moderate > minor. */
+const SEVERITY_TONE: Record<string, 'danger' | 'warning' | 'info' | 'default'> = { contraindicated: 'danger', major: 'danger', moderate: 'warning', minor: 'info' };
 
 const chart = (r: PharmacyQueueRow, tab: string) => (r.patientId ? `/app/facesheet/${encodeURIComponent(r.patientId)}${tab}` : null);
 const medMgmt = (r: PharmacyQueueRow, tab?: string) =>
@@ -29,8 +30,9 @@ const medMgmt = (r: PharmacyQueueRow, tab?: string) =>
 export default function PharmacyQueuePage() {
     const [tab, setTab] = useState<TabKey>('verify');
     const q = useWorklist(['pharmacy', tab], () => getPharmacyQueue(tab));
-    const tiles = q.data?.tiles ?? [];
-    const rows = q.data?.rows ?? [];
+    const tiles = useMemo(() => q.data?.tiles ?? [], [q.data?.tiles]);
+    // Rows kept from the previous tab (placeholderData) are not shown under the new tab's columns.
+    const rows = q.isPlaceholderData ? [] : q.data?.rows ?? [];
     const tabs = useMemo(() => TABS.map((t) => ({ ...t, count: tiles.find((x) => x.key === t.key)?.value })), [tiles]);
 
     const columns = useMemo<WorklistColumn<PharmacyQueueRow>[]>(() => {
@@ -78,7 +80,7 @@ export default function PharmacyQueuePage() {
             return [
                 patient,
                 { key: 'pending', header: 'Pending reconciliation', render: (r) => <span className="flex flex-wrap gap-1">{(r.pending ?? []).map((p) => <StatusChip key={p} value={p} tone="warning" />)}</span> },
-                { key: 'encounterStatus', header: 'Encounter', hideOnMobile: true, render: (r) => <span className="capitalize">{(r.encounterStatus ?? '').replace('_', ' ')}</span> },
+                { key: 'encounterStatus', header: 'Encounter', hideOnMobile: true, render: (r) => <span className="capitalize">{(r.encounterStatus ?? '').replaceAll('_', ' ')}</span> },
                 { key: 'ageMinutes', header: 'Admitted', render: (r) => <span className="tabular-nums">{formatAge(r.ageMinutes)} ago</span> },
             ];
         }
@@ -86,7 +88,7 @@ export default function PharmacyQueuePage() {
             patient,
             { key: 'medicationCount', header: 'Medications', render: (r) => `${r.medicationCount ?? 0} on list` },
             { key: 'review', header: 'Review', render: (r) => <span className="flex flex-wrap gap-1">{r.reviewedBy ? <StatusChip value={`Reviewed · ${r.reviewedBy}`} tone="success" /> : <StatusChip value="Not reviewed" tone="warning" />}{r.counsellingDone ? <StatusChip value="Counselled" tone="success" /> : <StatusChip value="Counselling due" tone="info" />}</span> },
-            { key: 'encounterStatus', header: 'Encounter', hideOnMobile: true, render: (r) => <span className="capitalize">{(r.encounterStatus ?? '').replace('_', ' ')}</span> },
+            { key: 'encounterStatus', header: 'Encounter', hideOnMobile: true, render: (r) => <span className="capitalize">{(r.encounterStatus ?? '').replaceAll('_', ' ')}</span> },
             { key: 'ageMinutes', header: 'Updated', render: (r) => <span className="tabular-nums">{formatAge(r.ageMinutes)} ago</span> },
         ];
     }, [tab]);
@@ -113,12 +115,14 @@ export default function PharmacyQueuePage() {
             rowActions={rowActions}
             rowHref={(r) => chart(r, '/medications')}
             emptyText={tab === 'verify' ? 'No medication orders waiting for verification.' : 'Nothing waiting here.'}
-            loading={q.isFetching}
+            loading={q.isPending || q.isPlaceholderData}
+            refreshing={q.isFetching}
+            truncated={q.data?.truncated}
             error={q.error ? q.error.message : null}
             onRefresh={() => void q.refetch()}
             dataUpdatedAt={q.dataUpdatedAt}
             headerActions={
-                <Link to="/app/inpatient/medication-management" className="hidden text-[11px] font-semibold text-primary hover:underline sm:inline">
+                <Link to="/app/inpatient/medication-management" className="text-[11px] font-semibold text-primary hover:underline">
                     Medication management
                 </Link>
             }

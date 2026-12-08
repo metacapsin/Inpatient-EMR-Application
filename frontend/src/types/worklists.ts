@@ -27,6 +27,8 @@ export interface WorklistRowBase extends WorklistPatientRef {
 export interface WorklistPayload<Row extends WorklistRowBase = WorklistRowBase> {
     tiles: WorklistTile[];
     rows: Row[];
+    /** True when the server stopped at its row limit (counts in `tiles` are still complete). */
+    truncated?: boolean;
 }
 
 export interface WorklistPortalLink {

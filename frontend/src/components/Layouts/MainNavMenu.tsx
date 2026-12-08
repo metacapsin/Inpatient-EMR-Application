@@ -56,7 +56,7 @@ export function MainNavMenu({ variant }: MainNavMenuProps) {
     // hospital dashboard). Roles whose portal is elsewhere still reach the operations board through
     // a separate Dashboard item when they may read it (adt.view); the four groups stay unchanged.
     const homeIsDashboard = landingRoute === '/app/dashboard';
-    const homeLabel = homeIsDashboard ? t('dashboard') : 'Home';
+    const homeLabel = homeIsDashboard ? t('dashboard') : t('home', { defaultValue: 'Home' });
     const showDashboardLink = !homeIsDashboard && can('adt.view');
     // A link shows when its tenant module is on AND the role holds one of its permission keys; a
     // dropdown whose items are all filtered out disappears entirely (RBAC Phase A).

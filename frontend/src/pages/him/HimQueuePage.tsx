@@ -32,8 +32,9 @@ function formatBytes(n: number | undefined): string {
 export default function HimQueuePage() {
     const [tab, setTab] = useState<TabKey>('unsigned');
     const q = useWorklist(['him', tab], () => getHimQueue(tab));
-    const tiles = q.data?.tiles ?? [];
-    const rows = q.data?.rows ?? [];
+    const tiles = useMemo(() => q.data?.tiles ?? [], [q.data?.tiles]);
+    // Rows kept from the previous tab (placeholderData) are not shown under the new tab's columns.
+    const rows = q.isPlaceholderData ? [] : q.data?.rows ?? [];
     const tabs = useMemo(() => TABS.map((t) => ({ ...t, count: tiles.find((x) => x.key === t.key)?.value })), [tiles]);
 
     const columns = useMemo<WorklistColumn<HimQueueRow>[]>(() => {
@@ -51,7 +52,7 @@ export default function HimQueuePage() {
                         </span>
                     ),
                 },
-                { key: 'author', header: 'Owed by', render: (r) => <span>{r.assignedProvider ?? r.author ?? '—'}{r.authorRole ? <span className="block text-[11px] capitalize text-emr-muted">{r.authorRole.replace('_', ' ')}</span> : null}</span> },
+                { key: 'author', header: 'Owed by', render: (r) => <span>{r.assignedProvider ?? r.author ?? '—'}{r.authorRole ? <span className="block text-[11px] capitalize text-emr-muted">{r.authorRole.replaceAll('_', ' ')}</span> : null}</span> },
                 { key: 'owes', header: 'Needs', hideOnMobile: true, render: (r) => <StatusChip value={r.owes ?? 'signature'} tone="warning" /> },
                 { key: 'ageMinutes', header: 'Outstanding', render: (r) => <span className={`font-semibold tabular-nums ${ageTone(r.ageMinutes, 48 * 60, 7 * 24 * 60)}`}>{formatAge(r.ageMinutes)}</span> },
             ];
@@ -68,7 +69,7 @@ export default function HimQueuePage() {
         return [
             patient,
             { key: 'missing', header: 'Missing consents', render: (r) => <span className="flex flex-wrap gap-1">{(r.missing ?? []).map((m) => <StatusChip key={m} value={m} tone="danger" />)}</span> },
-            { key: 'encounterStatus', header: 'Encounter', hideOnMobile: true, render: (r) => <span className="capitalize">{(r.encounterStatus ?? '').replace('_', ' ')}</span> },
+            { key: 'encounterStatus', header: 'Encounter', hideOnMobile: true, render: (r) => <span className="capitalize">{(r.encounterStatus ?? '').replaceAll('_', ' ')}</span> },
             { key: 'ageMinutes', header: 'Admitted', render: (r) => <span className="tabular-nums">{formatAge(r.ageMinutes)} ago</span> },
         ];
     }, [tab]);
@@ -94,12 +95,14 @@ export default function HimQueuePage() {
             rowActions={rowActions}
             rowHref={(r) => chart(r, '/documents')}
             emptyText={tab === 'unsigned' ? 'No documentation older than 48 hours is unsigned.' : tab === 'documents' ? 'Nothing uploaded yet today.' : 'Every open encounter has its required consents.'}
-            loading={q.isFetching}
+            loading={q.isPending || q.isPlaceholderData}
+            refreshing={q.isFetching}
+            truncated={q.data?.truncated}
             error={q.error ? q.error.message : null}
             onRefresh={() => void q.refetch()}
             dataUpdatedAt={q.dataUpdatedAt}
             headerActions={
-                <Link to="/app/settings?tab=auditTrail" className="hidden text-[11px] font-semibold text-primary hover:underline sm:inline">
+                <Link to="/app/settings?tab=auditTrail" className="text-[11px] font-semibold text-primary hover:underline">
                     Audit trail
                 </Link>
             }

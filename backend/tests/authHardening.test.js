@@ -167,7 +167,7 @@ test('auth hardening: logout-all revokes every refresh token and bumps token_ver
     const jarB = {};
     const t = await newTenant('logoutall');
     const loginA = await call('POST', '/login', { body: { username: t.email, password: t.password }, jar: jarA });
-    const loginB = await call('POST', '/login', { body: { username: t.email, password: t.password }, jar: jarB });
+    await call('POST', '/login', { body: { username: t.email, password: t.password }, jar: jarB });
     assert.ok(jarA.cookie && jarB.cookie);
 
     const all = await call('POST', '/auth/logout-all', { token: loginA.body.token });

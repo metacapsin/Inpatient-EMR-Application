@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from '@/lib/toast';
+import { getApiErrorMessage } from '../../lib/httpError';
 import { Button } from 'primereact/button';
 import { Dropdown } from 'primereact/dropdown';
 import { InputText } from 'primereact/inputtext';
@@ -87,8 +88,8 @@ const Notes: React.FC = () => {
             });
             setNotesList(rows);
             setFirst(0);
-        } catch (error: any) {
-            toast.error(error?.response?.data?.message || 'Failed to fetch notes');
+        } catch (error: unknown) {
+            toast.error(getApiErrorMessage(error, 'Failed to fetch notes'));
         } finally {
             setLoading(false);
         }
@@ -160,14 +161,12 @@ const Notes: React.FC = () => {
             setConfirm(null);
             setInErrorReason('');
             await loadNotes();
-        } catch (err: any) {
+        } catch (err: unknown) {
             toast.error(
-                err?.response?.data?.message ||
-                    (kind === 'markInError'
-                        ? 'Failed to mark note in error'
-                        : kind === 'restore'
-                          ? 'Failed to restore note'
-                          : 'Failed to delete note'),
+                getApiErrorMessage(
+                    err,
+                    kind === 'markInError' ? 'Failed to mark note in error' : kind === 'restore' ? 'Failed to restore note' : 'Failed to delete note',
+                ),
             );
         } finally {
             setBusyId(null);

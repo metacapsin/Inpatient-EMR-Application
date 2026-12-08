@@ -59,7 +59,7 @@ test('lib/crypto: encrypt/decrypt round-trips and rejects a tampered value', () 
     assert.equal(decryptSecret(enc), 'Bearer my-secret-token');
     assert.equal(looksEncrypted('Bearer plain-legacy-value'), false);
 
-    const [iv, tag, ct] = enc.split(':');
+    const [iv, tag] = enc.split(':');
     const tampered = [iv, tag, Buffer.from('tampered').toString('base64')].join(':');
     assert.throws(() => decryptSecret(tampered));
 });
