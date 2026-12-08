@@ -150,3 +150,46 @@ test('worklists: GET /api/worklists lists only the portals the role may open', a
     assert.deepEqual(evs.body.data, []);
 });
 
+
+// ------------------------------------------------------------------------------------ 1. lab
+test('worklists: lab — lab tech gets tiles + rows (STAT first, chart identity), tabs filter, other roles 403', async () => {
+    const r = await call('GET', '/api/worklists/lab', { token: fx.lab.token });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertPayloadShape(r.body);
+    assert.equal(tileValue(r.body, 'to_collect'), 1, 'one order still Ordered');
+    assert.equal(tileValue(r.body, 'in_progress'), 0);
+    assert.equal(tileValue(r.body, 'resulted_today'), 1, 'the critical BMP order resulted today');
+    assert.equal(tileValue(r.body, 'critical_open'), 1);
+
+    const row = r.body.data.rows.find((x) => x.id === fx.labOrder.id);
+    assert.ok(row, 'the open lab order is listed');
+    assert.equal(row.status, 'Ordered');
+    assert.equal(row.priority, 'STAT');
+    assert.deepEqual(row.tests, ['CBC', 'BMP']);
+    assert.equal(row.patientName, 'Worklist Patient');
+    assert.equal(row.mrn, fx.patient.mrn);
+    assert.equal(row.patientId, fx.patient.id);
+    assert.match(row.location, /101-A$/);
+    assert.equal(typeof row.ageMinutes, 'number');
+    assert.ok(!r.body.data.rows.some((x) => x.id === fx.labOrder2.id), 'a resulted order is not "to collect"');
+
+    const resulted = await call('GET', '/api/worklists/lab?status=resulted_today', { token: fx.lab.token });
+    assert.equal(resulted.status, 200);
+    const done = resulted.body.data.rows.find((x) => x.id === fx.labOrder2.id);
+    assert.ok(done, 'resulted-today tab lists the resulted order');
+    assert.equal(done.criticalOpen, 1, 'unacknowledged critical count rides on the row');
+    assert.ok(done.accessionNumber, 'accession number present after collection');
+
+    assert.equal((await call('GET', '/api/worklists/lab?status=bogus', { token: fx.lab.token })).status, 400);
+
+    // Admin holds every worklist key (reads), the physician / nurse / HIM / registration / EVS do not.
+    assert.equal((await call('GET', '/api/worklists/lab', { token: fx.admin.token })).status, 200);
+    for (const u of [fx.md, fx.rn, fx.him, fx.clerk, fx.rad, fx.pharm, fx.billing, fx.evs]) {
+        const d = await call('GET', '/api/worklists/lab', { token: u.token });
+        assert.equal(d.status, 403, `${u.role} must not read the lab worklist`);
+    }
+
+    // Landing route flipped with the portal.
+    const prof = await call('GET', '/auth/profile', { token: fx.lab.token });
+    assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/lab/worklist');
+});

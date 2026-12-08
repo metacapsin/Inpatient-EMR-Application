@@ -13,7 +13,7 @@ import { query } from '../db/pool.js';
 import { h, ok, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { roleHas } from '../lib/permissions.js';
-import { ageMinutes, iso, tile } from '../lib/worklists/common.js';
+import { LOCATION_COLUMNS, PRIORITY_ORDER, ageMinutes, encounterLocationJoin, iso, patientDisplay, tile } from '../lib/worklists/common.js';
 
 export const worklistsRouter = Router();
 
@@ -46,4 +46,62 @@ async function count(sql, params) {
     return (await query(sql, params)).rows[0]?.n ?? 0;
 }
 
-void z; void parse; void ageMinutes; void iso; void tile; void count; void todayStart; void requirePermission;
+
+// ------------------------------------------------------------------------------------ 1. Lab
+// GET /api/worklists/lab?status=to_collect|in_progress|resulted_today|all   (labs.worklist)
+// Rows: lab_orders joined to patient + active bed. Tiles: to collect (Ordered), in progress
+// (Collected / In Progress), resulted today, critical unacknowledged results. Every action on the
+// page links to the chart's Lab Orders tab where collect / result / flag already live.
+const LAB_STATUS_WHERE = {
+    to_collect: `lo.order_status = 'Ordered'`,
+    in_progress: `lo.order_status IN ('Collected', 'In Progress')`,
+    resulted_today: `lo.order_status = 'Resulted' AND lo.resulted_at >= ${todayStart}`,
+    all: `lo.order_status IN ('Ordered', 'Collected', 'In Progress')`,
+};
+
+worklistsRouter.get('/api/worklists/lab', requirePermission('labs.worklist'), h(async (req, res) => {
+    const q = parse(z.object({ status: z.enum(['to_collect', 'in_progress', 'resulted_today', 'all']).default('to_collect') }), req.query);
+    const t = req.user.tenantId;
+    const [toCollect, inProgress, resultedToday, criticalOpen] = await Promise.all([
+        count(`SELECT count(*)::int AS n FROM lab_orders lo WHERE lo.tenant_id = $1 AND ${LAB_STATUS_WHERE.to_collect}`, [t]),
+        count(`SELECT count(*)::int AS n FROM lab_orders lo WHERE lo.tenant_id = $1 AND ${LAB_STATUS_WHERE.in_progress}`, [t]),
+        count(`SELECT count(*)::int AS n FROM lab_orders lo WHERE lo.tenant_id = $1 AND ${LAB_STATUS_WHERE.resulted_today}`, [t]),
+        count(`SELECT count(*)::int AS n FROM lab_results lr WHERE lr.tenant_id = $1 AND lr.is_critical AND lr.acknowledged_at IS NULL`, [t]),
+    ]);
+    const r = await query(
+        `SELECT lo.id, lo.patient_id, lo.encounter_id, lo.order_status, lo.priority, lo.lab_tests, lo.accession_number,
+                lo.ordering_provider_name, lo.created_at, lo.collected_at, lo.resulted_at,
+                p.first_name, p.last_name, p.mrn,
+                ${LOCATION_COLUMNS},
+                (SELECT count(*)::int FROM lab_results lr WHERE lr.lab_order_id = lo.id AND lr.is_critical AND lr.acknowledged_at IS NULL) AS critical_open
+         FROM lab_orders lo
+         JOIN patients p ON p.id = lo.patient_id
+         ${encounterLocationJoin('COALESCE(lo.encounter_id, (SELECT e2.id FROM encounters e2 WHERE e2.patient_id = lo.patient_id AND e2.status <> \'discharged\' ORDER BY e2.admitted_at DESC LIMIT 1))')}
+         WHERE lo.tenant_id = $1 AND ${LAB_STATUS_WHERE[q.status]}
+         ORDER BY ${PRIORITY_ORDER('lo.priority')}, lo.created_at ASC
+         LIMIT 500`,
+        [t],
+    );
+    ok(res, {
+        tiles: [
+            tile('to_collect', 'To collect', toCollect, toCollect ? 'warning' : undefined),
+            tile('in_progress', 'In progress', inProgress, 'info'),
+            tile('resulted_today', 'Resulted today', resultedToday, 'success'),
+            tile('critical_open', 'Critical unacknowledged', criticalOpen, criticalOpen ? 'danger' : undefined),
+        ],
+        rows: r.rows.map((x) => ({
+            id: x.id,
+            ...patientDisplay(req, x),
+            status: x.order_status,
+            priority: x.priority,
+            tests: Array.isArray(x.lab_tests) ? x.lab_tests.map((lt) => lt?.name ?? lt?.code ?? '').filter(Boolean) : [],
+            accessionNumber: x.accession_number ?? null,
+            orderedBy: x.ordering_provider_name ?? null,
+            orderedAt: iso(x.created_at),
+            collectedAt: iso(x.collected_at),
+            resultedAt: iso(x.resulted_at),
+            ageMinutes: ageMinutes(x.order_status === 'Resulted' ? x.resulted_at : x.created_at),
+            criticalOpen: x.critical_open ?? 0,
+        })),
+    });
+}));

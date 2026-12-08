@@ -36,6 +36,7 @@ const AddAppointment = lazy(() => import('../pages/appointments/AddAppointment')
 const Settings = lazy(() => import('../pages/Settings'));
 const FacilitySettingsPage = lazy(() => import('../modules/settings/facility/FacilitySettingsPage'));
 const EVSQueuePage = lazy(() => import('../pages/operations/EVSQueuePage'));
+const LabWorklistPage = lazy(() => import('../pages/lab/LabWorklistPage'));
 const InfectionDashboardPage = lazy(() => import('../pages/quality/InfectionDashboardPage'));
 const QualityMeasuresPage = lazy(() => import('../pages/reports/QualityMeasuresPage'));
 const Demographic = lazy(() => import('../pages/patient/Demographic'));
@@ -263,6 +264,12 @@ const routes = [
     {
         path: '/app/operations/evs-queue',
         element: guard(<EVSQueuePage />, 'evs.queue.view'),
+        layout: 'default' as const,
+    },
+    // RBAC Phase B department portals (one route per portal; each gated like its endpoint).
+    {
+        path: '/app/lab/worklist',
+        element: guard(<LabWorklistPage />, 'labs.worklist'),
         layout: 'default' as const,
     },
     {
