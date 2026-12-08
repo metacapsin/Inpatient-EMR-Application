@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/accordion";
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import api, { patientAPI, commonAPI, settingsAPI } from '@/services/api';
 import { persistAuthPair } from '@/services/auth-tokens';
 import { HealthIntakeForm } from '@/components/auth/HealthIntakeForm';

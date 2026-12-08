@@ -2,7 +2,7 @@
 // @ts-nocheck - react-i18next children type conflicts with multiple JSX children in this file
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { format } from 'date-fns';
 import { usePatientId } from '../../hooks/usePatientId';
 import { chronicDashboardAPI } from '../../services/healthMonitoringService';

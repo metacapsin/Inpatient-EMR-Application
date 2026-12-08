@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { format, subDays, subMonths } from 'date-fns';
 import { FaChartLine, FaHeartbeat, FaWeight, FaThermometerHalf, FaTint } from 'react-icons/fa';
 import { usePatientId } from '../../hooks/usePatientId';

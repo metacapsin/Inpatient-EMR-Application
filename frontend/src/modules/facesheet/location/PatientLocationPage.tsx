@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { BedDouble, MapPin } from 'lucide-react';
 import { usePatientId } from '../../../hooks/usePatientId';
 import { useIsFacesheetChart } from '../../../hooks/useFacesheetChartLayout';

@@ -13,6 +13,7 @@ import { FacesheetEmptyState } from '../../components/facesheet/FacesheetEmptySt
 import { FacesheetChartNav } from '../../components/Layouts/FacesheetChartNav';
 import { isFacesheetModuleAllowed, visibleFacesheetModules } from '../../facesheet/facesheetModules';
 import { usePermissions } from '../../auth/usePermissions';
+import PermissionGuard from '../../components/auth/PermissionGuard';
 
 const Demographic = lazy(() => import('../patient/Demographic'));
 const Vitals = lazy(() => import('../patient/Vitals'));
@@ -26,6 +27,7 @@ const Labs = lazy(() => import('../patient/Labs'));
 const LabOrders = lazy(() => import('../patient/LabOrders'));
 const Documents = lazy(() => import('../patient/Documents'));
 const Notes = lazy(() => import('../patient/Notes'));
+const CreateProgressNotePage = lazy(() => import('../patient/CreateProgressNotePage'));
 const PreventiveScreening = lazy(() => import('../patient/PreventiveScreening'));
 const VisitorsContacts = lazy(() => import('../patient/VisitorsContacts'));
 const PatientLocation = lazy(() => import('../patient/PatientLocation'));
@@ -172,6 +174,17 @@ const FacesheetPage = () => {
                         {allowed('documents') ? <Route path="documents" element={<Documents />} /> : null}
                         {allowed('consents') ? <Route path="consents" element={<Consents />} /> : null}
                         {allowed('notes') ? <Route path="notes" element={<Notes />} /> : null}
+                        {allowed('notes') ? (
+                            <Route
+                                path="notes/create"
+                                element={
+                                    <PermissionGuard permission="chartnotes.write">
+                                        <CreateProgressNotePage />
+                                    </PermissionGuard>
+                                }
+                            />
+                        ) : null}
+                        {allowed('notes') ? <Route path="notes/:noteId" element={<CreateProgressNotePage />} /> : null}
                         {allowed('preventive-screening') ? <Route path="preventive-screening" element={<PreventiveScreening />} /> : null}
                         {allowed('visitors-contacts') ? <Route path="visitors-contacts" element={<VisitorsContacts />} /> : null}
                         <Route path="*" element={<Navigate to={firstTab} replace />} />

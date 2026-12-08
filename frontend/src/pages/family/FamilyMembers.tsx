@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useSelector } from 'react-redux';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Search, UserPlus, Users, Phone, Mail, Calendar, Hash } from 'lucide-react';
 import { patientSubscriptionAPI } from '../../services/api';
 import type { FamilyMemberData } from '../../types/family';

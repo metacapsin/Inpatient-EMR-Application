@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Plus, Trash2 } from 'lucide-react';
 import { SettingsCardHeader } from './SettingsCardHeader';
 import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';

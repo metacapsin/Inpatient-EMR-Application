@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { History, ShieldCheck } from 'lucide-react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import {
     SERVICE_TYPE_OPTIONS,
     checkInlineEligibility,

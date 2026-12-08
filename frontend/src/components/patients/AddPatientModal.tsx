@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { Link } from 'react-router-dom';
 import { createPatient, type PatientRegistrationPayload } from '../../services/patient.service';
 

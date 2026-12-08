@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { FaUser, FaClipboardList, FaPlus, FaTimes } from '../../lib/fa-icons';
 import { Pencil, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';

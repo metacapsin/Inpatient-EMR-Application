@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { format } from 'date-fns';
 import { Ban, CheckCircle2, RotateCcw, Trash2 } from 'lucide-react';
 import { patientDataAPI } from '../../services/api';

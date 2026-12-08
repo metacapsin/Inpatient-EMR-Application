@@ -1,6 +1,6 @@
 import { forwardRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { ShieldCheck, ShieldOff, LogOut } from 'lucide-react';
 import { SettingsCardHeader } from './SettingsCardHeader';
 import { settingsFieldLabelClass, settingsGhostButtonClass, settingsSecondaryCardClass } from '../../../styles/settingsPageClasses';

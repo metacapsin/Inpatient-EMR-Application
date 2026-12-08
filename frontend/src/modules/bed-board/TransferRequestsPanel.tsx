@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { ArrowRightLeft } from 'lucide-react';
 import type { LiveBedBoardRow } from '../../types/liveBedBoard';
 import { PriorityChip } from '../../components/adt/TransferRequestForm';

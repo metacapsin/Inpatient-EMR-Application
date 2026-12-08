@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { format } from 'date-fns';
 import { Ban, CheckCircle2, Pencil, RotateCcw, XCircle } from 'lucide-react';
 import { usePatientId } from '../../hooks/usePatientId';

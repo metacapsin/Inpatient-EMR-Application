@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { getPatientToken, patientAuthAPI, patientOAuthAPI } from '../../services/patientApi';
 import { SCOPE_LABELS } from '../../types/patientAccess';
 

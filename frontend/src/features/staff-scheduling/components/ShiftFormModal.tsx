@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { AppModal } from '../../../components/shared/AppModal';
 import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
 import NewDropdown from '../../../components/ui/NewDropdown';

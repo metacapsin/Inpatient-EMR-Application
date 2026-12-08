@@ -480,6 +480,16 @@ const authSlice = createSlice({
             })
             .addCase(bootstrapAuth.rejected, (state) => {
                 state.bootstrapped = true;
+                state.token = null;
+                state.user = null;
+                state.role = null;
+                state.patientData = null;
+                clearStoredTokens();
+                localStorage.removeItem('token');
+                localStorage.removeItem('refreshToken');
+                localStorage.removeItem('role');
+                localStorage.removeItem('user');
+                localStorage.removeItem('patientData');
             })
             .addCase(registerUser.pending, (state) => {
                 state.loading = true;

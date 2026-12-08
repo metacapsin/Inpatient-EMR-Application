@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { FaCheckCircle as FaCheck, FaFlask, FaPlus, FaVial } from 'react-icons/fa';
 import {
     acknowledgeResult,

@@ -3,7 +3,7 @@ import { MockFlagBanner } from '../../components/shared/MockFlagBanner';
 import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { ClipboardList, Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { IRootState } from '../../store';
 import { usePermissions } from '../../auth/usePermissions';
 import { tenantIdFromUser } from '../../features/consent/utils/consentLinks';

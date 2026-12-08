@@ -9,7 +9,7 @@ import { DEFAULT_CODE_EVENT_UNIT_ID } from '../features/code-event/config/codeEv
 import { useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { Activity } from 'lucide-react';
 import { FaClipboardList } from 'react-icons/fa';
 import { IpdAlertsStrip } from '../components/ipd/IpdAlertsStrip';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { IRootState } from '../../../store';
 import { AppModal } from '../../../components/shared/AppModal';
 import AppButton from '../../../components/ui/AppButton';

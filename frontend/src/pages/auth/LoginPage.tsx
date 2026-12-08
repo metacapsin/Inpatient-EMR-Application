@@ -4,7 +4,7 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Mail, Lock, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { loginUser, verifyMfaCode } from '../../store/authSlice';
 import type { AppDispatch, IRootState } from '../../store';

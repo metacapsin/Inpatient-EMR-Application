@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNowStrict, parseISO } from 'date-fns';
 import { Clock3 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { LabeledDropdown } from '../shared/LabeledDropdown';
 import { PlacementWarningsBanner } from './PlacementWarningsBanner';
 import { invalidateAdtSurfaces } from '../../lib/adtInvalidate';

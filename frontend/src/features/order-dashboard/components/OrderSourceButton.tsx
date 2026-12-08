@@ -1,6 +1,6 @@
 import { ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { UnifiedOrderRow } from '../../../types/unifiedOrders';
 import {
     buildOrderSourceHref,
