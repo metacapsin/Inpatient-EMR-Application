@@ -61,7 +61,7 @@ export function UnitOverviewSection({ unitId, onUnitChange }: Props) {
                     <Link to="/app/bed-board" className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
                         <BedDouble className="h-3.5 w-3.5" aria-hidden /> Bed board
                     </Link>
-                    <Link to="/app/bed-board?tab=transfers" className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
+                    <Link to="/app/bed-board?tab=requests" className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
                         <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden /> Transfer queue
                     </Link>
                     <Link to="/app/operations/evs-queue" className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">

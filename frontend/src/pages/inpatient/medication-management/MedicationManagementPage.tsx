@@ -16,6 +16,7 @@ import type { IRootState } from '../../../store';
 import { selectAdtEncounter } from '../../../store/adtEncounterSlice';
 
 type TabId = 'mar' | 'prn' | 'reconciliation' | 'pharmacy' | 'discharge';
+const TAB_IDS: readonly TabId[] = ['mar', 'prn', 'reconciliation', 'pharmacy', 'discharge'];
 
 function displayStaffName(): string {
     try {
@@ -43,7 +44,9 @@ export default function MedicationManagementPage() {
     const patientId = searchParams.get('patientId') || '';
     const encounterId = searchParams.get('encounterId') || '';
 
-    const [tab, setTab] = useState<TabId>('mar');
+    // Deep links from the pharmacy queue / nursing worklist carry ?tab=; fall back to the MAR.
+    const tabParam = searchParams.get('tab');
+    const [tab, setTab] = useState<TabId>(TAB_IDS.includes(tabParam as TabId) ? (tabParam as TabId) : 'mar');
     const [patients, setPatients] = useState<PatientListItem[]>([]);
     const [patientsLoading, setPatientsLoading] = useState(false);
     const [encounters, setEncounters] = useState<ActiveEncounterRow[]>([]);

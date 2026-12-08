@@ -403,7 +403,7 @@ const Notes: React.FC = () => {
                                                             onClick={() => openConfirm('restore', note)}
                                                         />
                                                     )}
-                                                    {note.noteStatus !== 'Completed' ? (
+                                                    {note.noteStatus === 'In Draft' && !note.providerSigned ? (
                                                         <Button
                                                             type="button"
                                                             size="small"

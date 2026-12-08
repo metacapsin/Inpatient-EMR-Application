@@ -30,6 +30,9 @@ export const config = {
         .map((s) => s.trim())
         .filter(Boolean),
     databaseUrl: required('DATABASE_URL'),
+    /** IANA zone the hospital runs on. Drives the DB session TimeZone (so CURRENT_DATE / date_trunc('day')
+     *  mean the facility's day) and the shift clock in lib/criticalNotify.js. Defaults to the host zone. */
+    facilityTimezone: process.env.FACILITY_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     // SEC-12: TLS to Postgres. Required in production (DATABASE_SSL=disable is the explicit, logged
     // opt-out for a provider that truly doesn't support it); off by default outside production since
     // local/CI Postgres isn't TLS-configured. DATABASE_SSL_REJECT_UNAUTHORIZED=false is the escape

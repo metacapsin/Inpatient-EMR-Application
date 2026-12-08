@@ -99,7 +99,7 @@ export default function HimQueuePage() {
             onRefresh={() => void q.refetch()}
             dataUpdatedAt={q.dataUpdatedAt}
             headerActions={
-                <Link to="/app/settings?section=audit" className="hidden text-[11px] font-semibold text-primary hover:underline sm:inline">
+                <Link to="/app/settings?tab=auditTrail" className="hidden text-[11px] font-semibold text-primary hover:underline sm:inline">
                     Audit trail
                 </Link>
             }

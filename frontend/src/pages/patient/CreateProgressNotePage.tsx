@@ -290,12 +290,17 @@ function displayName(user: { name?: string; firstName?: string; lastName?: strin
     return user.username || user.email || 'Provider';
 }
 
+/** Local calendar date as yyyy-MM-dd (never via toISOString, which is UTC and shifts evenings to tomorrow). */
+function localYmd(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function toInputDate(value?: string): string {
-    if (!value) return new Date().toISOString().slice(0, 10);
+    if (!value) return localYmd(new Date());
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
     const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
-    return d.toISOString().slice(0, 10);
+    if (Number.isNaN(d.getTime())) return localYmd(new Date());
+    return localYmd(d);
 }
 
 const CreateProgressNotePage: React.FC = () => {
@@ -310,10 +315,15 @@ const CreateProgressNotePage: React.FC = () => {
     const allowedNoteTypes = useMemo(() => chartNoteTypesForPermissions(permissions), [permissions]);
     const { moduleSurfaceClass } = useFacesheetChartLayout();
 
-    const initialMode: Mode = noteId ? (searchParams.get('mode') === 'edit' ? 'edit' : 'view') : 'create';
+    const canWrite = can('chartnotes.write');
+    // ?mode=edit only unlocks the form for roles that can save it (otherwise typed work would be lost).
+    const initialMode: Mode = noteId ? (searchParams.get('mode') === 'edit' && canWrite ? 'edit' : 'view') : 'create';
     const typeFromQuery = searchParams.get('notesType') || '';
+    // Default to a type the caller's lane can actually save (a clerk's first type is Office Form).
     const initialNotesType: Phase1NoteType =
-        isPhase1NoteType(typeFromQuery) ? typeFromQuery : PROGRESS_NOTE_TYPE;
+        isPhase1NoteType(typeFromQuery) && (allowedNoteTypes as readonly string[]).includes(typeFromQuery)
+            ? typeFromQuery
+            : allowedNoteTypes[0] ?? PROGRESS_NOTE_TYPE;
     const [mode, setMode] = useState<Mode>(initialMode);
     const [loading, setLoading] = useState(Boolean(noteId));
     const [saving, setSaving] = useState(false);
@@ -497,7 +507,7 @@ const CreateProgressNotePage: React.FC = () => {
             }
             if (n.notesType === G_CODES_NOTE_TYPE) setGCodesData(mergeGCodesPayload(n.structuredPayload));
             if (n.noteStatus === 'Completed' || n.noteStatus === 'Marked in Error') setMode('view');
-            else if (searchParams.get('mode') === 'edit') setMode('edit');
+            else if (searchParams.get('mode') === 'edit' && canWrite) setMode('edit');
             else setMode('view');
         } catch (err: any) {
             toast.error(err?.response?.data?.message || 'Failed to load note');

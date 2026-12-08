@@ -34,10 +34,10 @@ function SafetyBadges({ row }: { row: ImagingWorklistRow }) {
     const items: { key: string; label: string; tone: 'danger' | 'warning' | 'info'; icon: typeof AlertTriangle }[] = [];
     if (row.contrastAllergy === 'confirmed') items.push({ key: 'ca', label: 'Contrast allergy', tone: 'danger', icon: AlertTriangle });
     else if (row.contrastAllergy === 'unknown' && row.contrast && row.contrast !== 'none') items.push({ key: 'ca', label: 'Allergy unknown', tone: 'warning', icon: AlertTriangle });
-    const preg = (row.pregnancyStatus ?? '').toLowerCase();
-    if (preg && preg !== 'not_applicable' && preg !== 'n/a' && preg !== 'negative' && preg !== 'not pregnant') {
-        items.push({ key: 'pg', label: `Pregnancy: ${row.pregnancyStatus}`, tone: preg.includes('pregnant') || preg === 'positive' ? 'danger' : 'warning', icon: Baby });
-    }
+    // Stored values come from PREGNANCY_STATUS_OPTIONS: 'Not applicable' | 'Unknown' | 'No' | 'Yes'.
+    const preg = (row.pregnancyStatus ?? '').trim().toLowerCase();
+    if (preg === 'yes') items.push({ key: 'pg', label: 'Pregnant', tone: 'danger', icon: Baby });
+    else if (preg === 'unknown') items.push({ key: 'pg', label: 'Pregnancy unknown', tone: 'warning', icon: Baby });
     if (row.criticalOpen) items.push({ key: 'cr', label: 'Critical not communicated', tone: 'danger', icon: AlertTriangle });
     if (!items.length) return <span className="text-emr-muted">—</span>;
     return (

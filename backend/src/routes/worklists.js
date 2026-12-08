@@ -60,7 +60,7 @@ const LAB_STATUS_WHERE = {
     to_collect: `lo.order_status = 'Ordered'`,
     in_progress: `lo.order_status IN ('Collected', 'In Progress')`,
     resulted_today: `lo.order_status = 'Resulted' AND lo.resulted_at >= ${todayStart}`,
-    all: `lo.order_status IN ('Ordered', 'Collected', 'In Progress')`,
+    all: `lo.order_status IN ('Ordered', 'Collected', 'In Progress')`, // "all open" — resulted / cancelled excluded
 };
 
 worklistsRouter.get('/api/worklists/lab', requirePermission('labs.worklist'), h(async (req, res) => {
@@ -555,8 +555,13 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
     const [toVerify, alerts, medrecDraft, medrecMissing, dischargeLists] = await Promise.all([
         count(`SELECT count(*)::int AS n FROM orders o WHERE o.tenant_id = $1 AND ${PHARM_VERIFY_WHERE}`, [t]),
         count(`SELECT count(*)::int AS n FROM cds_alerts ca WHERE ca.tenant_id = $1 AND ${PHARM_ALERT_WHERE}`, [t]),
-        count(`SELECT count(*)::int AS n FROM medication_reconciliations mr JOIN encounters e ON e.id = mr.encounter_id WHERE mr.tenant_id = $1 AND mr.status = 'draft' AND e.status <> 'discharged'`, [t]),
-        count(`SELECT count(*)::int AS n FROM encounters e WHERE e.tenant_id = $1 AND e.status <> 'discharged' AND NOT EXISTS (SELECT 1 FROM medication_reconciliations mr WHERE mr.encounter_id = e.id AND mr.type = 'admission')`, [t]),
+        count(
+            `SELECT count(*)::int AS n FROM encounters e WHERE e.tenant_id = $1 AND e.status <> 'discharged'
+               AND (EXISTS (SELECT 1 FROM medication_reconciliations mr WHERE mr.encounter_id = e.id AND mr.status = 'draft')
+                    OR NOT EXISTS (SELECT 1 FROM medication_reconciliations mr WHERE mr.encounter_id = e.id AND mr.type = 'admission'))`,
+            [t],
+        ),
+        Promise.resolve(0),
         count(`SELECT count(*)::int AS n FROM discharge_medications dm JOIN encounters e ON e.id = dm.encounter_id WHERE dm.tenant_id = $1 AND e.status <> 'discharged'`, [t]),
     ]);
 
@@ -606,7 +611,7 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
              LEFT JOIN users ou ON ou.id = ca.overridden_by
              ${activeLocationJoin('ca')}
              WHERE ca.tenant_id = $1 AND ${PHARM_ALERT_WHERE}
-             ORDER BY CASE ca.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'moderate' THEN 2 ELSE 3 END, ca.created_at DESC
+             ORDER BY CASE ca.severity WHEN 'contraindicated' THEN 0 WHEN 'major' THEN 1 WHEN 'moderate' THEN 2 WHEN 'minor' THEN 3 ELSE 4 END, ca.created_at DESC
              LIMIT 500`,
             [t],
         );
@@ -701,10 +706,13 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
 const UNSIGNED_CLINICAL = `cn.status = 'draft' AND cn.created_at < now() - interval '48 hours'`;
 const UNSIGNED_CHART = `pcn.note_status = 'In Draft' AND pcn.status = TRUE AND pcn.created_at < now() - interval '48 hours'`;
 const DOCS_TODAY = `pd.deleted_at IS NULL AND pd.created_at >= ${todayStart}`;
-const MISSING_CONSENT = `e.status <> 'discharged' AND EXISTS (
-    SELECT 1 FROM unnest($2::text[]) req(consent_type)
-    WHERE NOT EXISTS (SELECT 1 FROM consents c WHERE c.tenant_id = e.tenant_id AND c.encounter_id = e.id AND c.consent_type = req.consent_type
-                      AND c.status = 'Signed' AND (c.expiry_date IS NULL OR c.expiry_date >= CURRENT_DATE)))`;
+/** A required consent is satisfied by a signed, unexpired row on the encounter OR a patient-level
+ *  (registration-time, encounter_id NULL) row for the same patient — see routes/consent.js. */
+const CONSENT_SATISFIED = `EXISTS (SELECT 1 FROM consents c WHERE c.tenant_id = e.tenant_id AND c.consent_type = req.consent_type
+                      AND (c.encounter_id = e.id OR (c.encounter_id IS NULL AND c.patient_id = e.patient_id))
+                      AND c.status = 'Signed' AND (c.expiry_date IS NULL OR c.expiry_date >= CURRENT_DATE))`;
+const MISSING_CONSENT = `e.status <> 'discharged' AND EXISTS (SELECT 1 FROM unnest($2::text[]) req(consent_type) WHERE NOT ${CONSENT_SATISFIED})`;
+const MISSING_CONSENT_LIST = `(SELECT array_agg(req.consent_type ORDER BY req.consent_type) FROM unnest($2::text[]) req(consent_type) WHERE NOT ${CONSENT_SATISFIED})`;
 
 worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'), h(async (req, res) => {
     const q = parse(z.object({ tab: z.enum(['unsigned', 'documents', 'consents']).default('unsigned') }), req.query);
@@ -786,9 +794,7 @@ worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'),
         const r = await query(
             `SELECT e.id AS encounter_id, e.patient_id, e.admitted_at, e.status AS encounter_status,
                     p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS},
-                    (SELECT array_agg(req.consent_type ORDER BY req.consent_type) FROM unnest($2::text[]) req(consent_type)
-                      WHERE NOT EXISTS (SELECT 1 FROM consents c WHERE c.tenant_id = e.tenant_id AND c.encounter_id = e.id AND c.consent_type = req.consent_type
-                                        AND c.status = 'Signed' AND (c.expiry_date IS NULL OR c.expiry_date >= CURRENT_DATE))) AS missing
+                    ${MISSING_CONSENT_LIST} AS missing
              FROM encounters e
              JOIN patients p ON p.id = e.patient_id
              LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
@@ -829,7 +835,7 @@ const ELIG_PENDING_FROM = `
     WHERE p.tenant_id = $1 AND p.is_active
       AND (EXISTS (SELECT 1 FROM encounters e WHERE e.patient_id = p.id AND e.status <> 'discharged')
            OR EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND ${APPTS_TODAY}))
-      AND NOT EXISTS (SELECT 1 FROM eligibility_checks ec WHERE ec.patient_id = p.id AND ec.checked_at >= now() - interval '30 days')`;
+      AND NOT EXISTS (SELECT 1 FROM eligibility_checks ec WHERE ec.patient_id = p.id AND ec.checked_at >= now() - interval '30 days' AND coalesce(ec.status, '') NOT IN ('error', 'skipped'))`;
 
 worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.register'), h(async (req, res) => {
     const q = parse(z.object({ tab: z.enum(['admissions', 'appointments', 'eligibility', 'consents']).default('admissions') }), req.query);
@@ -848,8 +854,7 @@ worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.reg
             `SELECT e.id AS encounter_id, e.patient_id, e.admitted_at, e.admission_type, e.source_of_admission, e.status AS encounter_status, e.diagnosis,
                     p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS},
                     au.first_name || ' ' || au.last_name AS attending_name,
-                    (SELECT count(*)::int FROM unnest($2::text[]) req(consent_type)
-                      WHERE NOT EXISTS (SELECT 1 FROM consents c WHERE c.tenant_id = e.tenant_id AND c.encounter_id = e.id AND c.consent_type = req.consent_type AND c.status = 'Signed')) AS consents_missing
+                    coalesce(array_length(${MISSING_CONSENT_LIST}, 1), 0) AS consents_missing
              FROM encounters e
              JOIN patients p ON p.id = e.patient_id
              LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
@@ -867,6 +872,7 @@ worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.reg
     } else if (q.tab === 'appointments') {
         const r = await query(
             `SELECT a.id, a.patient_id, a.start_date, a.start_time, a.duration, a.status, a.visit_mode, a.visit_reason_msg, a.room_number,
+                    EXTRACT(EPOCH FROM (now() - (a.start_date + a.start_time))) / 60 AS minutes_from_start,
                     pu.first_name || ' ' || pu.last_name AS provider_name, vt.visit_reason_name, sl.name AS location_name,
                     p.first_name, p.last_name, p.mrn, p.mobile_phone,
                     NULL::text AS ward_name, NULL::text AS ward_id, NULL::text AS room_number_unused, NULL::text AS bed_label, NULL::text AS bed_id, NULL::text AS encounter_id
@@ -880,8 +886,7 @@ worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.reg
             [t],
         );
         rows = r.rows.map((x) => {
-            const startAt = x.start_date && x.start_time ? new Date(`${String(x.start_date).slice(0, 10)}T${x.start_time}`) : null;
-            const sinceStart = startAt ? Math.floor((Date.now() - startAt.getTime()) / 60000) : null;
+            const sinceStart = x.minutes_from_start === null || x.minutes_from_start === undefined ? null : Math.floor(Number(x.minutes_from_start));
             return {
                 id: x.id, kind: 'appointment',
                 ...patientDisplay(req, { ...x, room_number: null }),
@@ -914,9 +919,7 @@ worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.reg
         const r = await query(
             `SELECT e.id AS encounter_id, e.patient_id, e.admitted_at, e.status AS encounter_status,
                     p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS},
-                    (SELECT array_agg(req.consent_type ORDER BY req.consent_type) FROM unnest($2::text[]) req(consent_type)
-                      WHERE NOT EXISTS (SELECT 1 FROM consents c WHERE c.tenant_id = e.tenant_id AND c.encounter_id = e.id AND c.consent_type = req.consent_type
-                                        AND c.status = 'Signed' AND (c.expiry_date IS NULL OR c.expiry_date >= CURRENT_DATE))) AS missing
+                    ${MISSING_CONSENT_LIST} AS missing
              FROM encounters e
              JOIN patients p ON p.id = e.patient_id
              LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id

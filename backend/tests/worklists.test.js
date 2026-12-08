@@ -386,7 +386,7 @@ test('worklists: pharmacy — pharmacist sees orders to verify / overridden aler
     // One overridden interaction alert on the medication order (fixture row — CDS rule setup is out of scope here).
     await pool.query(
         `INSERT INTO cds_alerts (tenant_id, patient_id, context_type, context_id, rule_id, severity, message, outcome, overridden_by, override_reason)
-         VALUES ($1,$2,'cpoe_order',$3,NULL,'high','Ceftriaxone + calcium: precipitation risk','overridden',$4,'Benefit outweighs risk')`,
+         VALUES ($1,$2,'cpoe_order',$3,NULL,'major','Ceftriaxone + calcium: precipitation risk','overridden',$4,'Benefit outweighs risk')`,
         [t, fx.patient.id, fx.medOrder.id, fx.md.id],
     );
     // A discharge medication list on the second encounter.
@@ -415,7 +415,7 @@ test('worklists: pharmacy — pharmacist sees orders to verify / overridden aler
 
     const alerts = await call('GET', '/api/worklists/pharmacy?tab=alerts', { token: fx.pharm.token });
     assert.equal(alerts.body.data.rows.length, 1);
-    assert.equal(alerts.body.data.rows[0].severity, 'high');
+    assert.equal(alerts.body.data.rows[0].severity, 'major');
     assert.equal(alerts.body.data.rows[0].overriddenBy, fx.md.name);
     assert.equal(alerts.body.data.rows[0].overrideReason, 'Benefit outweighs risk');
 
@@ -573,4 +573,52 @@ test('worklists: every seeded role lands on its portal or existing page (Accept 
     const bm = await call('GET', '/api/worklists/unit', { token: users.bed_manager.token });
     assert.equal(bm.status, 200);
     assert.ok(bm.body.data.rows.some((x) => x.patientName), 'bed manager (patients.view) sees names on the unit view');
+});
+
+// ----------------------------------------------------------------- review fixes (2026-12-08)
+test('worklists: tenant isolation — a second tenant sees none of the fixture rows on any portal', async () => {
+    const t2 = await newTenant('wlIso');
+    const u = {
+        lab: await addUser(t2, 'labIso', 'lab_tech'), rad: await addUser(t2, 'radIso', 'radiology_tech'), md: await addUser(t2, 'mdIso', 'physician'),
+        rn: await addUser(t2, 'rnIso', 'nurse'), charge: await addUser(t2, 'chIso', 'charge_nurse'), pharm: await addUser(t2, 'rxIso', 'pharmacist'),
+        him: await addUser(t2, 'himIso', 'him'), clerk: await addUser(t2, 'regIso', 'staff'),
+    };
+    const zero = async (path, token) => {
+        const r = await call('GET', path, { token });
+        assert.equal(r.status, 200, path);
+        assert.deepEqual(r.body.data.rows, [], `${path} must be empty for another tenant`);
+        for (const tl of r.body.data.tiles) assert.equal(tl.value, 0, `${path} tile ${tl.key}`);
+    };
+    await zero('/api/worklists/lab?status=all', u.lab.token);
+    await zero('/api/worklists/lab?status=resulted_today', u.lab.token);
+    await zero('/api/worklists/imaging?status=all', u.rad.token);
+    for (const tab of ['patients', 'notes', 'results', 'cosign']) await zero(`/api/worklists/provider?tab=${tab}`, u.md.token);
+    await zero('/api/worklists/nursing', u.rn.token);
+    // Unit view with the other tenant's ward id is ignored (falls back to own wards: none).
+    const unit = await call('GET', `/api/worklists/unit?wardId=${fx.ward.id}`, { token: u.charge.token });
+    assert.equal(unit.status, 200);
+    assert.deepEqual(unit.body.data.rows, []);
+    assert.notEqual(unit.body.data.ward?.id, fx.ward.id);
+    for (const tab of ['verify', 'alerts', 'medrec', 'discharge']) await zero(`/api/worklists/pharmacy?tab=${tab}`, u.pharm.token);
+    for (const tab of ['unsigned', 'documents', 'consents']) await zero(`/api/worklists/him?tab=${tab}`, u.him.token);
+    for (const tab of ['admissions', 'appointments', 'eligibility', 'consents']) await zero(`/api/worklists/front-desk?tab=${tab}`, u.clerk.token);
+    // Unauthenticated callers are refused outright.
+    assert.equal((await call('GET', '/api/worklists/lab')).status, 401);
+});
+
+test('worklists: a registration-time (patient-level) consent satisfies the encounter requirement for HIM and front desk', async () => {
+    // Encounter 2 is missing both consents. Sign them at patient level (no encounterId), as the front desk does at registration.
+    for (const consentType of ['General Treatment', 'HIPAA NPP']) {
+        const c = await call('POST', '/api/Consent/create', { token: fx.clerk.token, body: { patientId: fx.patient2.id, consentType, status: 'Signed', signedByType: 'Patient', signedByName: 'Other Bed', patientHasCapacity: true } });
+        assert.equal(c.status, 201, JSON.stringify(c.body));
+    }
+    assert.equal(tileValue((await call('GET', '/api/worklists/him', { token: fx.him.token })).body, 'consents'), 0);
+    assert.deepEqual((await call('GET', '/api/worklists/him?tab=consents', { token: fx.him.token })).body.data.rows, []);
+    const fd = await call('GET', '/api/worklists/front-desk', { token: fx.clerk.token });
+    assert.equal(tileValue(fd.body, 'consents'), 0);
+    assert.equal(fd.body.data.rows.find((x) => x.id === fx.encounter2).consentsMissing, 0);
+    // An errored eligibility check does not clear "pending".
+    await pool.query(`DELETE FROM eligibility_checks WHERE patient_id = $1`, [fx.patient.id]);
+    await pool.query(`INSERT INTO eligibility_checks (tenant_id, patient_id, insurance_slot, payer_name, status, created_by) VALUES ($1,$2,'primary','Acme Health','error',$3)`, [fx.tenant.tenantId, fx.patient.id, fx.clerk.id]);
+    assert.equal(tileValue((await call('GET', '/api/worklists/front-desk', { token: fx.clerk.token })).body, 'eligibility'), 1);
 });

@@ -1,4 +1,5 @@
 import { query } from '../db/pool.js';
+import { config } from '../config.js';
 
 /**
  * SAF-06: who a critical finding actually needs to reach — the clinician who ordered it, the
@@ -8,8 +9,14 @@ import { query } from '../db/pool.js';
  * Shift boundaries (24h): day 07:00–15:00, evening 15:00–23:00, night 23:00–07:00. Adjust here if
  * the hospital's actual shift times differ.
  */
+export function facilityHour(now = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: config.facilityTimezone }).formatToParts(now);
+    return Number(parts.find((p) => p.type === 'hour')?.value ?? now.getHours());
+}
+
+/** Shift token for `now` in the facility's timezone (config.facilityTimezone), not the host clock. */
 export function currentShift(now = new Date()) {
-    const h = now.getHours();
+    const h = facilityHour(now);
     if (h >= 7 && h < 15) return 'day';
     if (h >= 15 && h < 23) return 'evening';
     return 'night';
