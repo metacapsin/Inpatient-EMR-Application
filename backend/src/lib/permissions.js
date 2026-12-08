@@ -298,7 +298,7 @@ export const ROLE_PERMISSIONS = Object.freeze(
     Object.fromEntries(ROLES.map((role) => [role, new Set(ROLE_PERMISSION_LISTS[role])])),
 );
 
-/** Landing route per role. Unbuilt Phase B portals point at the permission-aware dashboard. */
+/** Landing route per role (RBAC Phase B department portals; admin keeps the hospital dashboard). */
 export const ROLE_HOME = Object.freeze({
     admin: '/app/dashboard',
     physician: '/app/worklist/provider',
@@ -308,7 +308,7 @@ export const ROLE_HOME = Object.freeze({
     lab_tech: '/app/lab/worklist',
     radiology_tech: '/app/imaging/worklist',
     him: '/app/him/queue',
-    staff: '/app/dashboard', // Phase B: /app/front-desk
+    staff: '/app/front-desk',
     bed_manager: '/app/bed-board',
     billing: '/app/billing/denials',
     evs: '/app/operations/evs-queue',

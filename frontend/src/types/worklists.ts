@@ -198,3 +198,33 @@ export interface HimQueueRow extends WorklistRowBase {
     missing?: string[];
     admittedAt?: string | null;
 }
+
+export interface FrontDeskRow extends WorklistRowBase {
+    kind: 'admission' | 'appointment' | 'eligibility' | 'consent';
+    // admission
+    admissionType?: string | null;
+    source?: string | null;
+    encounterStatus?: string;
+    diagnosis?: string | null;
+    attendingName?: string | null;
+    consentsMissing?: number;
+    admittedAt?: string | null;
+    // appointment
+    phone?: string | null;
+    startTime?: string | null;
+    duration?: number;
+    status?: string;
+    visitMode?: string | null;
+    reason?: string | null;
+    providerName?: string | null;
+    minutesFromStart?: number | null;
+    // eligibility
+    payer?: string | null;
+    memberId?: string | null;
+    planType?: string | null;
+    rank?: string | null;
+    lastCheckedAt?: string | null;
+    appointmentTime?: string | null;
+    // consent
+    missing?: string[];
+}

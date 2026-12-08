@@ -557,7 +557,7 @@ export const ROLE_HOME: Record<Role, string> = {
     lab_tech: "/app/lab/worklist",
     radiology_tech: "/app/imaging/worklist",
     him: "/app/him/queue",
-    staff: "/app/dashboard",
+    staff: "/app/front-desk",
     bed_manager: "/app/bed-board",
     billing: "/app/billing/denials",
     evs: "/app/operations/evs-queue",

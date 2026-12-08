@@ -497,3 +497,80 @@ test('worklists: him — records clerk sees unsigned > 48 h (both note stores), 
     const prof = await call('GET', '/auth/profile', { token: fx.him.token });
     assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/him/queue');
 });
+
+// ----------------------------------------------------------------------------- 8. front desk
+test('worklists: front-desk — registration clerk sees admissions today, appointments today, eligibility pending, consents missing; lab tech and nurse 403', async () => {
+    const t = fx.tenant.tenantId;
+    // Active coverage on the fixture patient with no eligibility check on file.
+    await pool.query(
+        `INSERT INTO patient_insurance (tenant_id, patient_id, rank, insurance_type, company_name, member_id, plan_type, status) VALUES ($1,$2,'primary','Commercial','Acme Health','MBR-1','PPO','active')`,
+        [t, fx.patient.id],
+    );
+
+    const r = await call('GET', '/api/worklists/front-desk', { token: fx.clerk.token });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertPayloadShape(r.body);
+    assert.equal(tileValue(r.body, 'admissions'), 2, 'both fixture encounters were admitted today');
+    assert.equal(tileValue(r.body, 'appointments'), 1);
+    assert.equal(tileValue(r.body, 'eligibility'), 1);
+    assert.equal(tileValue(r.body, 'consents'), 1, 'encounter 2 still lacks consents');
+    const adm = r.body.data.rows.find((x) => x.id === fx.encounterId);
+    assert.equal(adm.kind, 'admission');
+    assert.equal(adm.admissionType, 'emergency');
+    assert.equal(adm.attendingName, fx.md.name);
+    assert.equal(adm.consentsMissing, 0);
+    assert.equal(r.body.data.rows.find((x) => x.id === fx.encounter2).consentsMissing, 2);
+
+    const appts = await call('GET', '/api/worklists/front-desk?tab=appointments', { token: fx.clerk.token });
+    assert.equal(appts.body.data.rows.length, 1);
+    assert.equal(appts.body.data.rows[0].id, fx.appointmentId);
+    assert.equal(appts.body.data.rows[0].startTime, '09:00');
+    assert.equal(appts.body.data.rows[0].providerName, fx.md.name);
+    assert.equal(appts.body.data.rows[0].patientName, 'Worklist Patient');
+
+    const elig = await call('GET', '/api/worklists/front-desk?tab=eligibility', { token: fx.clerk.token });
+    assert.equal(elig.body.data.rows.length, 1);
+    assert.equal(elig.body.data.rows[0].id, fx.patient.id);
+    assert.equal(elig.body.data.rows[0].payer, 'Acme Health');
+    assert.equal(elig.body.data.rows[0].memberId, 'MBR-1', 'registration holds billing.insurance');
+    assert.equal(elig.body.data.rows[0].lastCheckedAt, null);
+    // A recorded check (any outcome) clears the pending flag for 30 days.
+    await pool.query(`INSERT INTO eligibility_checks (tenant_id, patient_id, insurance_slot, payer_name, status, created_by) VALUES ($1,$2,'primary','Acme Health','active',$3)`, [t, fx.patient.id, fx.clerk.id]);
+    assert.equal(tileValue((await call('GET', '/api/worklists/front-desk', { token: fx.clerk.token })).body, 'eligibility'), 0);
+
+    const consents = await call('GET', '/api/worklists/front-desk?tab=consents', { token: fx.clerk.token });
+    assert.equal(consents.body.data.rows.length, 1);
+    assert.equal(consents.body.data.rows[0].id, fx.encounter2);
+
+    assert.equal((await call('GET', '/api/worklists/front-desk', { token: fx.admin.token })).status, 200, 'admin registers patients');
+    for (const u of [fx.lab, fx.rn, fx.md, fx.him, fx.pharm, fx.rad, fx.billing, fx.evs, fx.quality]) {
+        assert.equal((await call('GET', '/api/worklists/front-desk', { token: u.token })).status, 403, `${u.role} must not read the front-desk board`);
+    }
+    const prof = await call('GET', '/auth/profile', { token: fx.clerk.token });
+    assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/front-desk');
+});
+
+// ------------------------------------------------------------------- acceptance: every landing
+test('worklists: every seeded role lands on its portal or existing page (Accept B #1), housekeeping sees no patient identity (#3)', async () => {
+    const expected = {
+        admin: '/app/dashboard', physician: '/app/worklist/provider', nurse: '/app/worklist/nursing', charge_nurse: '/app/worklist/nursing',
+        pharmacist: '/app/pharmacy/queue', lab_tech: '/app/lab/worklist', radiology_tech: '/app/imaging/worklist', him: '/app/him/queue',
+        staff: '/app/front-desk', bed_manager: '/app/bed-board', billing: '/app/billing/denials', evs: '/app/operations/evs-queue', quality: '/app/quality/infection-dashboard',
+    };
+    const users = { admin: fx.admin, physician: fx.md, nurse: fx.rn, charge_nurse: fx.charge, pharmacist: fx.pharm, lab_tech: fx.lab, radiology_tech: fx.rad, him: fx.him, staff: fx.clerk, billing: fx.billing, evs: fx.evs, quality: fx.quality };
+    users.bed_manager = await addUser(fx.tenant, 'bedsWl', 'bed_manager');
+    for (const [role, u] of Object.entries(users)) {
+        const prof = await call('GET', '/auth/profile', { token: u.token });
+        assert.equal(prof.status, 200, role);
+        assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, expected[role], `${role} landing route`);
+    }
+    // Housekeeping holds no portal permission at all; the unit view, which a bed manager can read,
+    // withholds patient identity from any caller without patients.view (bed manager has it; evs does not reach it).
+    assert.equal((await call('GET', '/api/worklists', { token: fx.evs.token })).body.data.length, 0);
+    for (const path of ['lab', 'imaging', 'provider', 'nursing', 'unit', 'pharmacy', 'him', 'front-desk']) {
+        assert.equal((await call('GET', `/api/worklists/${path}`, { token: fx.evs.token })).status, 403, `evs ${path}`);
+    }
+    const bm = await call('GET', '/api/worklists/unit', { token: users.bed_manager.token });
+    assert.equal(bm.status, 200);
+    assert.ok(bm.body.data.rows.some((x) => x.patientName), 'bed manager (patients.view) sees names on the unit view');
+});

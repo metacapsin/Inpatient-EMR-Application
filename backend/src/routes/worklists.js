@@ -813,3 +813,131 @@ worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'),
         rows,
     });
 }));
+
+// ----------------------------------------------------------------------------- 8. Front desk
+// GET /api/worklists/front-desk?tab=admissions|appointments|eligibility|consents   (patients.register)
+// Tiles: admissions today, appointments today, eligibility pending (patients with active coverage
+// on an open encounter or today's appointment and no eligibility check in 30 days —
+// patient_insurance + eligibility_checks verified in the plan's "(verify)" item), consents missing
+// on open encounters. Actions link to registration, ADT, the appointment list and the chart
+// Demographics tab (run eligibility) / Consents tab.
+const ADMITTED_TODAY = `e.admitted_at >= ${todayStart}`;
+const APPTS_TODAY = `a.start_date = CURRENT_DATE AND a.status NOT IN ('Cancelled')`;
+const ELIG_PENDING_FROM = `
+    FROM patients p
+    JOIN patient_insurance pi ON pi.patient_id = p.id AND coalesce(pi.status, 'active') = 'active'
+    WHERE p.tenant_id = $1 AND p.is_active
+      AND (EXISTS (SELECT 1 FROM encounters e WHERE e.patient_id = p.id AND e.status <> 'discharged')
+           OR EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND ${APPTS_TODAY}))
+      AND NOT EXISTS (SELECT 1 FROM eligibility_checks ec WHERE ec.patient_id = p.id AND ec.checked_at >= now() - interval '30 days')`;
+
+worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.register'), h(async (req, res) => {
+    const q = parse(z.object({ tab: z.enum(['admissions', 'appointments', 'eligibility', 'consents']).default('admissions') }), req.query);
+    const t = req.user.tenantId;
+    const required = [...REQUIRED_DISCHARGE_CONSENTS];
+    const [admissionsToday, apptsToday, eligPending, consentsMissing] = await Promise.all([
+        count(`SELECT count(*)::int AS n FROM encounters e WHERE e.tenant_id = $1 AND ${ADMITTED_TODAY}`, [t]),
+        count(`SELECT count(*)::int AS n FROM appointments a WHERE a.tenant_id = $1 AND ${APPTS_TODAY}`, [t]),
+        count(`SELECT count(DISTINCT p.id)::int AS n ${ELIG_PENDING_FROM}`, [t]),
+        count(`SELECT count(*)::int AS n FROM encounters e WHERE e.tenant_id = $1 AND ${MISSING_CONSENT}`, [t, required]),
+    ]);
+
+    let rows = [];
+    if (q.tab === 'admissions') {
+        const r = await query(
+            `SELECT e.id AS encounter_id, e.patient_id, e.admitted_at, e.admission_type, e.source_of_admission, e.status AS encounter_status, e.diagnosis,
+                    p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS},
+                    au.first_name || ' ' || au.last_name AS attending_name,
+                    (SELECT count(*)::int FROM unnest($2::text[]) req(consent_type)
+                      WHERE NOT EXISTS (SELECT 1 FROM consents c WHERE c.tenant_id = e.tenant_id AND c.encounter_id = e.id AND c.consent_type = req.consent_type AND c.status = 'Signed')) AS consents_missing
+             FROM encounters e
+             JOIN patients p ON p.id = e.patient_id
+             LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+             LEFT JOIN users au ON au.id = e.attending_physician_id
+             WHERE e.tenant_id = $1 AND ${ADMITTED_TODAY}
+             ORDER BY e.admitted_at DESC LIMIT 500`,
+            [t, required],
+        );
+        rows = r.rows.map((x) => ({
+            id: x.encounter_id, kind: 'admission', ...patientDisplay(req, x),
+            admissionType: x.admission_type ?? null, source: x.source_of_admission ?? null, encounterStatus: x.encounter_status,
+            diagnosis: x.diagnosis ?? null, attendingName: x.attending_name ?? null, consentsMissing: x.consents_missing ?? 0,
+            admittedAt: iso(x.admitted_at), ageMinutes: ageMinutes(x.admitted_at),
+        }));
+    } else if (q.tab === 'appointments') {
+        const r = await query(
+            `SELECT a.id, a.patient_id, a.start_date, a.start_time, a.duration, a.status, a.visit_mode, a.visit_reason_msg, a.room_number,
+                    pu.first_name || ' ' || pu.last_name AS provider_name, vt.visit_reason_name, sl.name AS location_name,
+                    p.first_name, p.last_name, p.mrn, p.mobile_phone,
+                    NULL::text AS ward_name, NULL::text AS ward_id, NULL::text AS room_number_unused, NULL::text AS bed_label, NULL::text AS bed_id, NULL::text AS encounter_id
+             FROM appointments a
+             JOIN patients p ON p.id = a.patient_id
+             LEFT JOIN users pu ON pu.id = a.provider_id
+             LEFT JOIN visit_types vt ON vt.id = a.visit_type_id
+             LEFT JOIN service_locations sl ON sl.id = a.service_location_id
+             WHERE a.tenant_id = $1 AND ${APPTS_TODAY}
+             ORDER BY a.start_time ASC LIMIT 500`,
+            [t],
+        );
+        rows = r.rows.map((x) => {
+            const startAt = x.start_date && x.start_time ? new Date(`${String(x.start_date).slice(0, 10)}T${x.start_time}`) : null;
+            const sinceStart = startAt ? Math.floor((Date.now() - startAt.getTime()) / 60000) : null;
+            return {
+                id: x.id, kind: 'appointment',
+                ...patientDisplay(req, { ...x, room_number: null }),
+                location: x.location_name ? `${x.location_name}${x.room_number ? ` · ${x.room_number}` : ''}` : x.room_number ?? null,
+                phone: roleHas(req.user.role, 'patients.view') ? x.mobile_phone ?? null : null,
+                startTime: x.start_time ? String(x.start_time).slice(0, 5) : null, duration: x.duration, status: x.status,
+                visitMode: x.visit_mode ?? null, reason: x.visit_reason_name ?? x.visit_reason_msg ?? null, providerName: x.provider_name ?? null,
+                // positive = minutes since the slot started (late / in progress), negative = minutes until it starts
+                minutesFromStart: sinceStart, ageMinutes: sinceStart !== null && sinceStart > 0 && x.status === 'Scheduled' ? sinceStart : null,
+            };
+        });
+    } else if (q.tab === 'eligibility') {
+        const r = await query(
+            `SELECT DISTINCT ON (p.id) p.id AS patient_id, p.first_name, p.last_name, p.mrn, pi.company_name, pi.member_id, pi.plan_type, pi.rank,
+                    (SELECT max(ec.checked_at) FROM eligibility_checks ec WHERE ec.patient_id = p.id) AS last_checked_at,
+                    (SELECT e.id FROM encounters e WHERE e.patient_id = p.id AND e.status <> 'discharged' ORDER BY e.admitted_at DESC LIMIT 1) AS encounter_id,
+                    (SELECT a.start_time::text FROM appointments a WHERE a.patient_id = p.id AND ${APPTS_TODAY} ORDER BY a.start_time LIMIT 1) AS appt_time,
+                    NULL::text AS ward_name, NULL::text AS ward_id, NULL::text AS room_number, NULL::text AS bed_label, NULL::text AS bed_id
+             ${ELIG_PENDING_FROM}
+             ORDER BY p.id, pi.rank ASC LIMIT 500`,
+            [t],
+        );
+        rows = r.rows.map((x) => ({
+            id: x.patient_id, kind: 'eligibility', ...patientDisplay(req, x),
+            payer: x.company_name ?? null, memberId: roleHas(req.user.role, 'billing.insurance') ? x.member_id ?? null : null, planType: x.plan_type ?? null, rank: x.rank ?? null,
+            lastCheckedAt: iso(x.last_checked_at), appointmentTime: x.appt_time ? String(x.appt_time).slice(0, 5) : null,
+            ageMinutes: ageMinutes(x.last_checked_at),
+        }));
+    } else {
+        const r = await query(
+            `SELECT e.id AS encounter_id, e.patient_id, e.admitted_at, e.status AS encounter_status,
+                    p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS},
+                    (SELECT array_agg(req.consent_type ORDER BY req.consent_type) FROM unnest($2::text[]) req(consent_type)
+                      WHERE NOT EXISTS (SELECT 1 FROM consents c WHERE c.tenant_id = e.tenant_id AND c.encounter_id = e.id AND c.consent_type = req.consent_type
+                                        AND c.status = 'Signed' AND (c.expiry_date IS NULL OR c.expiry_date >= CURRENT_DATE))) AS missing
+             FROM encounters e
+             JOIN patients p ON p.id = e.patient_id
+             LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+             WHERE e.tenant_id = $1 AND ${MISSING_CONSENT}
+             ORDER BY e.admitted_at ASC LIMIT 500`,
+            [t, required],
+        );
+        rows = r.rows.map((x) => ({
+            id: x.encounter_id, kind: 'consent', ...patientDisplay(req, x),
+            encounterStatus: x.encounter_status, missing: x.missing ?? [],
+            admittedAt: iso(x.admitted_at), ageMinutes: ageMinutes(x.admitted_at),
+        }));
+    }
+
+    ok(res, {
+        tiles: [
+            tile('admissions', 'Admissions today', admissionsToday, 'info'),
+            tile('appointments', 'Appointments today', apptsToday, 'info'),
+            tile('eligibility', 'Eligibility pending', eligPending, eligPending ? 'warning' : undefined),
+            tile('consents', 'Consents missing', consentsMissing, consentsMissing ? 'danger' : undefined),
+        ],
+        rows,
+    });
+}));

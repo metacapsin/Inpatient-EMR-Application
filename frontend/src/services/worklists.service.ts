@@ -6,7 +6,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import api from './api';
 import { getApiErrorMessage } from '../lib/httpError';
-import type { HimQueueRow, ImagingWorklistRow, LabWorklistRow, NursingWorklistPayload, PharmacyQueueRow, ProviderWorklistRow, UnitOverviewPayload, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
+import type { FrontDeskRow, HimQueueRow, ImagingWorklistRow, LabWorklistRow, NursingWorklistPayload, PharmacyQueueRow, ProviderWorklistRow, UnitOverviewPayload, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
 
 type Envelope<T> = { status: string; message?: string; data?: T };
 
@@ -63,6 +63,10 @@ export async function getPharmacyQueue(tab?: string): Promise<WorklistPayload<Ph
 
 export async function getHimQueue(tab?: string): Promise<WorklistPayload<HimQueueRow>> {
     return normalize(await get<WorklistPayload<HimQueueRow>>('/api/worklists/him', { tab }));
+}
+
+export async function getFrontDeskBoard(tab?: string): Promise<WorklistPayload<FrontDeskRow>> {
+    return normalize(await get<WorklistPayload<FrontDeskRow>>('/api/worklists/front-desk', { tab }));
 }
 
 /** Shared query options: 30 s refetch, refetch on focus, keep the previous rows while a tab changes. */
