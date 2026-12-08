@@ -6,7 +6,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import api from './api';
 import { getApiErrorMessage } from '../lib/httpError';
-import type { LabWorklistRow, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
+import type { ImagingWorklistRow, LabWorklistRow, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
 
 type Envelope<T> = { status: string; message?: string; data?: T };
 
@@ -37,6 +37,10 @@ export async function listMyPortals(): Promise<WorklistPortalLink[]> {
 
 export async function getLabWorklist(status?: string): Promise<WorklistPayload<LabWorklistRow>> {
     return normalize(await get<WorklistPayload<LabWorklistRow>>('/api/worklists/lab', { status }));
+}
+
+export async function getImagingWorklist(status?: string): Promise<WorklistPayload<ImagingWorklistRow>> {
+    return normalize(await get<WorklistPayload<ImagingWorklistRow>>('/api/worklists/imaging', { status }));
 }
 
 /** Shared query options: 30 s refetch, refetch on focus, keep the previous rows while a tab changes. */

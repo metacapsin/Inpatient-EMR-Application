@@ -193,3 +193,35 @@ test('worklists: lab — lab tech gets tiles + rows (STAT first, chart identity)
     const prof = await call('GET', '/auth/profile', { token: fx.lab.token });
     assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/lab/worklist');
 });
+
+// -------------------------------------------------------------------------------- 2. imaging
+test('worklists: imaging — radiology tech gets tiles + rows with safety badges, tabs filter, other roles 403', async () => {
+    const r = await call('GET', '/api/worklists/imaging', { token: fx.rad.token });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertPayloadShape(r.body);
+    assert.equal(tileValue(r.body, 'ordered'), 1);
+    assert.equal(tileValue(r.body, 'in_progress'), 0);
+    assert.equal(tileValue(r.body, 'awaiting_read'), 0);
+    assert.equal(tileValue(r.body, 'critical'), 0);
+
+    const row = r.body.data.rows.find((x) => x.id === fx.radOrder.id);
+    assert.ok(row, 'the CT order is listed');
+    assert.equal(row.status, 'Ordered');
+    assert.equal(row.priority, 'Urgent');
+    assert.equal(row.modality, 'CT');
+    assert.equal(row.bodyRegion, 'Head');
+    assert.equal(row.contrastAllergy, 'confirmed', 'safety field surfaced as a badge');
+    assert.equal(row.patientName, 'Worklist Patient');
+    assert.match(row.location, /101-A$/);
+    assert.equal(row.criticalOpen, false);
+
+    assert.deepEqual((await call('GET', '/api/worklists/imaging?status=awaiting_read', { token: fx.rad.token })).body.data.rows, []);
+    assert.equal((await call('GET', '/api/worklists/imaging?status=nope', { token: fx.rad.token })).status, 400);
+
+    assert.equal((await call('GET', '/api/worklists/imaging', { token: fx.admin.token })).status, 200);
+    for (const u of [fx.lab, fx.md, fx.rn, fx.him, fx.clerk, fx.pharm, fx.billing, fx.evs]) {
+        assert.equal((await call('GET', '/api/worklists/imaging', { token: u.token })).status, 403, `${u.role} must not read the imaging worklist`);
+    }
+    const prof = await call('GET', '/auth/profile', { token: fx.rad.token });
+    assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/imaging/worklist');
+});

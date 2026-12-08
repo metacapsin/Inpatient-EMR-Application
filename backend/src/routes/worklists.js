@@ -105,3 +105,69 @@ worklistsRouter.get('/api/worklists/lab', requirePermission('labs.worklist'), h(
         })),
     });
 }));
+
+// -------------------------------------------------------------------------------- 2. Imaging
+// GET /api/worklists/imaging?status=ordered|in_progress|awaiting_read|critical|all  (imaging.worklist)
+// Rows: radiology_orders with the Phase 1 safety fields (pregnancy status, contrast allergy) as
+// badges. Tiles: ordered, in progress, awaiting read (performed / preliminary, no final report),
+// critical findings not yet communicated. Actions link to the chart Radiology tab.
+const RAD_OPEN = `ro.status NOT IN ('Final', 'Amended', 'Cancelled')`;
+const RAD_STATUS_WHERE = {
+    ordered: `ro.status IN ('Ordered', 'Scheduled')`,
+    in_progress: `ro.status IN ('Patient Arrived', 'In Progress') AND ro.performed_at IS NULL`,
+    awaiting_read: `(ro.status = 'Preliminary' OR (ro.performed_at IS NOT NULL AND ${RAD_OPEN}))`,
+    critical: `ro.critical_value AND ro.critical_value_notified_at IS NULL`,
+    all: RAD_OPEN,
+};
+
+worklistsRouter.get('/api/worklists/imaging', requirePermission('imaging.worklist'), h(async (req, res) => {
+    const q = parse(z.object({ status: z.enum(['ordered', 'in_progress', 'awaiting_read', 'critical', 'all']).default('ordered') }), req.query);
+    const t = req.user.tenantId;
+    const countWhere = (w) => count(`SELECT count(*)::int AS n FROM radiology_orders ro WHERE ro.tenant_id = $1 AND ${w}`, [t]);
+    const [ordered, inProgress, awaitingRead, critical] = await Promise.all([
+        countWhere(RAD_STATUS_WHERE.ordered), countWhere(RAD_STATUS_WHERE.in_progress), countWhere(RAD_STATUS_WHERE.awaiting_read), countWhere(RAD_STATUS_WHERE.critical),
+    ]);
+    const r = await query(
+        `SELECT ro.id, ro.patient_id, ro.encounter_id, ro.status, ro.priority, ro.modality, ro.body_region, ro.laterality, ro.contrast,
+                ro.clinical_indication, ro.transport_required, ro.scheduled_for, ro.ordered_by_name, ro.ordered_at, ro.performed_at,
+                ro.critical_value, ro.critical_value_notified_at, ro.pregnancy_status, ro.contrast_allergy,
+                p.first_name, p.last_name, p.mrn,
+                ${LOCATION_COLUMNS}
+         FROM radiology_orders ro
+         JOIN patients p ON p.id = ro.patient_id
+         ${encounterLocationJoin('ro.encounter_id')}
+         WHERE ro.tenant_id = $1 AND ${RAD_STATUS_WHERE[q.status]}
+         ORDER BY ${PRIORITY_ORDER('ro.priority')}, ro.ordered_at ASC
+         LIMIT 500`,
+        [t],
+    );
+    ok(res, {
+        tiles: [
+            tile('ordered', 'Ordered', ordered, ordered ? 'warning' : undefined),
+            tile('in_progress', 'In progress', inProgress, 'info'),
+            tile('awaiting_read', 'Awaiting read', awaitingRead, 'info'),
+            tile('critical', 'Critical open', critical, critical ? 'danger' : undefined),
+        ],
+        rows: r.rows.map((x) => ({
+            id: x.id,
+            ...patientDisplay(req, x),
+            status: x.status,
+            priority: x.priority,
+            modality: x.modality,
+            bodyRegion: x.body_region,
+            laterality: x.laterality ?? null,
+            contrast: x.contrast ?? null,
+            clinicalIndication: x.clinical_indication ?? null,
+            transportRequired: Boolean(x.transport_required),
+            scheduledFor: iso(x.scheduled_for),
+            orderedBy: x.ordered_by_name ?? null,
+            orderedAt: iso(x.ordered_at),
+            performedAt: iso(x.performed_at),
+            criticalOpen: Boolean(x.critical_value) && !x.critical_value_notified_at,
+            // Safety badges (SAF: pregnancy / contrast allergy captured at order entry, module 21).
+            pregnancyStatus: x.pregnancy_status ?? null,
+            contrastAllergy: x.contrast_allergy ?? null,
+            ageMinutes: ageMinutes(x.ordered_at),
+        })),
+    });
+}));

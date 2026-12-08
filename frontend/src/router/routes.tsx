@@ -37,6 +37,7 @@ const Settings = lazy(() => import('../pages/Settings'));
 const FacilitySettingsPage = lazy(() => import('../modules/settings/facility/FacilitySettingsPage'));
 const EVSQueuePage = lazy(() => import('../pages/operations/EVSQueuePage'));
 const LabWorklistPage = lazy(() => import('../pages/lab/LabWorklistPage'));
+const ImagingWorklistPage = lazy(() => import('../pages/imaging/ImagingWorklistPage'));
 const InfectionDashboardPage = lazy(() => import('../pages/quality/InfectionDashboardPage'));
 const QualityMeasuresPage = lazy(() => import('../pages/reports/QualityMeasuresPage'));
 const Demographic = lazy(() => import('../pages/patient/Demographic'));
@@ -270,6 +271,11 @@ const routes = [
     {
         path: '/app/lab/worklist',
         element: guard(<LabWorklistPage />, 'labs.worklist'),
+        layout: 'default' as const,
+    },
+    {
+        path: '/app/imaging/worklist',
+        element: guard(<ImagingWorklistPage />, 'imaging.worklist'),
         layout: 'default' as const,
     },
     {

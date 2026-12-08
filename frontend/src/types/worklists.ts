@@ -48,3 +48,21 @@ export interface LabWorklistRow extends WorklistRowBase {
     resultedAt: string | null;
     criticalOpen: number;
 }
+
+export interface ImagingWorklistRow extends WorklistRowBase {
+    status: string;
+    priority: string;
+    modality: string;
+    bodyRegion: string;
+    laterality: string | null;
+    contrast: string | null;
+    clinicalIndication: string | null;
+    transportRequired: boolean;
+    scheduledFor: string | null;
+    orderedBy: string | null;
+    orderedAt: string | null;
+    performedAt: string | null;
+    criticalOpen: boolean;
+    pregnancyStatus: string | null;
+    contrastAllergy: 'none' | 'unknown' | 'confirmed' | string | null;
+}
