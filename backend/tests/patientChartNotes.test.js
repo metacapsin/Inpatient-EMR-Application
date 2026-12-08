@@ -195,7 +195,8 @@ test('chart notes: note-type lanes — nurse writes/signs nursing types only, re
     assert.equal((await call('PUT', '/Patient/updatePatientNote', { token: rn.token, body: { id: mdHp.body.data.id, notesText: 'nurse edit of an H&P should fail' } })).status, 403);
 
     // Registration: phone note OK, progress note refused, no sign, no correction.
-    const clerkOk = await call('POST', '/Patient/createPatientNote', { token: clerk.token, body: noteBody(patient.id, encounterId, clerk.id, { notesType: PHONE, notesText: 'Patient called to confirm follow-up appointment on Friday.' }) });
+    // Clerical notes are assigned to a clinician who can sign (a clerk cannot be the assigned provider).
+    const clerkOk = await call('POST', '/Patient/createPatientNote', { token: clerk.token, body: noteBody(patient.id, encounterId, md.id, { notesType: PHONE, notesText: 'Patient called to confirm follow-up appointment on Friday.' }) });
     assert.equal(clerkOk.status, 201, JSON.stringify(clerkOk.body));
     assert.equal((await call('POST', '/Patient/createPatientNote', { token: clerk.token, body: noteBody(patient.id, encounterId, clerk.id) })).status, 403);
     assert.equal((await call('POST', `/Patient/signPatientNote/${clerkOk.body.data.id}`, { token: clerk.token })).status, 403);
@@ -228,4 +229,86 @@ test('chart notes: tenant isolation — a physician in another tenant gets 404 o
     // An encounter from tenant 1 cannot be attached to a note created in tenant 2.
     const { patient: p2 } = await admitPatient(t2.token, 'CJ');
     assert.equal((await call('POST', '/Patient/createPatientNote', { token: md2.token, body: noteBody(p2.id, encounterId, md2.id) })).status, 404);
+});
+
+// ---------------------------------------------------------------- review fixes (2026-12-08)
+test('chart notes: unsigned notes are hidden from HIM / registration (except their own), soft-deleted notes vanish, signature carries identity', async () => {
+    const t = await newTenant('cnVis');
+    const md = await addUser(t, 'mdVis', 'physician');
+    const him = await addUser(t, 'himVis', 'him');
+    const clerk = await addUser(t, 'clerkVis', 'staff');
+    const qa = await addUser(t, 'qaVis', 'quality');
+    const { patient, encounterId } = await admitPatient(t.token, 'CV');
+
+    const draft = (await call('POST', '/Patient/createPatientNote', { token: md.token, body: noteBody(patient.id, encounterId, md.id, { notesText: 'Physician draft that HIM must not read yet.' }) })).body.data;
+    const signed = (await call('POST', '/Patient/createPatientNote', { token: md.token, body: noteBody(patient.id, encounterId, md.id, { providerSigned: 'x' }) })).body.data;
+    assert.equal(signed.noteStatus, 'Completed');
+    assert.equal(signed.signedBy, md.id, 'signature stores the signer id');
+    assert.equal(signed.signedByName, md.name);
+    assert.ok(signed.signedAt && !Number.isNaN(Date.parse(signed.signedAt)), 'signature stores an instant');
+
+    // HIM: signed notes only (same rule as clinical_notes), by list and by id.
+    const himList = await call('POST', '/Patient/getPatientWiseNotesList', { token: him.token, body: { patientId: patient.id } });
+    assert.deepEqual(himList.body.data.map((n) => n.id), [signed.id]);
+    assert.equal((await call('GET', `/Patient/getPatientNoteById/${draft.id}`, { token: him.token })).status, 404);
+    assert.equal((await call('GET', `/Patient/getPatientNoteById/${signed.id}`, { token: him.token })).status, 200);
+    // Quality holds notes.unsigned.view and still sees drafts.
+    assert.equal((await call('POST', '/Patient/getPatientWiseNotesList', { token: qa.token, body: { patientId: patient.id } })).body.data.length, 2);
+    // Registration sees signed notes plus its own clerical drafts.
+    const phone = (await call('POST', '/Patient/createPatientNote', { token: clerk.token, body: noteBody(patient.id, encounterId, md.id, { notesType: PHONE, notesText: 'Family phoned asking about visiting hours today.' }) })).body.data;
+    const clerkList = await call('POST', '/Patient/getPatientWiseNotesList', { token: clerk.token, body: { patientId: patient.id } });
+    assert.deepEqual(clerkList.body.data.map((n) => n.id).sort(), [phone.id, signed.id].sort());
+
+    // Soft delete removes the draft from every endpoint, including writes by id.
+    assert.equal((await call('DELETE', `/Patient/deletePatientNote/${draft.id}`, { token: md.token })).status, 200);
+    assert.equal((await call('GET', `/Patient/getPatientNoteById/${draft.id}`, { token: md.token })).status, 404);
+    assert.equal((await call('PUT', '/Patient/updatePatientNote', { token: md.token, body: { id: draft.id, notesText: 'editing a deleted note' } })).status, 404);
+    assert.equal((await call('POST', `/Patient/signPatientNote/${draft.id}`, { token: md.token })).status, 404);
+    assert.equal((await call('PUT', `/Patient/markNoteInError/${draft.id}`, { token: md.token, body: { reason: 'x' } })).status, 404);
+    // A note that was ever signed can never be deleted, even after being marked in error.
+    assert.equal((await call('PUT', `/Patient/markNoteInError/${signed.id}`, { token: md.token, body: { reason: 'wrong patient' } })).status, 200);
+    assert.equal((await call('DELETE', `/Patient/deletePatientNote/${signed.id}`, { token: md.token })).status, 409);
+});
+
+test('chart notes: reassign-then-sign is refused, assigned provider must be a signing role, drafts are owner-edited only, dates are strict', async () => {
+    const t = await newTenant('cnOwn');
+    const md = await addUser(t, 'mdOwn', 'physician');
+    const rn1 = await addUser(t, 'rn1Own', 'nurse');
+    const rn2 = await addUser(t, 'rn2Own', 'nurse');
+    const clerk = await addUser(t, 'clerkOwn', 'staff');
+    const { patient, encounterId } = await admitPatient(t.token, 'CO');
+
+    // Nurse 1 drafts a nursing note assigned to herself.
+    const n1 = (await call('POST', '/Patient/createPatientNote', { token: rn1.token, body: noteBody(patient.id, encounterId, rn1.id) })).body.data;
+    assert.ok(n1?.id);
+    // Nurse 2 cannot edit it, cannot sign it, and cannot reassign-and-sign it in one request.
+    assert.equal((await call('PUT', '/Patient/updatePatientNote', { token: rn2.token, body: { id: n1.id, notesText: 'rewritten by another nurse' } })).status, 403);
+    assert.equal((await call('POST', `/Patient/signPatientNote/${n1.id}`, { token: rn2.token })).status, 403);
+    const grab = await call('PUT', '/Patient/updatePatientNote', { token: rn2.token, body: { id: n1.id, assignedProviderId: rn2.id, providerSigned: 'x' } });
+    assert.ok(grab.status === 403 || grab.status === 400, `reassign-and-sign must be refused, got ${grab.status}`);
+    const still = await call('GET', `/Patient/getPatientNoteById/${n1.id}`, { token: rn1.token });
+    assert.equal(still.body.data.noteStatus, 'In Draft');
+    assert.equal(still.body.data.assignedProvider.id, rn1.id, 'assignment untouched');
+    // Even the owner cannot reassign and sign in the same call; two steps work.
+    assert.equal((await call('PUT', '/Patient/updatePatientNote', { token: rn1.token, body: { id: n1.id, assignedProviderId: md.id, providerSigned: 'x' } })).status, 400);
+    assert.equal((await call('PUT', '/Patient/updatePatientNote', { token: rn1.token, body: { id: n1.id, assignedProviderId: md.id } })).status, 200);
+    assert.equal((await call('POST', `/Patient/signPatientNote/${n1.id}`, { token: rn1.token })).status, 403, 'no longer the assigned provider');
+    assert.equal((await call('POST', `/Patient/signPatientNote/${n1.id}`, { token: md.token })).status, 200);
+
+    // Assigned provider must be a clinician who can sign: a registration clerk is refused.
+    const badAssignee = await call('POST', '/Patient/createPatientNote', { token: md.token, body: noteBody(patient.id, encounterId, clerk.id) });
+    assert.equal(badAssignee.status, 400);
+    assert.match(badAssignee.body.message, /can sign/);
+
+    // Physician may edit any draft; clerk may edit her own clerical draft but not a nurse's.
+    const n2 = (await call('POST', '/Patient/createPatientNote', { token: rn1.token, body: noteBody(patient.id, encounterId, rn1.id, { notesType: PHONE, notesText: 'Nurse phone note about discharge transport.' }) })).body.data;
+    assert.equal((await call('PUT', '/Patient/updatePatientNote', { token: clerk.token, body: { id: n2.id, notesText: 'clerk editing the nurse note' } })).status, 403);
+    assert.equal((await call('PUT', '/Patient/updatePatientNote', { token: md.token, body: { id: n2.id, notesText: 'physician editing the nurse note is allowed' } })).status, 200);
+
+    // Strict dates: free-form strings and impossible days are rejected, both accepted formats work.
+    assert.equal((await call('POST', '/Patient/createPatientNote', { token: md.token, body: noteBody(patient.id, encounterId, md.id, { date: '12/8/2026 8:00 PM' }) })).status, 400);
+    assert.equal((await call('POST', '/Patient/createPatientNote', { token: md.token, body: noteBody(patient.id, encounterId, md.id, { date: '2026-13-45' }) })).status, 400);
+    assert.equal((await call('POST', '/Patient/createPatientNote', { token: md.token, body: noteBody(patient.id, encounterId, md.id, { date: '12/08/2026' }) })).body.data.date, '2026-12-08');
+    // structuredPayload must be an object.
+    assert.equal((await call('POST', '/Patient/createPatientNote', { token: md.token, body: noteBody(patient.id, encounterId, md.id, { structuredPayload: ['not', 'an', 'object'] }) })).status, 400);
 });

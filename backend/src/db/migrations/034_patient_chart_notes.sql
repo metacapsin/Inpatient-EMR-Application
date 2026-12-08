@@ -1,6 +1,8 @@
 -- Facesheet chart notes (ambulatory-style free-text notes), distinct from clinical_notes
 -- (Clinical Workspace H&P / progress sections). Free-text types + Office Form / Work / Phone.
-CREATE TABLE patient_chart_notes (
+-- Idempotent: this migration shipped as 032_patient_chart_notes.sql on the in-patient-notes branch; a
+-- database that applied it under that name must not fail here (the runner tracks by filename).
+CREATE TABLE IF NOT EXISTS patient_chart_notes (
     id                      TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
     tenant_id               TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
     patient_id              TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
@@ -24,9 +26,9 @@ CREATE TABLE patient_chart_notes (
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX patient_chart_notes_patient_idx
+CREATE INDEX IF NOT EXISTS patient_chart_notes_patient_idx
     ON patient_chart_notes (tenant_id, patient_id, created_at DESC);
-CREATE INDEX patient_chart_notes_encounter_idx
+CREATE INDEX IF NOT EXISTS patient_chart_notes_encounter_idx
     ON patient_chart_notes (encounter_id, created_at DESC);
-CREATE INDEX patient_chart_notes_status_idx
+CREATE INDEX IF NOT EXISTS patient_chart_notes_status_idx
     ON patient_chart_notes (tenant_id, patient_id, note_status);
