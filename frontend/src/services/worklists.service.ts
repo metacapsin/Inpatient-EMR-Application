@@ -1,0 +1,57 @@
+/**
+ * Department worklists API client (RBAC Phase B). One function per portal over
+ * GET /api/worklists/:portal; each returns `{ tiles, rows }`. `useWorklist` wraps them in React Query
+ * with the 30 s refetch the portals share.
+ */
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import api from './api';
+import { getApiErrorMessage } from '../lib/httpError';
+import type { LabWorklistRow, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
+
+type Envelope<T> = { status: string; message?: string; data?: T };
+
+async function get<T>(url: string, params?: Record<string, string | undefined>, fallback = 'Failed to load worklist'): Promise<T> {
+    try {
+        const clean = params
+            ? Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== ''))
+            : undefined;
+        const { data } = await api.get<Envelope<T>>(url, { params: clean });
+        if (data?.data === undefined) throw new Error(data?.message || fallback);
+        return data.data;
+    } catch (e) {
+        throw new Error(getApiErrorMessage(e, fallback));
+    }
+}
+
+function normalize<Row extends WorklistRowBase>(raw: WorklistPayload<Row> | undefined): WorklistPayload<Row> {
+    return { tiles: Array.isArray(raw?.tiles) ? raw.tiles : [], rows: Array.isArray(raw?.rows) ? raw.rows : [] };
+}
+
+export const WORKLIST_REFETCH_MS = 30_000;
+
+/** Portals the signed-in role may open (server-side view of the registry). */
+export async function listMyPortals(): Promise<WorklistPortalLink[]> {
+    const rows = await get<WorklistPortalLink[]>('/api/worklists');
+    return Array.isArray(rows) ? rows : [];
+}
+
+export async function getLabWorklist(status?: string): Promise<WorklistPayload<LabWorklistRow>> {
+    return normalize(await get<WorklistPayload<LabWorklistRow>>('/api/worklists/lab', { status }));
+}
+
+/** Shared query options: 30 s refetch, refetch on focus, keep the previous rows while a tab changes. */
+export function useWorklist<Row extends WorklistRowBase>(
+    key: readonly unknown[],
+    fetcher: () => Promise<WorklistPayload<Row>>,
+    opts: { enabled?: boolean } = {},
+): UseQueryResult<WorklistPayload<Row>, Error> {
+    return useQuery<WorklistPayload<Row>, Error>({
+        queryKey: ['worklists', ...key],
+        queryFn: fetcher,
+        enabled: opts.enabled ?? true,
+        staleTime: 10_000,
+        refetchInterval: WORKLIST_REFETCH_MS,
+        refetchOnWindowFocus: true,
+        placeholderData: (prev) => prev,
+    });
+}

@@ -51,7 +51,13 @@ export function MainNavMenu({ variant }: MainNavMenuProps) {
     const { pathname } = useLocation();
     const dispatch = useDispatch();
     const { isModuleEnabled } = useTenantModules();
-    const { canAny } = usePermissions();
+    const { canAny, can, landingRoute } = usePermissions();
+    // RBAC Phase B: the first nav item is the role's own landing page (department portal or the
+    // hospital dashboard). Roles whose portal is elsewhere still reach the operations board through
+    // a separate Dashboard item when they may read it (adt.view); the four groups stay unchanged.
+    const homeIsDashboard = landingRoute === '/app/dashboard';
+    const homeLabel = homeIsDashboard ? t('dashboard') : 'Home';
+    const showDashboardLink = !homeIsDashboard && can('adt.view');
     // A link shows when its tenant module is on AND the role holds one of its permission keys; a
     // dropdown whose items are all filtered out disappears entirely (RBAC Phase A).
     const visible = (links: readonly MainNavLink[]) =>
@@ -91,11 +97,19 @@ export function MainNavMenu({ variant }: MainNavMenuProps) {
             <nav className="hidden min-w-0 lg:block" aria-label="Main navigation">
                 <ul className="flex flex-nowrap items-center gap-1 lg:gap-1.5 [&>li]:shrink-0">
                     <li>
-                        <NavLink to="/app/dashboard" className={({ isActive }) => emrTopNavLinkClass(isActive)}>
+                        <NavLink to={landingRoute} className={({ isActive }) => emrTopNavLinkClass(isActive)}>
                             <IconMenuDashboard className={navIconClass} />
-                            <span>{t('dashboard')}</span>
+                            <span>{homeLabel}</span>
                         </NavLink>
                     </li>
+                    {showDashboardLink ? (
+                        <li>
+                            <NavLink to="/app/dashboard" className={({ isActive }) => emrTopNavLinkClass(isActive)}>
+                                <IconMenuDashboard className={navIconClass} />
+                                <span>{t('dashboard')}</span>
+                            </NavLink>
+                        </li>
+                    ) : null}
 
                     {appointmentItems.length > 0 ? (
                         <TopNavDropdown
@@ -185,13 +199,23 @@ export function MainNavMenu({ variant }: MainNavMenuProps) {
     return (
         <ul className="relative space-y-0.5 p-4 py-0 font-semibold">
             <li className="nav-item">
-                <NavLink to="/app/dashboard" className="group" onClick={closeMobileSidebar}>
+                <NavLink to={landingRoute} className="group" onClick={closeMobileSidebar}>
                     <div className="flex items-center">
                         <IconMenuDashboard className="shrink-0 group-hover:!text-primary" />
-                        <span className={`ltr:pl-3 rtl:pr-3 ${linkClass}`}>{t('dashboard')}</span>
+                        <span className={`ltr:pl-3 rtl:pr-3 ${linkClass}`}>{homeLabel}</span>
                     </div>
                 </NavLink>
             </li>
+            {showDashboardLink ? (
+                <li className="nav-item">
+                    <NavLink to="/app/dashboard" className="group" onClick={closeMobileSidebar}>
+                        <div className="flex items-center">
+                            <IconMenuDashboard className="shrink-0 group-hover:!text-primary" />
+                            <span className={`ltr:pl-3 rtl:pr-3 ${linkClass}`}>{t('dashboard')}</span>
+                        </div>
+                    </NavLink>
+                </li>
+            ) : null}
 
             {renderSidebarDropdown('appointments', 'Appointments', IconMenuCalendar, APPOINTMENT_SUB_LINKS)}
 

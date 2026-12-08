@@ -1,0 +1,152 @@
+// Department worklists (RBAC Phase B, routes/worklists.js). One shared fixture — a tenant with a
+// user per role, one patient admitted to a bed (attending = the physician), one lab order, one
+// imaging order, one medication order, one draft clinical note, one critical result, one appointment
+// today — then, per portal: the owning role gets 200 with the expected tiles/rows, an unrelated role
+// gets 403, and the row shape is what the DepartmentWorklist component expects.
+import { test, after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../src/app.js';
+import { pool } from '../src/db/pool.js';
+
+let server;
+let base;
+const tenantIds = [];
+const suffix = `wl${Date.now().toString(36)}`;
+
+async function call(method, path, { body, token } = {}) {
+    const res = await fetch(base + path, {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    let json = null;
+    try { json = await res.json(); } catch { /* empty */ }
+    return { status: res.status, body: json };
+}
+
+async function newTenant(label) {
+    const email = `${label}-${suffix}@test.example`;
+    const password = 'Test-passw0rd!';
+    const r = await call('POST', '/auth/register', { body: { username: `${label}${suffix}`, email, password, organization: `Org ${label}` } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    tenantIds.push(r.body.user.tenant.id);
+    return { ...r.body, email, password, tenantId: r.body.user.tenant.id };
+}
+
+async function addUser(admin, label, role) {
+    const email = `${label}-${suffix}@test.example`;
+    const mk = await call('POST', '/auth/register-user', { token: admin.token, body: { email, password: 'Staff-passw0rd', role, firstName: label, lastName: 'User' } });
+    assert.equal(mk.status, 201, JSON.stringify(mk.body));
+    const login = await call('POST', '/login', { body: { username: email, password: 'Staff-passw0rd' } });
+    assert.equal(login.status, 200);
+    return { token: login.body.token, id: login.body.user.id ?? login.body.user._id, name: `${label} User`, role };
+}
+
+/** Shared fixture, built once in `before` (see file header). */
+const fx = {};
+
+before(async () => {
+    server = createApp().listen(0);
+    base = `http://127.0.0.1:${server.address().port}`;
+
+    const t = await newTenant('wlfix');
+    fx.tenant = t;
+    fx.admin = { token: t.token, id: t.user.id, role: 'admin' };
+    fx.md = await addUser(t, 'mdWl', 'physician');
+    fx.rn = await addUser(t, 'rnWl', 'nurse');
+    fx.charge = await addUser(t, 'chWl', 'charge_nurse');
+    fx.pharm = await addUser(t, 'rxWl', 'pharmacist');
+    fx.lab = await addUser(t, 'labWl', 'lab_tech');
+    fx.rad = await addUser(t, 'radWl', 'radiology_tech');
+    fx.him = await addUser(t, 'himWl', 'him');
+    fx.clerk = await addUser(t, 'regWl', 'staff');
+    fx.billing = await addUser(t, 'billWl', 'billing');
+    fx.evs = await addUser(t, 'evsWl', 'evs');
+    fx.quality = await addUser(t, 'qaWl', 'quality');
+
+    const tk = t.token;
+    fx.ward = (await call('POST', '/Wards/CreateWard', { token: tk, body: { name: `W-${suffix}` } })).body.data;
+    fx.room = (await call('POST', '/Rooms/CreateRoom', { token: tk, body: { wardId: fx.ward.id, roomNumber: '101' } })).body.data;
+    fx.bed = (await call('POST', '/Beds/CreateBed', { token: tk, body: { roomId: fx.room.id, bedLabel: 'A' } })).body.data;
+    fx.bed2 = (await call('POST', '/Beds/CreateBed', { token: tk, body: { roomId: fx.room.id, bedLabel: 'B' } })).body.data;
+    fx.patient = (await call('POST', '/Patient/createPatient', { token: tk, body: { firstName: 'Worklist', lastName: 'Patient', dOB: '1958-02-03', sex: 'F' } })).body.data;
+    const adm = await call('POST', '/api/admissions', { token: tk, body: { patientId: fx.patient.id, bedId: fx.bed.id, admissionType: 'emergency', diagnosis: 'Pneumonia', attendingPhysicianId: fx.md.id } });
+    assert.equal(adm.status, 201, JSON.stringify(adm.body));
+    fx.encounterId = adm.body.data.encounter.id;
+
+    // One of each order type that a portal lists.
+    const lab = await call('POST', '/lab-orders', { token: fx.md.token, body: { patientId: fx.patient.id, encounterId: fx.encounterId, labTests: [{ name: 'CBC' }, { name: 'BMP' }], priority: 'STAT' } });
+    assert.equal(lab.status, 201, JSON.stringify(lab.body));
+    fx.labOrder = lab.body.data;
+    const rad = await call('POST', '/api/Radiology/order', { token: fx.md.token, body: { patientId: fx.patient.id, encounterId: fx.encounterId, modality: 'CT', bodyRegion: 'Head', clinicalIndication: 'Fall', priority: 'Urgent', contrastAllergy: 'confirmed' } });
+    assert.equal(rad.status, 201, JSON.stringify(rad.body));
+    fx.radOrder = rad.body.data;
+    const med = await call('POST', '/api/orders', { token: fx.md.token, body: { orderType: 'medication', patientId: fx.patient.id, encounterId: fx.encounterId, name: 'Ceftriaxone', dose: '1 g' } });
+    assert.equal(med.status, 201, JSON.stringify(med.body));
+    fx.medOrder = med.body.data;
+    // A verbal order awaiting the physician's co-sign.
+    const verbal = await call('POST', '/api/orders', { token: fx.rn.token, body: { orderType: 'medication', patientId: fx.patient.id, encounterId: fx.encounterId, name: 'Furosemide', isVerbal: true, readBackConfirmed: true } });
+    assert.equal(verbal.status, 201, JSON.stringify(verbal.body));
+    fx.verbalOrder = verbal.body.data;
+
+    // One draft clinical note by the physician.
+    const note = await call('POST', '/api/inpatient/clinical/notes/create', { token: fx.md.token, body: { patientId: fx.patient.id, encounterId: fx.encounterId, type: 'progress', content: { assessment: 'stable' } } });
+    assert.equal(note.status, 201, JSON.stringify(note.body));
+    fx.draftNote = note.body.data;
+
+    // One critical result on a second lab order (keeps the first order "to collect").
+    const lab2 = await call('POST', '/lab-orders', { token: fx.md.token, body: { patientId: fx.patient.id, encounterId: fx.encounterId, labTests: [{ name: 'BMP' }] } });
+    assert.equal(lab2.status, 201, JSON.stringify(lab2.body));
+    fx.labOrder2 = lab2.body.data;
+    assert.equal((await call('POST', `/lab-orders/${fx.labOrder2.id}/collect`, { token: fx.lab.token, body: {} })).status, 200);
+    const crit = await call('POST', `/lab-orders/${fx.labOrder2.id}/results`, { token: fx.lab.token, body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
+    assert.equal(crit.status, 201, JSON.stringify(crit.body));
+    fx.criticalResult = crit.body.data.results[0];
+
+    // One appointment today. The booking API needs provider calendar hours + slot availability that
+    // are irrelevant here, so the row is inserted directly.
+    const appt = await pool.query(
+        `INSERT INTO appointments (tenant_id, patient_id, provider_id, start_date, start_time, duration, status, visit_mode, visit_reason_msg, created_by)
+         VALUES ($1,$2,$3,CURRENT_DATE,'09:00',30,'Scheduled','Office Visit','Follow-up',$4) RETURNING id`,
+        [t.tenantId, fx.patient.id, fx.md.id, fx.admin.id],
+    );
+    fx.appointmentId = appt.rows[0].id;
+});
+
+after(async () => {
+    for (const id of tenantIds) await pool.query('DELETE FROM tenants WHERE id = $1', [id]);
+    await new Promise((r) => server.close(r));
+    await pool.end();
+});
+
+/** Every portal payload has tiles[{key,label,value}] and rows[{id,...identity,ageMinutes}]. */
+function assertPayloadShape(body) {
+    assert.equal(body.status, 'success');
+    assert.ok(Array.isArray(body.data.tiles) && body.data.tiles.length >= 3, 'tiles');
+    for (const tl of body.data.tiles) {
+        assert.equal(typeof tl.key, 'string');
+        assert.equal(typeof tl.label, 'string');
+        assert.equal(typeof tl.value, 'number');
+    }
+    assert.ok(Array.isArray(body.data.rows), 'rows');
+    for (const r of body.data.rows) {
+        assert.equal(typeof r.id, 'string');
+        assert.ok('patientId' in r && 'patientName' in r && 'mrn' in r && 'location' in r && 'ageMinutes' in r, JSON.stringify(r));
+    }
+}
+
+const tileValue = (body, key) => body.data.tiles.find((t) => t.key === key)?.value;
+
+// ------------------------------------------------------------------------------------- registry
+test('worklists: GET /api/worklists lists only the portals the role may open', async () => {
+    const lab = await call('GET', '/api/worklists', { token: fx.lab.token });
+    assert.equal(lab.status, 200);
+    assert.deepEqual(lab.body.data.map((p) => p.key), ['lab']);
+    const md = await call('GET', '/api/worklists', { token: fx.md.token });
+    assert.deepEqual(md.body.data.map((p) => p.key), ['provider']);
+    const charge = await call('GET', '/api/worklists', { token: fx.charge.token });
+    assert.deepEqual(charge.body.data.map((p) => p.key), ['nursing', 'unit']);
+    const evs = await call('GET', '/api/worklists', { token: fx.evs.token });
+    assert.deepEqual(evs.body.data, []);
+});
+

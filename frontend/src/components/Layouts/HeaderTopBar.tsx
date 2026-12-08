@@ -5,9 +5,12 @@ import IconMenu from '../Icon/IconMenu';
 import logoLight from '../../assets/images/codavia-logo.svg';
 import logoDark from '../../assets/images/codavia-logo_dark.svg';
 import { MainNavMenu } from './MainNavMenu';
+import { usePermissions } from '../../auth/usePermissions';
 
 /** Logo + primary navigation (left section of top bar). */
 export function HeaderTopBar() {
+    // Logo / Home goes to the role's landing page (RBAC Phase B), not always the hospital dashboard.
+    const { landingRoute } = usePermissions();
     const dispatch = useDispatch();
 
     return (
@@ -21,14 +24,14 @@ export function HeaderTopBar() {
                 >
                     <IconMenu className="h-5 w-5" />
                 </button>
-                <Link to="/app/dashboard" className="main-logo flex shrink-0 items-center">
+                <Link to={landingRoute} className="main-logo flex shrink-0 items-center">
                     <img className="h-8 w-auto dark:hidden sm:h-8" src={logoLight} alt="Codavia Health" />
                     <img className="hidden h-8 w-auto dark:inline sm:h-8" src={logoDark} alt="Codavia Health" />
                 </Link>
             </div>
 
             <Link
-                to="/app/dashboard"
+                to={landingRoute}
                 className="main-logo hidden shrink-0 items-center rounded-md px-1 py-0.5 transition-opacity hover:opacity-90 lg:flex"
             >
                 <img className="h-8 w-auto dark:hidden" src={logoLight} alt="Codavia Health" />

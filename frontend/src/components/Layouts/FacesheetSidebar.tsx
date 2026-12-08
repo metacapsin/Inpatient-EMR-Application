@@ -6,9 +6,11 @@ import IconCaretsDown from '../Icon/IconCaretsDown';
 import logoLight from '../../assets/images/codavia-logo.svg';
 import logoDark from '../../assets/images/codavia-logo_dark.svg';
 import { FacesheetChartNavList } from './FacesheetChartNavList';
+import { usePermissions } from '../../auth/usePermissions';
 
 /** Mobile drawer for patient chart navigation (desktop rail lives in FacesheetPage). */
 const FacesheetSidebar = () => {
+    const { landingRoute } = usePermissions();
     const themeConfig = useSelector((state: IRootState) => state.themeConfig);
     const semidark = useSelector((state: IRootState) => state.themeConfig.semidark);
     const dispatch = useDispatch();
@@ -26,7 +28,7 @@ const FacesheetSidebar = () => {
             >
                 <div className="flex h-full flex-col bg-emr-sidebar dark:bg-black">
                     <div className="flex shrink-0 items-center justify-between border-b border-gray-100/80 px-4 py-3 dark:border-white/10">
-                        <NavLink to="/app/dashboard" className="main-logo flex min-w-0 shrink-0 items-center gap-2" onClick={closeDrawer}>
+                        <NavLink to={landingRoute} className="main-logo flex min-w-0 shrink-0 items-center gap-2" onClick={closeDrawer}>
                             <img className="h-8 w-auto shrink-0 object-contain dark:hidden" src={logoLight} alt="Codavia Health" />
                             <img className="hidden h-8 w-auto shrink-0 object-contain dark:block" src={logoDark} alt="Codavia Health" />
                         </NavLink>
