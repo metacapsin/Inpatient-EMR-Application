@@ -139,3 +139,39 @@ export interface UnitOverviewPayload extends WorklistPayload<UnitBedRow> {
     wards: { id: string; name: string }[];
     shift: 'day' | 'evening' | 'night';
 }
+
+export interface PharmacyQueueRow extends WorklistRowBase {
+    kind: 'order' | 'alert' | 'medrec' | 'discharge';
+    // order
+    orderType?: string;
+    medication?: string | null;
+    dose?: string | null;
+    route?: string | null;
+    frequency?: string | null;
+    priority?: string;
+    isVerbal?: boolean;
+    awaitingCosign?: boolean;
+    cdsOverrides?: number;
+    orderedBy?: string | null;
+    orderedAt?: string | null;
+    // alert
+    contextType?: string;
+    contextId?: string;
+    ruleId?: string;
+    severity?: string;
+    message?: string;
+    overrideReason?: string | null;
+    overriddenBy?: string | null;
+    createdAt?: string | null;
+    // medrec
+    encounterStatus?: string;
+    pending?: string[];
+    admittedAt?: string | null;
+    // discharge list
+    medicationCount?: number;
+    preparedBy?: string | null;
+    reviewedBy?: string | null;
+    counsellingDone?: boolean;
+    dischargeInitiatedAt?: string | null;
+    updatedAt?: string | null;
+}

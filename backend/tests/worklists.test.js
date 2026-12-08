@@ -379,3 +379,68 @@ test('worklists: unit — charge nurse gets census / transfers / awaiting clean 
     const prof = await call('GET', '/auth/profile', { token: fx.charge.token });
     assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/worklist/nursing');
 });
+
+// ------------------------------------------------------------------------------- 6. pharmacy
+test('worklists: pharmacy — pharmacist sees orders to verify / overridden alerts / med recs pending / discharge lists; nurse and admin 403', async () => {
+    const t = fx.tenant.tenantId;
+    // One overridden interaction alert on the medication order (fixture row — CDS rule setup is out of scope here).
+    await pool.query(
+        `INSERT INTO cds_alerts (tenant_id, patient_id, context_type, context_id, rule_id, severity, message, outcome, overridden_by, override_reason)
+         VALUES ($1,$2,'cpoe_order',$3,NULL,'high','Ceftriaxone + calcium: precipitation risk','overridden',$4,'Benefit outweighs risk')`,
+        [t, fx.patient.id, fx.medOrder.id, fx.md.id],
+    );
+    // A discharge medication list on the second encounter.
+    const dm = await call('POST', `/api/discharges/${fx.encounter2}/medications`, { token: fx.rn.token, body: { medications: [{ name: 'Aspirin', dose: '81 mg', frequency: 'Daily' }], preparedBy: 'RN', reviewedBy: 'MD', counsellingDone: false } });
+    assert.ok(dm.status === 200 || dm.status === 201, `discharge list: ${dm.status} ${JSON.stringify(dm.body)}`);
+
+    const r = await call('GET', '/api/worklists/pharmacy', { token: fx.pharm.token });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertPayloadShape(r.body);
+    // Three medication ledger rows exist: the physician order, the nurse verbal order and the Metoprolol home-style med has no ledger row.
+    assert.equal(tileValue(r.body, 'verify'), 2, 'both active medication CPOE orders are unverified');
+    assert.equal(tileValue(r.body, 'alerts'), 1);
+    assert.equal(tileValue(r.body, 'medrec'), 2, 'neither encounter has an admission reconciliation yet');
+    assert.equal(tileValue(r.body, 'discharge'), 1);
+
+    const v = r.body.data.rows.find((x) => x.id === fx.medOrder.id);
+    assert.ok(v, 'the physician medication order is in the verify list');
+    assert.equal(v.kind, 'order');
+    assert.equal(v.medication, 'Ceftriaxone');
+    assert.equal(v.dose, '1 g');
+    assert.equal(v.cdsOverrides, 1);
+    assert.equal(v.orderedBy, fx.md.name);
+    const verbal = r.body.data.rows.find((x) => x.id === fx.verbalOrder.id);
+    assert.equal(verbal.isVerbal, true);
+    assert.equal(verbal.awaitingCosign, true);
+
+    const alerts = await call('GET', '/api/worklists/pharmacy?tab=alerts', { token: fx.pharm.token });
+    assert.equal(alerts.body.data.rows.length, 1);
+    assert.equal(alerts.body.data.rows[0].severity, 'high');
+    assert.equal(alerts.body.data.rows[0].overriddenBy, fx.md.name);
+    assert.equal(alerts.body.data.rows[0].overrideReason, 'Benefit outweighs risk');
+
+    const medrec = await call('GET', '/api/worklists/pharmacy?tab=medrec', { token: fx.pharm.token });
+    assert.equal(medrec.body.data.rows.length, 2);
+    assert.deepEqual(medrec.body.data.rows.find((x) => x.id === fx.encounterId).pending, ['admission (not started)']);
+    // Opening the admission reconciliation (auto-builds a draft) keeps it pending as a draft.
+    assert.equal((await call('GET', `/api/encounters/${fx.encounterId}/med-reconciliation/admission`, { token: fx.pharm.token })).status, 200);
+    const medrec2 = await call('GET', '/api/worklists/pharmacy?tab=medrec', { token: fx.pharm.token });
+    assert.deepEqual(medrec2.body.data.rows.find((x) => x.id === fx.encounterId).pending, ['admission']);
+
+    const dl = await call('GET', '/api/worklists/pharmacy?tab=discharge', { token: fx.pharm.token });
+    assert.equal(dl.body.data.rows.length, 1);
+    assert.equal(dl.body.data.rows[0].medicationCount, 1);
+    assert.equal(dl.body.data.rows[0].counsellingDone, false);
+    assert.equal(dl.body.data.rows[0].patientName, 'Other Bed');
+
+    // Verification stamp is server-owned: once set (Phase C action), the order leaves the queue.
+    await pool.query(`UPDATE orders SET verified_at = now(), verified_by = $1 WHERE id = $2`, [fx.pharm.id, fx.medOrder.id]);
+    assert.equal(tileValue((await call('GET', '/api/worklists/pharmacy', { token: fx.pharm.token })).body, 'verify'), 1);
+
+    // meds.verify is pharmacist-only (SEC-17 keeps it from admin).
+    for (const u of [fx.admin, fx.rn, fx.charge, fx.md, fx.lab, fx.him, fx.clerk, fx.evs]) {
+        assert.equal((await call('GET', '/api/worklists/pharmacy', { token: u.token })).status, 403, `${u.role} must not read the pharmacy queue`);
+    }
+    const prof = await call('GET', '/auth/profile', { token: fx.pharm.token });
+    assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/pharmacy/queue');
+});

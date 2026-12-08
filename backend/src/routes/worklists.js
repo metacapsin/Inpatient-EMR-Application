@@ -537,3 +537,155 @@ worklistsRouter.get('/api/worklists/unit', requirePermission('beds.manage'), h(a
         rows,
     });
 }));
+
+// ------------------------------------------------------------------------------- 6. Pharmacy
+// GET /api/worklists/pharmacy?tab=verify|alerts|medrec|discharge   (meds.verify — pharmacist)
+// Tiles: orders to verify (active medication / PRN-STAT CPOE orders with no verified_at — column
+// added in migration 036; the verify write itself is Phase C), interaction alerts overridden in the
+// last 24 h, medication reconciliations pending (draft, or admission rec never opened), discharge
+// medication lists awaiting review. Actions link to the chart Medications tab, Medication
+// Management and the discharge workspace.
+const PHARM_VERIFY_WHERE = `o.order_type IN ('medication', 'prn_stat') AND o.status = 'active' AND o.verified_at IS NULL`;
+const PHARM_ALERT_WHERE = `ca.outcome = 'overridden' AND ca.created_at >= now() - interval '24 hours'`;
+
+worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'), h(async (req, res) => {
+    const q = parse(z.object({ tab: z.enum(['verify', 'alerts', 'medrec', 'discharge']).default('verify') }), req.query);
+    const t = req.user.tenantId;
+    const [toVerify, alerts, medrecDraft, medrecMissing, dischargeLists] = await Promise.all([
+        count(`SELECT count(*)::int AS n FROM orders o WHERE o.tenant_id = $1 AND ${PHARM_VERIFY_WHERE}`, [t]),
+        count(`SELECT count(*)::int AS n FROM cds_alerts ca WHERE ca.tenant_id = $1 AND ${PHARM_ALERT_WHERE}`, [t]),
+        count(`SELECT count(*)::int AS n FROM medication_reconciliations mr JOIN encounters e ON e.id = mr.encounter_id WHERE mr.tenant_id = $1 AND mr.status = 'draft' AND e.status <> 'discharged'`, [t]),
+        count(`SELECT count(*)::int AS n FROM encounters e WHERE e.tenant_id = $1 AND e.status <> 'discharged' AND NOT EXISTS (SELECT 1 FROM medication_reconciliations mr WHERE mr.encounter_id = e.id AND mr.type = 'admission')`, [t]),
+        count(`SELECT count(*)::int AS n FROM discharge_medications dm JOIN encounters e ON e.id = dm.encounter_id WHERE dm.tenant_id = $1 AND e.status <> 'discharged'`, [t]),
+    ]);
+
+    let rows = [];
+    if (q.tab === 'verify') {
+        const r = await query(
+            `SELECT o.id, o.patient_id, o.encounter_id, o.order_type, o.status, o.ordered_at, o.is_verbal, o.requires_cosign, o.cosigned_at, o.reason,
+                    COALESCE(m.name, ps.medication_name) AS med_name, m.dose, m.route, m.frequency, COALESCE(m.priority, ps.urgency_level) AS priority,
+                    ou.first_name AS ob_first, ou.last_name AS ob_last,
+                    p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS},
+                    (SELECT count(*)::int FROM cds_alerts ca WHERE ca.context_type = 'cpoe_order' AND ca.context_id = o.id AND ca.outcome = 'overridden') AS overrides
+             FROM orders o
+             JOIN patients p ON p.id = o.patient_id
+             LEFT JOIN medications m ON o.ref_table = 'medications' AND m.id = o.ref_id
+             LEFT JOIN prn_stat_orders ps ON o.ref_table = 'prn_stat_orders' AND ps.id = o.ref_id
+             LEFT JOIN users ou ON ou.id = o.ordered_by
+             ${encounterLocationJoin('o.encounter_id')}
+             WHERE o.tenant_id = $1 AND ${PHARM_VERIFY_WHERE}
+             ORDER BY ${PRIORITY_ORDER("COALESCE(m.priority, ps.urgency_level, 'routine')")}, o.ordered_at ASC
+             LIMIT 500`,
+            [t],
+        );
+        rows = r.rows.map((x) => ({
+            id: x.id,
+            kind: 'order',
+            ...patientDisplay(req, x),
+            orderType: x.order_type,
+            medication: x.med_name ?? null,
+            dose: x.dose ?? null,
+            route: x.route ?? null,
+            frequency: x.frequency ?? null,
+            priority: x.priority ?? 'routine',
+            isVerbal: Boolean(x.is_verbal),
+            awaitingCosign: Boolean(x.requires_cosign) && !x.cosigned_at,
+            cdsOverrides: x.overrides ?? 0,
+            orderedBy: [x.ob_first, x.ob_last].filter(Boolean).join(' ') || null,
+            orderedAt: iso(x.ordered_at),
+            ageMinutes: ageMinutes(x.ordered_at),
+        }));
+    } else if (q.tab === 'alerts') {
+        const r = await query(
+            `SELECT ca.id, ca.patient_id, ca.context_type, ca.context_id, ca.rule_id, ca.severity, ca.message, ca.override_reason, ca.created_at,
+                    ou.first_name AS ob_first, ou.last_name AS ob_last,
+                    p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS}
+             FROM cds_alerts ca
+             JOIN patients p ON p.id = ca.patient_id
+             LEFT JOIN users ou ON ou.id = ca.overridden_by
+             ${activeLocationJoin('ca')}
+             WHERE ca.tenant_id = $1 AND ${PHARM_ALERT_WHERE}
+             ORDER BY CASE ca.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'moderate' THEN 2 ELSE 3 END, ca.created_at DESC
+             LIMIT 500`,
+            [t],
+        );
+        rows = r.rows.map((x) => ({
+            id: x.id,
+            kind: 'alert',
+            ...patientDisplay(req, x),
+            contextType: x.context_type,
+            contextId: x.context_id,
+            ruleId: x.rule_id,
+            severity: x.severity,
+            message: x.message,
+            overrideReason: x.override_reason ?? null,
+            overriddenBy: [x.ob_first, x.ob_last].filter(Boolean).join(' ') || null,
+            createdAt: iso(x.created_at),
+            ageMinutes: ageMinutes(x.created_at),
+        }));
+    } else if (q.tab === 'medrec') {
+        const r = await query(
+            `SELECT e.id AS encounter_id, e.patient_id, e.admitted_at, e.status AS encounter_status,
+                    p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS},
+                    (SELECT json_agg(json_build_object('type', mr.type, 'status', mr.status, 'updatedAt', mr.updated_at) ORDER BY mr.created_at) FROM medication_reconciliations mr WHERE mr.encounter_id = e.id) AS recs
+             FROM encounters e
+             JOIN patients p ON p.id = e.patient_id
+             LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+             WHERE e.tenant_id = $1 AND e.status <> 'discharged'
+               AND (EXISTS (SELECT 1 FROM medication_reconciliations mr WHERE mr.encounter_id = e.id AND mr.status = 'draft')
+                    OR NOT EXISTS (SELECT 1 FROM medication_reconciliations mr WHERE mr.encounter_id = e.id AND mr.type = 'admission'))
+             ORDER BY e.admitted_at ASC LIMIT 500`,
+            [t],
+        );
+        rows = r.rows.map((x) => {
+            const recs = Array.isArray(x.recs) ? x.recs : [];
+            const pending = recs.filter((m) => m.status === 'draft').map((m) => m.type);
+            if (!recs.some((m) => m.type === 'admission')) pending.unshift('admission (not started)');
+            return {
+                id: x.encounter_id,
+                kind: 'medrec',
+                ...patientDisplay(req, x),
+                encounterStatus: x.encounter_status,
+                pending,
+                admittedAt: iso(x.admitted_at),
+                ageMinutes: ageMinutes(x.admitted_at),
+            };
+        });
+    } else {
+        const r = await query(
+            `SELECT dm.id, dm.patient_id, dm.encounter_id, dm.medications, dm.prepared_by, dm.reviewed_by, dm.counselling_done, dm.updated_at,
+                    e.status AS encounter_status, e.discharge_initiated_at,
+                    p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS}
+             FROM discharge_medications dm
+             JOIN encounters e ON e.id = dm.encounter_id
+             JOIN patients p ON p.id = dm.patient_id
+             LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+             WHERE dm.tenant_id = $1 AND e.status <> 'discharged'
+             ORDER BY (e.status = 'discharge_initiated') DESC, dm.updated_at ASC LIMIT 500`,
+            [t],
+        );
+        rows = r.rows.map((x) => ({
+            id: x.id,
+            kind: 'discharge',
+            ...patientDisplay(req, x),
+            encounterStatus: x.encounter_status,
+            medicationCount: Array.isArray(x.medications) ? x.medications.length : 0,
+            preparedBy: x.prepared_by ?? null,
+            reviewedBy: x.reviewed_by ?? null,
+            counsellingDone: Boolean(x.counselling_done),
+            dischargeInitiatedAt: iso(x.discharge_initiated_at),
+            updatedAt: iso(x.updated_at),
+            ageMinutes: ageMinutes(x.updated_at),
+        }));
+    }
+
+    ok(res, {
+        tiles: [
+            tile('verify', 'Orders to verify', toVerify, toVerify ? 'warning' : undefined),
+            tile('alerts', 'Interaction alerts overridden (24 h)', alerts, alerts ? 'danger' : undefined),
+            tile('medrec', 'Med recs pending', medrecDraft + medrecMissing, medrecDraft + medrecMissing ? 'warning' : undefined),
+            tile('discharge', 'Discharge med lists', dischargeLists, 'info'),
+        ],
+        rows,
+    });
+}));
