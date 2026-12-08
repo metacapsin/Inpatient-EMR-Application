@@ -8,7 +8,7 @@ import { query } from '../db/pool.js';
  * Shift boundaries (24h): day 07:00–15:00, evening 15:00–23:00, night 23:00–07:00. Adjust here if
  * the hospital's actual shift times differ.
  */
-function currentShift(now = new Date()) {
+export function currentShift(now = new Date()) {
     const h = now.getHours();
     if (h >= 7 && h < 15) return 'day';
     if (h >= 15 && h < 23) return 'evening';

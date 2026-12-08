@@ -302,7 +302,7 @@ export const ROLE_PERMISSIONS = Object.freeze(
 export const ROLE_HOME = Object.freeze({
     admin: '/app/dashboard',
     physician: '/app/worklist/provider',
-    nurse: '/app/dashboard', // Phase B: /app/worklist/nursing
+    nurse: '/app/worklist/nursing',
     charge_nurse: '/app/dashboard', // Phase B: /app/worklist/nursing
     pharmacist: '/app/dashboard', // Phase B: /app/pharmacy/queue
     lab_tech: '/app/lab/worklist',

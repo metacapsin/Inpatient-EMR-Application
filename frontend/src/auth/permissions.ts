@@ -551,7 +551,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
 export const ROLE_HOME: Record<Role, string> = {
     admin: "/app/dashboard",
     physician: "/app/worklist/provider",
-    nurse: "/app/dashboard",
+    nurse: "/app/worklist/nursing",
     charge_nurse: "/app/dashboard",
     pharmacist: "/app/dashboard",
     lab_tech: "/app/lab/worklist",

@@ -98,3 +98,24 @@ export interface ProviderWorklistRow extends WorklistRowBase {
     enteredBy?: string | null;
     orderedAt?: string | null;
 }
+
+export interface NursingWorklistRow extends WorklistRowBase {
+    diagnosis: string | null;
+    admissionType: string | null;
+    attendingName: string | null;
+    isolation: boolean;
+    isolationType: string | null;
+    admittedAt: string | null;
+    lastVitalsAt: string | null;
+    vitalsOverdue: boolean;
+    medsDue: number;
+    criticalOpen: number;
+    ordersToAcknowledge: number;
+}
+
+export interface NursingWorklistPayload extends WorklistPayload<NursingWorklistRow> {
+    /** Which scope the server applied: my assigned beds, the requested unit, or every active encounter. */
+    scope: 'assigned' | 'unit' | 'all';
+    shift: 'day' | 'evening' | 'night';
+    unitId: string | null;
+}

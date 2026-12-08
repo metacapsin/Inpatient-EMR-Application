@@ -13,6 +13,7 @@ import { query } from '../db/pool.js';
 import { h, ok, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { roleHas } from '../lib/permissions.js';
+import { currentShift } from '../lib/criticalNotify.js';
 import { LOCATION_COLUMNS, PRIORITY_ORDER, activeLocationJoin, ageMinutes, encounterLocationJoin, iso, patientDisplay, tile } from '../lib/worklists/common.js';
 
 export const worklistsRouter = Router();
@@ -344,6 +345,97 @@ worklistsRouter.get('/api/worklists/provider', requirePermission('orders.cosign'
             tile('notes', 'Unsigned notes', unsignedNotes, unsignedNotes ? 'warning' : undefined),
             tile('results', 'Results to review', resultsToReview, resultsToReview ? 'danger' : undefined),
             tile('cosign', 'Co-signs pending', cosignOrders + cosignNotes, cosignOrders + cosignNotes ? 'warning' : undefined),
+        ],
+        rows,
+    });
+}));
+
+// -------------------------------------------------------------------------------- 4. Nursing
+// GET /api/worklists/nursing?unit=<wardId>   (mar.administer — nurse, charge nurse)
+// Scope chain (plan §3 B2 #4): beds assigned to me on today's staffing assignment (current shift
+// first) → the requested unit → every active encounter (scope reported back so the page can say
+// which applied). Tiles: assigned patients, meds due this hour (±60 min: active inpatient
+// medications' next_scheduled_time plus undocumented 'due' MAR rows), vitals overdue (> 4 h or
+// never), critical results to acknowledge. Rows: one per patient.
+const MEDS_DUE_WINDOW = `BETWEEN now() - interval '60 minutes' AND now() + interval '60 minutes'`;
+
+async function nursingScope(req, unitId) {
+    const t = req.user.tenantId;
+    const mine = await query(
+        `SELECT DISTINCT jsonb_array_elements_text(na.assigned_bed_ids) AS bed_id, a.shift
+         FROM staffing_nurse_assignments na JOIN staffing_assignments a ON a.id = na.assignment_id
+         WHERE a.tenant_id = $1 AND a.assignment_date = CURRENT_DATE AND na.nurse_id = $2`,
+        [t, req.user.id],
+    );
+    if (mine.rowCount) {
+        const shift = currentShift();
+        const onShift = mine.rows.filter((r) => r.shift === shift);
+        const picked = onShift.length ? onShift : mine.rows;
+        return { scope: 'assigned', shift, bedIds: [...new Set(picked.map((r) => r.bed_id))], wardId: null };
+    }
+    if (unitId) return { scope: 'unit', shift: currentShift(), bedIds: null, wardId: unitId };
+    return { scope: 'all', shift: currentShift(), bedIds: null, wardId: null };
+}
+
+worklistsRouter.get('/api/worklists/nursing', requirePermission('mar.administer'), h(async (req, res) => {
+    const q = parse(z.object({ unit: z.string().trim().min(1).optional() }), req.query);
+    const t = req.user.tenantId;
+    const scope = await nursingScope(req, q.unit);
+    const params = [t];
+    const where = [`e.tenant_id = $1`, `e.status <> 'discharged'`];
+    if (scope.bedIds) { params.push(scope.bedIds); where.push(`e.bed_id = ANY($${params.length}::text[])`); }
+    if (scope.wardId) { params.push(scope.wardId); where.push(`w.id = $${params.length}`); }
+    const r = await query(
+        `SELECT e.id AS encounter_id, e.patient_id, e.admitted_at, e.diagnosis, e.admission_type, e.attending_physician_id,
+                p.first_name, p.last_name, p.mrn,
+                ${LOCATION_COLUMNS}, rm.isolation_required, rm.isolation_type,
+                au.first_name || ' ' || au.last_name AS attending_name,
+                (SELECT max(hm.recorded_at) FROM health_metrics hm WHERE hm.patient_id = e.patient_id AND hm.recorded_at >= e.admitted_at) AS last_vitals_at,
+                (SELECT count(*)::int FROM medications m WHERE m.patient_id = e.patient_id AND m.is_active AND coalesce(m.source, 'inpatient') <> 'home'
+                    AND m.next_scheduled_time ${MEDS_DUE_WINDOW}
+                    AND NOT EXISTS (SELECT 1 FROM mar_entries me WHERE me.medication_id = m.id AND me.scheduled_time = m.next_scheduled_time AND me.status <> 'due'))
+                 + (SELECT count(*)::int FROM mar_entries me WHERE me.patient_id = e.patient_id AND me.status = 'due' AND me.scheduled_time ${MEDS_DUE_WINDOW}
+                    AND NOT EXISTS (SELECT 1 FROM medications m2 WHERE m2.id = me.medication_id AND m2.next_scheduled_time = me.scheduled_time)) AS meds_due,
+                (SELECT count(*)::int FROM lab_results lr WHERE lr.patient_id = e.patient_id AND lr.is_critical AND lr.acknowledged_at IS NULL) AS critical_open,
+                (SELECT count(*)::int FROM orders o WHERE o.encounter_id = e.id AND o.status = 'active' AND o.acknowledged_at IS NULL) AS orders_to_ack
+         FROM encounters e
+         JOIN patients p ON p.id = e.patient_id
+         LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+         LEFT JOIN users au ON au.id = e.attending_physician_id
+         WHERE ${where.join(' AND ')}
+         ORDER BY w.name, rm.room_number, b.label, e.admitted_at
+         LIMIT 500`,
+        params,
+    );
+    const rows = r.rows.map((x) => {
+        const sinceVitals = ageMinutes(x.last_vitals_at);
+        return {
+            id: x.encounter_id,
+            ...patientDisplay(req, x),
+            diagnosis: x.diagnosis ?? null,
+            admissionType: x.admission_type ?? null,
+            attendingName: x.attending_name ?? null,
+            isolation: Boolean(x.isolation_required),
+            isolationType: x.isolation_type ?? null,
+            admittedAt: iso(x.admitted_at),
+            lastVitalsAt: iso(x.last_vitals_at),
+            vitalsOverdue: sinceVitals === null || sinceVitals > 240,
+            medsDue: x.meds_due ?? 0,
+            criticalOpen: x.critical_open ?? 0,
+            ordersToAcknowledge: x.orders_to_ack ?? 0,
+            // "age" on a nursing row is time since the last vitals set (null = none this admission).
+            ageMinutes: sinceVitals,
+        };
+    });
+    ok(res, {
+        scope: scope.scope,
+        shift: scope.shift,
+        unitId: scope.wardId,
+        tiles: [
+            tile('patients', scope.scope === 'assigned' ? 'Assigned patients' : scope.scope === 'unit' ? 'Patients on unit' : 'Active patients', rows.length, 'info'),
+            tile('meds_due', 'Meds due this hour', rows.reduce((n, x) => n + x.medsDue, 0), rows.some((x) => x.medsDue) ? 'warning' : undefined),
+            tile('vitals_overdue', 'Vitals overdue', rows.filter((x) => x.vitalsOverdue).length, rows.some((x) => x.vitalsOverdue) ? 'warning' : undefined),
+            tile('critical', 'Critical to acknowledge', rows.reduce((n, x) => n + x.criticalOpen, 0), rows.some((x) => x.criticalOpen) ? 'danger' : undefined),
         ],
         rows,
     });

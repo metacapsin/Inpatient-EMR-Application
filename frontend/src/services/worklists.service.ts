@@ -6,7 +6,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import api from './api';
 import { getApiErrorMessage } from '../lib/httpError';
-import type { ImagingWorklistRow, LabWorklistRow, ProviderWorklistRow, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
+import type { ImagingWorklistRow, LabWorklistRow, NursingWorklistPayload, ProviderWorklistRow, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
 
 type Envelope<T> = { status: string; message?: string; data?: T };
 
@@ -47,13 +47,18 @@ export async function getProviderWorklist(tab?: string): Promise<WorklistPayload
     return normalize(await get<WorklistPayload<ProviderWorklistRow>>('/api/worklists/provider', { tab }));
 }
 
+export async function getNursingWorklist(unit?: string): Promise<NursingWorklistPayload> {
+    const raw = await get<NursingWorklistPayload>('/api/worklists/nursing', { unit });
+    return { ...normalize(raw), scope: raw?.scope ?? 'all', shift: raw?.shift ?? 'day', unitId: raw?.unitId ?? null };
+}
+
 /** Shared query options: 30 s refetch, refetch on focus, keep the previous rows while a tab changes. */
-export function useWorklist<Row extends WorklistRowBase>(
+export function useWorklist<Row extends WorklistRowBase, P extends WorklistPayload<Row> = WorklistPayload<Row>>(
     key: readonly unknown[],
-    fetcher: () => Promise<WorklistPayload<Row>>,
+    fetcher: () => Promise<P>,
     opts: { enabled?: boolean } = {},
-): UseQueryResult<WorklistPayload<Row>, Error> {
-    return useQuery<WorklistPayload<Row>, Error>({
+): UseQueryResult<P, Error> {
+    return useQuery<P, Error>({
         queryKey: ['worklists', ...key],
         queryFn: fetcher,
         enabled: opts.enabled ?? true,

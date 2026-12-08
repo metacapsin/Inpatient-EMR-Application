@@ -7,6 +7,7 @@ import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { pool } from '../src/db/pool.js';
+import { currentShift } from '../src/lib/criticalNotify.js';
 
 let server;
 let base;
@@ -274,4 +275,67 @@ test('worklists: provider — attending physician sees my patients / unsigned no
     }
     const prof = await call('GET', '/auth/profile', { token: fx.md.token });
     assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/worklist/provider');
+});
+
+// -------------------------------------------------------------------------------- 4. nursing
+test('worklists: nursing — assigned nurse sees only her beds with meds due / vitals overdue / criticals; unassigned nurse falls back to all; admin and lab 403', async () => {
+    const t = fx.tenant.tenantId;
+    // Today's staffing assignment on the fixture ward, current shift: fx.rn owns the admitted bed.
+    const a = await pool.query(
+        `INSERT INTO staffing_assignments (tenant_id, ward_id, assignment_date, shift, charge_nurse_id) VALUES ($1,$2,CURRENT_DATE,$3,$4) RETURNING id`,
+        [t, fx.ward.id, currentShift(), fx.charge.id],
+    );
+    fx.assignmentId = a.rows[0].id;
+    await pool.query(`INSERT INTO staffing_nurse_assignments (assignment_id, nurse_id, assigned_bed_ids) VALUES ($1,$2,$3::jsonb)`, [fx.assignmentId, fx.rn.id, JSON.stringify([fx.bed.id])]);
+    // A second admitted patient in bed B that is NOT assigned to fx.rn.
+    const p2 = (await call('POST', '/Patient/createPatient', { token: fx.admin.token, body: { firstName: 'Other', lastName: 'Bed', dOB: '1970-05-06', sex: 'M' } })).body.data;
+    const adm2 = await call('POST', '/api/admissions', { token: fx.admin.token, body: { patientId: p2.id, bedId: fx.bed2.id, admissionType: 'elective', diagnosis: 'Observation' } });
+    assert.equal(adm2.status, 201, JSON.stringify(adm2.body));
+    fx.patient2 = p2; fx.encounter2 = adm2.body.data.encounter.id;
+    // A medication due in 10 minutes on the assigned patient.
+    const med = await call('POST', `/api/patients/${fx.patient.id}/medications`, { token: fx.md.token, body: { name: 'Metoprolol', dose: '25 mg', route: 'PO', frequency: 'BID', nextScheduledTime: new Date(Date.now() + 10 * 60e3).toISOString() } });
+    assert.equal(med.status, 201, JSON.stringify(med.body));
+    fx.medication = med.body.data;
+
+    const r = await call('GET', '/api/worklists/nursing', { token: fx.rn.token });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertPayloadShape(r.body);
+    assert.equal(r.body.data.scope, 'assigned');
+    assert.equal(r.body.data.rows.length, 1, 'only the assigned bed');
+    const row = r.body.data.rows[0];
+    assert.equal(row.id, fx.encounterId);
+    assert.equal(row.patientName, 'Worklist Patient');
+    assert.match(row.location, /101-A$/);
+    assert.equal(row.medsDue, 1);
+    assert.equal(row.vitalsOverdue, true, 'no vitals recorded this admission');
+    assert.equal(row.criticalOpen, 1);
+    assert.equal(row.attendingName, fx.md.name);
+    assert.equal(tileValue(r.body, 'patients'), 1);
+    assert.equal(tileValue(r.body, 'meds_due'), 1);
+    assert.equal(tileValue(r.body, 'vitals_overdue'), 1);
+    assert.equal(tileValue(r.body, 'critical'), 1);
+
+    // Recording vitals clears the overdue flag.
+    const v = await call('POST', '/api/health/metrics/add', { token: fx.rn.token, body: { patientId: fx.patient.id, metricType: 'heart_rate', valuePrimary: 78, unit: 'bpm' } });
+    assert.equal(v.status, 201, JSON.stringify(v.body));
+    const after = await call('GET', '/api/worklists/nursing', { token: fx.rn.token });
+    assert.equal(after.body.data.rows[0].vitalsOverdue, false);
+    assert.equal(typeof after.body.data.rows[0].ageMinutes, 'number');
+
+    // A nurse with no assignment today sees every active encounter (fallback), flagged as such.
+    const rn2 = await addUser(fx.tenant, 'rn2Wl', 'nurse');
+    const all = await call('GET', '/api/worklists/nursing', { token: rn2.token });
+    assert.equal(all.body.data.scope, 'all');
+    assert.equal(all.body.data.rows.length, 2);
+    // ...and can narrow to a unit.
+    const unit = await call('GET', `/api/worklists/nursing?unit=${fx.ward.id}`, { token: rn2.token });
+    assert.equal(unit.body.data.scope, 'unit');
+    assert.equal(unit.body.data.rows.length, 2);
+
+    // mar.administer is a clinical attestation key: admin (SEC-17), lab, HIM, registration, physician have no nursing worklist.
+    for (const u of [fx.admin, fx.lab, fx.him, fx.clerk, fx.md, fx.pharm, fx.evs]) {
+        assert.equal((await call('GET', '/api/worklists/nursing', { token: u.token })).status, 403, `${u.role} must not read the nursing worklist`);
+    }
+    const prof = await call('GET', '/auth/profile', { token: fx.rn.token });
+    assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/worklist/nursing');
 });
