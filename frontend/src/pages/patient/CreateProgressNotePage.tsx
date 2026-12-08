@@ -6,6 +6,8 @@ import { Dropdown } from 'primereact/dropdown';
 import { InputTextarea } from 'primereact/inputtextarea';
 import { AlertTriangle, CheckCircle2, FileText, Pencil, Save, Signature } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import { usePermissions } from '../../auth/usePermissions';
+import { Can } from '../../components/auth/Can';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
 import { FollowUpProgressFields } from '../../features/chart-notes/FollowUpProgressFields';
@@ -76,6 +78,7 @@ import {
     type GCodesData,
 } from '../../features/chart-notes/gCodes.types';
 import {
+    chartNoteTypesForPermissions,
     NOTE_TYPE_SHORT_LABEL,
     PHASE1_NOTE_TYPES,
     PHONE_NOTE_TYPE,
@@ -300,7 +303,11 @@ const CreateProgressNotePage: React.FC = () => {
     const { noteId } = useParams<{ noteId?: string }>();
     const [searchParams] = useSearchParams();
     const patientId = usePatientId();
-    const { user, role } = useAuth();
+    const { user } = useAuth();
+    // RBAC: chartnotes.write / chartnotes.sign mirror the router gates; a physician signs any note, any
+    // other signer must be the assigned provider (see assertCanSign in routes/patientChartNotes.js).
+    const { permissions, can } = usePermissions();
+    const allowedNoteTypes = useMemo(() => chartNoteTypesForPermissions(permissions), [permissions]);
     const { moduleSurfaceClass } = useFacesheetChartLayout();
 
     const initialMode: Mode = noteId ? (searchParams.get('mode') === 'edit' ? 'edit' : 'view') : 'create';
@@ -359,8 +366,8 @@ const CreateProgressNotePage: React.FC = () => {
         noteStatus !== 'Marked in Error' &&
         mode !== 'create' &&
         Boolean(assignedProviderId) &&
-        (role === 'admin' ||
-            ((role === 'physician' || role === 'nurse') && userId === assignedProviderId));
+        can('chartnotes.sign') &&
+        (can('notes.physician.write') || userId === assignedProviderId);
 
     const noActiveEncounter = mode === 'create' && encounters.length === 0;
     const createBlockReason = noActiveEncounter
@@ -605,7 +612,10 @@ const CreateProgressNotePage: React.FC = () => {
         }
     };
 
-    const noteTypeOptions = useMemo(() => PHASE1_NOTE_TYPES.map((t) => ({ label: t, value: t })), []);
+    const noteTypeOptions = useMemo(
+        () => (mode === 'create' ? allowedNoteTypes : PHASE1_NOTE_TYPES).map((t) => ({ label: t, value: t })),
+        [mode, allowedNoteTypes],
+    );
     const providerOptions = useMemo(
         () => [{ label: 'Select provider', value: '' }, ...providers.map((p) => ({ label: p.name, value: p.id }))],
         [providers],
@@ -926,14 +936,16 @@ const CreateProgressNotePage: React.FC = () => {
                     <Button type="button" label="Back" outlined className="notes-action-btn" />
                 </Link>
                 {mode === 'view' && noteStatus !== 'Completed' && noteStatus !== 'Marked in Error' ? (
-                    <Button
-                        type="button"
-                        label="Edit"
-                        outlined
-                        className="notes-action-btn"
-                        icon={<Pencil className="mr-1.5 h-4 w-4" />}
-                        onClick={() => setMode('edit')}
-                    />
+                    <Can perm="chartnotes.write">
+                        <Button
+                            type="button"
+                            label="Edit"
+                            outlined
+                            className="notes-action-btn"
+                            icon={<Pencil className="mr-1.5 h-4 w-4" />}
+                            onClick={() => setMode('edit')}
+                        />
+                    </Can>
                 ) : null}
                 {canSign ? (
                     <Button
@@ -947,16 +959,18 @@ const CreateProgressNotePage: React.FC = () => {
                     />
                 ) : null}
                 {(mode === 'create' || mode === 'edit') && noteStatus !== 'Completed' && noteStatus !== 'Marked in Error' ? (
-                    <Button
-                        type="button"
-                        label={mode === 'create' ? 'Create Note' : 'Update Note'}
-                        className="notes-action-btn"
-                        icon={<Save className="mr-1.5 h-4 w-4" />}
-                        disabled={saving}
-                        loading={saving}
-                        title={createBlockReason || undefined}
-                        onClick={handleSave}
-                    />
+                    <Can perm="chartnotes.write">
+                        <Button
+                            type="button"
+                            label={mode === 'create' ? 'Create Note' : 'Update Note'}
+                            className="notes-action-btn"
+                            icon={<Save className="mr-1.5 h-4 w-4" />}
+                            disabled={saving}
+                            loading={saving}
+                            title={createBlockReason || undefined}
+                            onClick={handleSave}
+                        />
+                    </Can>
                 ) : null}
             </ClinicalNoteActionBar>
         </div>

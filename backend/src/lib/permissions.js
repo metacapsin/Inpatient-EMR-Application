@@ -80,6 +80,10 @@ export const PERMISSIONS = Object.freeze([
     'appointments.view', 'appointments.manage',
     // Clinical documentation
     'notes.view', 'notes.unsigned.view', 'notes.physician.write', 'notes.physician.sign', 'notes.nursing.write', 'notes.nursing.sign',
+    // Facesheet chart notes (patient_chart_notes: free-text + structured CPT forms; routes/patientChartNotes.js).
+    // `chartnotes.error` covers mark-in-error / restore / soft-delete. Which note TYPES a role may author
+    // is enforced per role in the router (nurses: nursing types; registration: clerical types).
+    'chartnotes.view', 'chartnotes.write', 'chartnotes.sign', 'chartnotes.error',
     'vitals.view', 'vitals.record', 'flowsheet.view', 'flowsheet.write', 'careplan.view', 'careplan.write',
     'codeevent.manage',
     // Orders
@@ -120,6 +124,7 @@ export const PERMISSIONS = Object.freeze([
 export const ADMIN_EXCLUDED_CLINICAL_KEYS = Object.freeze([
     'notes.physician.sign',
     'notes.nursing.sign',
+    'chartnotes.sign',
     'labs.critical.acknowledge',
     'labs.result.verify',
     'meds.sign',
@@ -141,6 +146,7 @@ const NURSE = [
     'evs.queue.view', 'evs.queue.request',
     'appointments.view',
     'notes.view', 'notes.unsigned.view', 'notes.nursing.write', 'notes.nursing.sign',
+    'chartnotes.view', 'chartnotes.write', 'chartnotes.sign',
     'vitals.view', 'vitals.record', 'flowsheet.view', 'flowsheet.write', 'careplan.view', 'careplan.write',
     'codeevent.manage',
     // Nurses enter verbal/telephone orders (read-back + physician co-sign enforced in orders.js) and
@@ -174,6 +180,9 @@ const ROLE_PERMISSION_LISTS = {
         'appointments.manage',
         'documents.upload', 'documents.request', 'documents.release', 'documents.delete',
         'consents.capture',
+        // Records correction (mark a chart note in error / restore) is an administrative act, not an
+        // attestation; authoring and signing stay with the clinical roles.
+        'chartnotes.error',
         'billing.insurance', 'billing.eligibility', 'billing.invoices',
         'staffing.manage',
         'ai.assistant',
@@ -185,6 +194,7 @@ const ROLE_PERMISSION_LISTS = {
         'beds.view',
         'appointments.view',
         'notes.view', 'notes.unsigned.view', 'notes.physician.write', 'notes.physician.sign', 'notes.nursing.write',
+        'chartnotes.view', 'chartnotes.write', 'chartnotes.sign', 'chartnotes.error',
         'vitals.view', 'vitals.record', 'flowsheet.view', 'flowsheet.write', 'careplan.view', 'careplan.write',
         'codeevent.manage',
         // Imaging orders are physician-only (radiation / contrast safety sign-off), hence the extra key.
@@ -238,7 +248,7 @@ const ROLE_PERMISSION_LISTS = {
         'documents.view', 'documents.upload', 'documents.request', 'documents.release', 'documents.delete',
         'consents.view',
         'problems.view',
-        'notes.view',
+        'notes.view', 'chartnotes.view',
         'settings.audit',
     ],
 
@@ -250,6 +260,8 @@ const ROLE_PERMISSION_LISTS = {
         'beds.view', 'beds.reserve',
         'appointments.view', 'appointments.manage',
         'consents.view', 'consents.capture',
+        // Front desk writes clerical chart notes only (Office Form / Work Note / Phone Note — router-enforced).
+        'chartnotes.view', 'chartnotes.write',
         'billing.insurance', 'billing.eligibility',
     ],
 
@@ -275,7 +287,7 @@ const ROLE_PERMISSION_LISTS = {
 
     quality: [
         'patients.view',
-        'vitals.view', 'notes.view', 'notes.unsigned.view', 'orders.view', 'labs.result.view', 'problems.view', 'flowsheet.view',
+        'vitals.view', 'notes.view', 'notes.unsigned.view', 'chartnotes.view', 'orders.view', 'labs.result.view', 'problems.view', 'flowsheet.view',
         'quality.infection.view', 'quality.infection.write', 'quality.measures.view', 'reports.view',
         'settings.audit',
     ],
@@ -353,3 +365,26 @@ export function documentScopeForRole(role) {
 export const BILLING_DOCUMENT_TYPE_PATTERNS = Object.freeze([
     'billing', 'insurance', 'claim', 'invoice', 'eligibility', 'authorization', 'financial', 'payer', 'remittance', 'ub-04', 'cms-1500',
 ]);
+
+/**
+ * Chart note types (routes/patientChartNotes.js) a role may author or sign. Physician-level roles may
+ * use every type; nurses the nursing / clinical-staff types; registration the clerical types only.
+ * `null` means every type.
+ */
+export const CHART_NOTE_TYPES_NURSING = Object.freeze([
+    'Office Note Free Text Progress Note',
+    'Office Note Free Text TCM Note',
+    'Office Note Free Text CCM Note',
+    'Office Form',
+    'Work Note',
+    'Phone Note',
+    'CCM Follow-Up Visit Staff Time',
+]);
+export const CHART_NOTE_TYPES_CLERICAL = Object.freeze(['Office Form', 'Work Note', 'Phone Note']);
+
+export function chartNoteTypesForRole(role) {
+    if (!roleHas(role, 'chartnotes.write')) return [];
+    if (roleHas(role, 'notes.physician.write')) return null;
+    if (roleHas(role, 'notes.nursing.write')) return CHART_NOTE_TYPES_NURSING;
+    return CHART_NOTE_TYPES_CLERICAL;
+}

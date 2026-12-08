@@ -75,6 +75,30 @@ export function isStructuredNoteType(value: string): boolean {
     return (STRUCTURED_NOTE_TYPES as readonly string[]).includes(value);
 }
 
+/**
+ * Note types a role may author — mirror of `chartNoteTypesForRole` in backend/src/lib/permissions.js
+ * (the server enforces this; the UI only hides what would be refused). Physician-level roles
+ * (`notes.physician.write`) get every type; nurses (`notes.nursing.write`) the nursing / clinical-staff
+ * types; any other `chartnotes.write` holder (registration) the clerical types.
+ */
+export const CHART_NOTE_TYPES_NURSING: readonly Phase1NoteType[] = [
+    PROGRESS_NOTE_TYPE,
+    TCM_NOTE_TYPE,
+    CCM_NOTE_TYPE,
+    OFFICE_FORM_NOTE_TYPE,
+    WORK_NOTE_TYPE,
+    PHONE_NOTE_TYPE,
+    CCM_FU_STAFF_TIME_NOTE_TYPE,
+];
+export const CHART_NOTE_TYPES_CLERICAL: readonly Phase1NoteType[] = [OFFICE_FORM_NOTE_TYPE, WORK_NOTE_TYPE, PHONE_NOTE_TYPE];
+
+export function chartNoteTypesForPermissions(permissions: readonly string[]): readonly Phase1NoteType[] {
+    if (!permissions.includes('chartnotes.write')) return [];
+    if (permissions.includes('notes.physician.write')) return PHASE1_NOTE_TYPES;
+    if (permissions.includes('notes.nursing.write')) return CHART_NOTE_TYPES_NURSING;
+    return CHART_NOTE_TYPES_CLERICAL;
+}
+
 export const CHART_NOTE_STATUSES = ['In Draft', 'Completed', 'Marked in Error'] as const;
 export type ChartNoteStatus = (typeof CHART_NOTE_STATUSES)[number];
 

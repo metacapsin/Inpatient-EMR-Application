@@ -337,7 +337,7 @@ const routes = [
     },
     {
         path: '/app/notes',
-        element: guard(<Notes />, 'notes.view'),
+        element: guard(<Notes />, 'chartnotes.view'),
         layout: 'default' as const,
     },
     {

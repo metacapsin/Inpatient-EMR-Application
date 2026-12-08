@@ -19,6 +19,7 @@ import {
     User,
 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
+import { Can } from '../../components/auth/Can';
 import {
     NoteStatusTag,
     NotesListSkeleton,
@@ -215,16 +216,18 @@ const Notes: React.FC = () => {
                         Encounter documentation, signatures, and chart notes for this patient.
                     </p>
                 </div>
-                <div className="notes-header-actions shrink-0">
-                    <Link to={`${facesheetBase}/create`} className="inline-flex">
-                        <Button
-                            type="button"
-                            label="Create note"
-                            icon={<FilePlus2 className="mr-1.5 h-4 w-4" aria-hidden />}
-                            className="notes-action-btn !px-4 !py-2.5 !text-sm !font-semibold shadow-sm"
-                        />
-                    </Link>
-                </div>
+                <Can perm="chartnotes.write">
+                    <div className="notes-header-actions shrink-0">
+                        <Link to={`${facesheetBase}/create`} className="inline-flex">
+                            <Button
+                                type="button"
+                                label="Create note"
+                                icon={<FilePlus2 className="mr-1.5 h-4 w-4" aria-hidden />}
+                                className="notes-action-btn !px-4 !py-2.5 !text-sm !font-semibold shadow-sm"
+                            />
+                        </Link>
+                    </div>
+                </Can>
             </div>
 
             <div className="overflow-visible rounded-xl border border-emr-border/80 bg-white shadow-sm dark:border-white/10 dark:bg-[#0e1726]">
@@ -373,44 +376,47 @@ const Notes: React.FC = () => {
                                                     onClick={() => openNote(note.id)}
                                                     disabled={busyId === note.id}
                                                 />
-                                                {note.noteStatus !== 'Marked in Error' ? (
-                                                    <Button
-                                                        type="button"
-                                                        size="small"
-                                                        severity="warning"
-                                                        outlined
-                                                        className="notes-action-btn"
-                                                        label="Mark in Error"
-                                                        icon={<AlertTriangle className="mr-1 h-3.5 w-3.5" />}
-                                                        disabled={busyId === note.id}
-                                                        onClick={() => openConfirm('markInError', note)}
-                                                    />
-                                                ) : (
-                                                    <Button
-                                                        type="button"
-                                                        size="small"
-                                                        severity="success"
-                                                        outlined
-                                                        className="notes-action-btn"
-                                                        label="Restore"
-                                                        icon={<RotateCcw className="mr-1 h-3.5 w-3.5" />}
-                                                        disabled={busyId === note.id}
-                                                        onClick={() => openConfirm('restore', note)}
-                                                    />
-                                                )}
-                                                {note.noteStatus !== 'Completed' ? (
-                                                    <Button
-                                                        type="button"
-                                                        size="small"
-                                                        severity="danger"
-                                                        outlined
-                                                        className="notes-action-btn"
-                                                        label="Delete"
-                                                        icon={<Trash2 className="mr-1 h-3.5 w-3.5" />}
-                                                        disabled={busyId === note.id}
-                                                        onClick={() => openConfirm('delete', note)}
-                                                    />
-                                                ) : null}
+                                                {/* Records correction (mark in error / restore / delete) is chartnotes.error — physician and admin. */}
+                                                <Can perm="chartnotes.error">
+                                                    {note.noteStatus !== 'Marked in Error' ? (
+                                                        <Button
+                                                            type="button"
+                                                            size="small"
+                                                            severity="warning"
+                                                            outlined
+                                                            className="notes-action-btn"
+                                                            label="Mark in Error"
+                                                            icon={<AlertTriangle className="mr-1 h-3.5 w-3.5" />}
+                                                            disabled={busyId === note.id}
+                                                            onClick={() => openConfirm('markInError', note)}
+                                                        />
+                                                    ) : (
+                                                        <Button
+                                                            type="button"
+                                                            size="small"
+                                                            severity="success"
+                                                            outlined
+                                                            className="notes-action-btn"
+                                                            label="Restore"
+                                                            icon={<RotateCcw className="mr-1 h-3.5 w-3.5" />}
+                                                            disabled={busyId === note.id}
+                                                            onClick={() => openConfirm('restore', note)}
+                                                        />
+                                                    )}
+                                                    {note.noteStatus !== 'Completed' ? (
+                                                        <Button
+                                                            type="button"
+                                                            size="small"
+                                                            severity="danger"
+                                                            outlined
+                                                            className="notes-action-btn"
+                                                            label="Delete"
+                                                            icon={<Trash2 className="mr-1 h-3.5 w-3.5" />}
+                                                            disabled={busyId === note.id}
+                                                            onClick={() => openConfirm('delete', note)}
+                                                        />
+                                                    ) : null}
+                                                </Can>
                                             </div>
                                         </div>
 

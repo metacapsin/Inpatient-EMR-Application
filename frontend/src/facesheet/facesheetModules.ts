@@ -95,7 +95,8 @@ export const FACESHEET_MODULES: FacesheetModuleDef[] = [
     { path: 'radiology', label: 'Radiology', icon: ScanLine, group: 'labs', permission: 'imaging.result.view' },
     { path: 'documents', label: 'Documents', icon: FileStack, group: 'labs', permission: 'documents.view' },
     { path: 'consents', label: 'Consents', icon: FileSignature, group: 'labs', permission: 'consents.view' },
-    { path: 'notes', label: 'Notes', icon: NotebookPen, group: 'care', permission: 'notes.view' },
+    // The Notes tab lists patient_chart_notes (facesheet chart notes), gated like its API (chartnotes.view).
+    { path: 'notes', label: 'Notes', icon: NotebookPen, group: 'care', permission: 'chartnotes.view' },
     { path: 'preventive-screening', label: 'Preventive', icon: FileText, group: 'care', permission: 'notes.view' },
     { path: 'visitors-contacts', label: 'Visitors & Contacts', icon: UsersRound, group: 'social', permission: 'patients.contacts.view' },
 ];

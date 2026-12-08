@@ -36,7 +36,7 @@ test('permissions: all 13 roles are present, labelled, routed, and have at least
 });
 
 test('permissions: SEC-17 — admin never receives a clinical attestation key', () => {
-    assert.equal(ADMIN_EXCLUDED_CLINICAL_KEYS.length, 10);
+    assert.equal(ADMIN_EXCLUDED_CLINICAL_KEYS.length, 11);
     for (const k of ADMIN_EXCLUDED_CLINICAL_KEYS) {
         assert.ok(PERMISSIONS.includes(k), `${k} missing from registry`);
         assert.equal(roleHas('admin', k), false, `admin must not have ${k}`);

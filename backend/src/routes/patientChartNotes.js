@@ -2,14 +2,22 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { ApiError, conflict, created, forbidden, h, notFound, ok, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
+import { chartNoteTypesForRole, roleHas } from '../lib/permissions.js';
 
 /**
  * Facesheet chart notes — free-text types + structured CPT forms (payload in structured_payload).
  * Shape mirrors EMR-Backend PatientNote fields the EMR-ng create-notes shell uses
  * (notesType, notesText, date, time, assignedProvider, providerSigned, noteStatus, encounterId).
  * PDF / AI / email / cosign are intentionally not implemented here yet.
- * Admin may author and sign (requireRole admin-bypass) for operational coverage.
+ *
+ * RBAC (Phase A registry, lib/permissions.js):
+ *   chartnotes.view  — read (physician, nurses, registration, HIM, quality, admin)
+ *   chartnotes.write — create / update; the note TYPES a role may author are scoped per role by
+ *                      `chartNoteTypesForRole` (nurses: nursing types; registration: clerical types)
+ *   chartnotes.sign  — sign (physician any note; nurse only a note assigned to them). SEC-17: admin
+ *                      never holds this key. The signer identity is always req.user — never the body.
+ *   chartnotes.error — mark in error / restore / soft-delete (physician, admin)
  */
 export const patientChartNotesRouter = Router();
 
@@ -30,10 +38,37 @@ const ALLOWED_NOTE_TYPES = [
     'G-Codes (Preventive Services)',
 ];
 const DEFAULT_NOTE_TYPE = ALLOWED_NOTE_TYPES[0];
-const authors = requireRole('physician', 'nurse', 'staff');
-const readers = requireRole('physician', 'nurse', 'staff');
-const signers = requireRole('physician', 'nurse');
-const canSignRole = (role) => role === 'admin' || role === 'physician' || role === 'nurse';
+const readers = requirePermission('chartnotes.view');
+const authors = requirePermission('chartnotes.write');
+const signers = requirePermission('chartnotes.sign');
+const correctors = requirePermission('chartnotes.error');
+
+/** A role may only author / edit / sign the note types in its lane (null = every type). */
+function assertNoteTypeAllowed(req, notesType) {
+    const allowed = chartNoteTypesForRole(req.user.role);
+    if (allowed === null) return;
+    if (!allowed.includes(notesType)) throw forbidden(`Your role cannot author a "${notesType}" note`);
+}
+
+/**
+ * Signing rules: the role must hold chartnotes.sign; a physician may sign any note; any other signer
+ * must be the note's assigned provider and the type must be in their lane.
+ */
+function assertCanSign(req, { notes_type: notesType, assigned_provider_id: assignedProviderId }) {
+    if (!roleHas(req.user.role, 'chartnotes.sign')) throw forbidden('You do not have permission to sign this note');
+    if (roleHas(req.user.role, 'notes.physician.sign')) return;
+    assertNoteTypeAllowed(req, notesType);
+    if (!assignedProviderId || assignedProviderId !== req.user.id) throw forbidden('Only the assigned provider can sign this note');
+}
+
+/** Signature block is derived from the authenticated caller and the server clock, never the request body. */
+function signatureFromCaller(req) {
+    return {
+        providerSigned: String(req.user.name || req.user.email || 'Provider').trim(),
+        signedDate: formatSignedDate(),
+        signedTime: nowTimeLabel(),
+    };
+}
 
 const success = (res, message, data) => res.json({ status: 'success', message, data });
 
@@ -160,9 +195,8 @@ const createBody = z.object({
     time: z.string().trim().max(40).optional().nullable(),
     assignedProviderId: z.string().trim().min(1, 'Assigned Provider is required'),
     assignedProviderName: z.string().trim().max(200).optional().nullable(),
+    /** Truthy = "save and sign". The signature itself is server-derived (see signatureFromCaller). */
     providerSigned: z.string().trim().max(200).optional().nullable(),
-    signedDate: z.string().trim().max(80).optional().nullable(),
-    signedTime: z.string().trim().max(40).optional().nullable(),
     noteStatus: z.enum(['In Draft', 'Completed']).optional(),
 });
 
@@ -174,9 +208,8 @@ const updateBody = z.object({
     assignedProviderId: z.string().trim().min(1).optional(),
     assignedProviderName: z.string().trim().max(200).optional().nullable(),
     encounterId: z.string().trim().min(1).optional(),
+    /** Truthy = "save and sign". The signature itself is server-derived (see signatureFromCaller). */
     providerSigned: z.string().trim().max(200).optional().nullable(),
-    signedDate: z.string().trim().max(80).optional().nullable(),
-    signedTime: z.string().trim().max(40).optional().nullable(),
     noteStatus: z.enum(['In Draft', 'Completed']).optional(),
 });
 
@@ -186,18 +219,15 @@ patientChartNotesRouter.post(
     authors,
     h(async (req, res) => {
         const b = parse(createBody, { ...req.body, notesType: req.body?.notesType || DEFAULT_NOTE_TYPE });
+        assertNoteTypeAllowed(req, b.notesType);
         await requireEncounterForPatient(req, b.encounterId, b.patientId);
         const provider = await resolveAssignedProvider(req, b.assignedProviderId, b.assignedProviderName);
 
-        const signing = Boolean(b.providerSigned && String(b.providerSigned).trim());
-        const noteStatus = signing ? 'Completed' : b.noteStatus || 'In Draft';
-        const providerSigned = signing ? String(b.providerSigned).trim() : '';
-        const signedDate = signing ? b.signedDate || formatSignedDate() : '';
-        const signedTime = signing ? b.signedTime || nowTimeLabel() : '';
-
-        if (signing && !canSignRole(req.user.role)) {
-            throw forbidden('You do not have permission to sign this note');
-        }
+        const signing = Boolean(b.providerSigned && String(b.providerSigned).trim()) || b.noteStatus === 'Completed';
+        if (signing) assertCanSign(req, { notes_type: b.notesType, assigned_provider_id: provider.id });
+        const sig = signing ? signatureFromCaller(req) : { providerSigned: '', signedDate: '', signedTime: '' };
+        const noteStatus = signing ? 'Completed' : 'In Draft';
+        const { providerSigned, signedDate, signedTime } = sig;
 
         const visitDate = toYmd(b.date);
         const payload = b.structuredPayload ?? null;
@@ -296,8 +326,9 @@ patientChartNotesRouter.put(
         if (!id) throw new ApiError(400, 'Note id is required');
         const b = parse(updateBody, req.body);
         const existing = await loadNote(req, id);
+        assertNoteTypeAllowed(req, existing.notes_type);
 
-        if (existing.note_status === 'Completed' && !b.providerSigned) {
+        if (existing.note_status === 'Completed') {
             throw conflict('Signed note cannot be modified');
         }
         if (existing.note_status === 'Marked in Error') {
@@ -316,10 +347,9 @@ patientChartNotesRouter.put(
             providerName = provider.name;
         }
 
-        const signing = Boolean(b.providerSigned && String(b.providerSigned).trim());
-        if (signing && !canSignRole(req.user.role)) {
-            throw forbidden('You do not have permission to sign this note');
-        }
+        const signing = Boolean(b.providerSigned && String(b.providerSigned).trim()) || b.noteStatus === 'Completed';
+        if (signing) assertCanSign(req, { notes_type: existing.notes_type, assigned_provider_id: providerId });
+        const sig = signing ? signatureFromCaller(req) : null;
 
         const nextText = b.notesText ?? existing.notes_text;
         const nextDate = b.date
@@ -330,10 +360,10 @@ patientChartNotesRouter.put(
         const nextTime = b.time !== undefined ? b.time : existing.visit_time;
         const nextPayload =
             b.structuredPayload !== undefined ? b.structuredPayload : existing.structured_payload;
-        const noteStatus = signing ? 'Completed' : b.noteStatus || existing.note_status;
-        const providerSigned = signing ? String(b.providerSigned).trim() : existing.provider_signed || '';
-        const signedDate = signing ? b.signedDate || formatSignedDate() : existing.signed_date || '';
-        const signedTime = signing ? b.signedTime || nowTimeLabel() : existing.signed_time || '';
+        const noteStatus = signing ? 'Completed' : existing.note_status;
+        const providerSigned = sig ? sig.providerSigned : existing.provider_signed || '';
+        const signedDate = sig ? sig.signedDate : existing.signed_date || '';
+        const signedTime = sig ? sig.signedTime : existing.signed_time || '';
 
         await query(
             `UPDATE patient_chart_notes SET
@@ -375,7 +405,7 @@ patientChartNotesRouter.put(
 // PUT /Patient/markNoteInError/:noteId
 patientChartNotesRouter.put(
     '/Patient/markNoteInError/:noteId',
-    authors,
+    correctors,
     h(async (req, res) => {
         const reason = String(req.body?.reason || req.body?.inErrorReason || '').trim();
         if (!reason) throw new ApiError(400, 'Error reason is required');
@@ -394,7 +424,7 @@ patientChartNotesRouter.put(
 // PUT /Patient/restoreNote/:id
 patientChartNotesRouter.put(
     '/Patient/restoreNote/:id',
-    authors,
+    correctors,
     h(async (req, res) => {
         const existing = await loadNote(req, req.params.id);
         if (existing.note_status !== 'Marked in Error') throw conflict('Only marked-in-error notes can be restored');
@@ -412,7 +442,7 @@ patientChartNotesRouter.put(
 // DELETE /Patient/deletePatientNote/:id — soft delete
 patientChartNotesRouter.delete(
     '/Patient/deletePatientNote/:id',
-    authors,
+    correctors,
     h(async (req, res) => {
         const existing = await loadNote(req, req.params.id);
         if (existing.note_status === 'Completed') {
@@ -427,7 +457,7 @@ patientChartNotesRouter.delete(
     }),
 );
 
-// Convenience: sign endpoint (same rules as update with providerSigned)
+// Sign endpoint (same rules as "save and sign" on create/update; signer = req.user)
 patientChartNotesRouter.post(
     '/Patient/signPatientNote/:id',
     signers,
@@ -435,11 +465,9 @@ patientChartNotesRouter.post(
         const existing = await loadNote(req, req.params.id);
         if (existing.note_status === 'Completed') throw conflict('Note is already signed');
         if (existing.note_status === 'Marked in Error') throw conflict('Cannot sign a marked-in-error note');
-        const isAssigned = existing.assigned_provider_id && existing.assigned_provider_id === req.user.id;
-        if (!isAssigned && req.user.role !== 'admin' && req.user.role !== 'physician') {
-            throw forbidden('Only the assigned provider can sign this note');
-        }
-        const signerName = req.user.name || req.body?.providerSigned || 'Provider';
+        assertCanSign(req, existing);
+        // req.body.providerSigned is deliberately ignored: the signature is the authenticated caller.
+        const { providerSigned: signerName } = signatureFromCaller(req);
         await query(
             `UPDATE patient_chart_notes SET
                 note_status = 'Completed',
