@@ -550,7 +550,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
 /** Landing route per role (unbuilt Phase B portals point at the permission-aware dashboard). */
 export const ROLE_HOME: Record<Role, string> = {
     admin: "/app/dashboard",
-    physician: "/app/dashboard",
+    physician: "/app/worklist/provider",
     nurse: "/app/dashboard",
     charge_nurse: "/app/dashboard",
     pharmacist: "/app/dashboard",

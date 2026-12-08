@@ -66,3 +66,35 @@ export interface ImagingWorklistRow extends WorklistRowBase {
     pregnancyStatus: string | null;
     contrastAllergy: 'none' | 'unknown' | 'confirmed' | string | null;
 }
+
+/** Provider worklist rows differ per tab; `kind` says which fields are present. */
+export interface ProviderWorklistRow extends WorklistRowBase {
+    kind: 'patient' | 'note' | 'result' | 'order';
+    // patient
+    diagnosis?: string | null;
+    admissionType?: string | null;
+    encounterStatus?: string;
+    admittedAt?: string | null;
+    draftNotes?: number;
+    criticalOpen?: number;
+    cosignOpen?: number;
+    // note (draft or awaiting co-sign)
+    noteType?: string;
+    title?: string | null;
+    createdAt?: string | null;
+    updatedAt?: string | null;
+    signedAt?: string | null;
+    // result
+    labOrderId?: string;
+    testName?: string;
+    value?: string;
+    abnormalFlag?: string | null;
+    resultStatus?: string;
+    resultedAt?: string | null;
+    // order awaiting co-sign
+    orderType?: string;
+    status?: string;
+    isVerbal?: boolean;
+    enteredBy?: string | null;
+    orderedAt?: string | null;
+}

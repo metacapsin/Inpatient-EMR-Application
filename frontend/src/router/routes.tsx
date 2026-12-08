@@ -38,6 +38,7 @@ const FacilitySettingsPage = lazy(() => import('../modules/settings/facility/Fac
 const EVSQueuePage = lazy(() => import('../pages/operations/EVSQueuePage'));
 const LabWorklistPage = lazy(() => import('../pages/lab/LabWorklistPage'));
 const ImagingWorklistPage = lazy(() => import('../pages/imaging/ImagingWorklistPage'));
+const ProviderWorklistPage = lazy(() => import('../pages/worklist/ProviderWorklistPage'));
 const InfectionDashboardPage = lazy(() => import('../pages/quality/InfectionDashboardPage'));
 const QualityMeasuresPage = lazy(() => import('../pages/reports/QualityMeasuresPage'));
 const Demographic = lazy(() => import('../pages/patient/Demographic'));
@@ -276,6 +277,12 @@ const routes = [
     {
         path: '/app/imaging/worklist',
         element: guard(<ImagingWorklistPage />, 'imaging.worklist'),
+        layout: 'default' as const,
+    },
+    {
+        // Physician-only: nurses hold orders.place for verbal orders, so the co-sign key is the gate.
+        path: '/app/worklist/provider',
+        element: guard(<ProviderWorklistPage />, 'orders.cosign'),
         layout: 'default' as const,
     },
     {

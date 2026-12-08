@@ -225,3 +225,53 @@ test('worklists: imaging — radiology tech gets tiles + rows with safety badges
     const prof = await call('GET', '/auth/profile', { token: fx.rad.token });
     assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/imaging/worklist');
 });
+
+// ------------------------------------------------------------------------------- 3. provider
+test('worklists: provider — attending physician sees my patients / unsigned notes / critical results / co-signs; nurse and admin 403', async () => {
+    const r = await call('GET', '/api/worklists/provider', { token: fx.md.token });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertPayloadShape(r.body);
+    assert.equal(tileValue(r.body, 'patients'), 1);
+    assert.equal(tileValue(r.body, 'notes'), 1, 'the physician has one draft note');
+    assert.equal(tileValue(r.body, 'results'), 1, 'the unacknowledged critical K on my patient');
+    assert.equal(tileValue(r.body, 'cosign'), 1, 'the nurse verbal order awaits co-sign');
+
+    const pt = r.body.data.rows.find((x) => x.id === fx.encounterId);
+    assert.ok(pt, 'my encounter is listed');
+    assert.equal(pt.kind, 'patient');
+    assert.equal(pt.patientName, 'Worklist Patient');
+    assert.equal(pt.draftNotes, 1);
+    assert.equal(pt.criticalOpen, 1);
+    assert.equal(pt.cosignOpen, 1);
+
+    const notes = await call('GET', '/api/worklists/provider?tab=notes', { token: fx.md.token });
+    assert.equal(notes.body.data.rows.length, 1);
+    assert.equal(notes.body.data.rows[0].id, fx.draftNote.id);
+    assert.equal(notes.body.data.rows[0].noteType, 'progress');
+
+    const results = await call('GET', '/api/worklists/provider?tab=results', { token: fx.md.token });
+    assert.equal(results.body.data.rows.length, 1);
+    assert.equal(results.body.data.rows[0].id, fx.criticalResult.id);
+    assert.equal(results.body.data.rows[0].labOrderId, fx.labOrder2.id);
+
+    const cosign = await call('GET', '/api/worklists/provider?tab=cosign', { token: fx.md.token });
+    assert.equal(cosign.body.data.rows.length, 1);
+    assert.equal(cosign.body.data.rows[0].id, fx.verbalOrder.id);
+    assert.equal(cosign.body.data.rows[0].kind, 'order');
+    assert.equal(cosign.body.data.rows[0].isVerbal, true);
+    assert.equal(cosign.body.data.rows[0].enteredBy, fx.rn.name);
+
+    // A second physician with no patients sees empty tiles, not someone else's list.
+    const other = await addUser(fx.tenant, 'md2Wl', 'physician');
+    const o = await call('GET', '/api/worklists/provider', { token: other.token });
+    assert.equal(o.status, 200);
+    assert.deepEqual(o.body.data.tiles.map((x) => x.value), [0, 0, 0, 0]);
+    assert.deepEqual(o.body.data.rows, []);
+
+    // Physician-only (orders.cosign): nurses hold orders.place for verbal orders but not this portal; admin never co-signs.
+    for (const u of [fx.rn, fx.charge, fx.admin, fx.lab, fx.pharm, fx.him, fx.clerk, fx.evs]) {
+        assert.equal((await call('GET', '/api/worklists/provider', { token: u.token })).status, 403, `${u.role} must not read the provider worklist`);
+    }
+    const prof = await call('GET', '/auth/profile', { token: fx.md.token });
+    assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/worklist/provider');
+});

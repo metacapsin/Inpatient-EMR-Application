@@ -301,7 +301,7 @@ export const ROLE_PERMISSIONS = Object.freeze(
 /** Landing route per role. Unbuilt Phase B portals point at the permission-aware dashboard. */
 export const ROLE_HOME = Object.freeze({
     admin: '/app/dashboard',
-    physician: '/app/dashboard', // Phase B: /app/worklist/provider
+    physician: '/app/worklist/provider',
     nurse: '/app/dashboard', // Phase B: /app/worklist/nursing
     charge_nurse: '/app/dashboard', // Phase B: /app/worklist/nursing
     pharmacist: '/app/dashboard', // Phase B: /app/pharmacy/queue
