@@ -41,6 +41,7 @@ const ImagingWorklistPage = lazy(() => import('../pages/imaging/ImagingWorklistP
 const ProviderWorklistPage = lazy(() => import('../pages/worklist/ProviderWorklistPage'));
 const NursingWorklistPage = lazy(() => import('../pages/worklist/NursingWorklistPage'));
 const PharmacyQueuePage = lazy(() => import('../pages/pharmacy/PharmacyQueuePage'));
+const HimQueuePage = lazy(() => import('../pages/him/HimQueuePage'));
 const InfectionDashboardPage = lazy(() => import('../pages/quality/InfectionDashboardPage'));
 const QualityMeasuresPage = lazy(() => import('../pages/reports/QualityMeasuresPage'));
 const Demographic = lazy(() => import('../pages/patient/Demographic'));
@@ -295,6 +296,11 @@ const routes = [
     {
         path: '/app/pharmacy/queue',
         element: guard(<PharmacyQueuePage />, 'meds.verify'),
+        layout: 'default' as const,
+    },
+    {
+        path: '/app/him/queue',
+        element: guard(<HimQueuePage />, 'documents.upload'),
         layout: 'default' as const,
     },
     {

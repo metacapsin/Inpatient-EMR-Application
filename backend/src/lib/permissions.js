@@ -307,7 +307,7 @@ export const ROLE_HOME = Object.freeze({
     pharmacist: '/app/pharmacy/queue',
     lab_tech: '/app/lab/worklist',
     radiology_tech: '/app/imaging/worklist',
-    him: '/app/dashboard', // Phase B: /app/him/queue
+    him: '/app/him/queue',
     staff: '/app/dashboard', // Phase B: /app/front-desk
     bed_manager: '/app/bed-board',
     billing: '/app/billing/denials',

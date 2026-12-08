@@ -14,6 +14,7 @@ import { h, ok, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { roleHas } from '../lib/permissions.js';
 import { currentShift } from '../lib/criticalNotify.js';
+import { REQUIRED_DISCHARGE_CONSENTS } from './consent.js';
 import { LOCATION_COLUMNS, PRIORITY_ORDER, activeLocationJoin, ageMinutes, encounterLocationJoin, iso, patientDisplay, tile } from '../lib/worklists/common.js';
 
 export const worklistsRouter = Router();
@@ -685,6 +686,129 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
             tile('alerts', 'Interaction alerts overridden (24 h)', alerts, alerts ? 'danger' : undefined),
             tile('medrec', 'Med recs pending', medrecDraft + medrecMissing, medrecDraft + medrecMissing ? 'warning' : undefined),
             tile('discharge', 'Discharge med lists', dischargeLists, 'info'),
+        ],
+        rows,
+    });
+}));
+
+// ------------------------------------------------------------------- 7. Medical records (HIM)
+// GET /api/worklists/him?tab=unsigned|documents|consents   (documents.upload — HIM clerk)
+// Tiles: unsigned documentation older than 48 h (clinical_notes drafts + facesheet chart notes
+// still In Draft), documents uploaded today, open encounters missing a required consent
+// (REQUIRED_DISCHARGE_CONSENTS from routes/consent.js). Phase C adds the record-request queue as a
+// fourth tab. HIM reads signed notes only elsewhere (notes.unsigned.view); this list shows WHO owes
+// a signature, not the note content.
+const UNSIGNED_CLINICAL = `cn.status = 'draft' AND cn.created_at < now() - interval '48 hours'`;
+const UNSIGNED_CHART = `pcn.note_status = 'In Draft' AND pcn.status = TRUE AND pcn.created_at < now() - interval '48 hours'`;
+const DOCS_TODAY = `pd.deleted_at IS NULL AND pd.created_at >= ${todayStart}`;
+const MISSING_CONSENT = `e.status <> 'discharged' AND EXISTS (
+    SELECT 1 FROM unnest($2::text[]) req(consent_type)
+    WHERE NOT EXISTS (SELECT 1 FROM consents c WHERE c.tenant_id = e.tenant_id AND c.encounter_id = e.id AND c.consent_type = req.consent_type
+                      AND c.status = 'Signed' AND (c.expiry_date IS NULL OR c.expiry_date >= CURRENT_DATE)))`;
+
+worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'), h(async (req, res) => {
+    const q = parse(z.object({ tab: z.enum(['unsigned', 'documents', 'consents']).default('unsigned') }), req.query);
+    const t = req.user.tenantId;
+    const required = [...REQUIRED_DISCHARGE_CONSENTS];
+    const [unsignedClinical, unsignedChart, docsToday, consentsMissing] = await Promise.all([
+        count(`SELECT count(*)::int AS n FROM clinical_notes cn WHERE cn.tenant_id = $1 AND ${UNSIGNED_CLINICAL}`, [t]),
+        count(`SELECT count(*)::int AS n FROM patient_chart_notes pcn WHERE pcn.tenant_id = $1 AND ${UNSIGNED_CHART}`, [t]),
+        count(`SELECT count(*)::int AS n FROM patient_documents pd WHERE pd.tenant_id = $1 AND ${DOCS_TODAY}`, [t]),
+        count(`SELECT count(*)::int AS n FROM encounters e WHERE e.tenant_id = $1 AND ${MISSING_CONSENT}`, [t, required]),
+    ]);
+
+    let rows = [];
+    if (q.tab === 'unsigned') {
+        const [cn, pcn] = await Promise.all([
+            query(
+                `SELECT cn.id, cn.patient_id, cn.encounter_id, cn.note_type, cn.title, cn.created_at, cn.requires_cosign,
+                        au.first_name AS a_first, au.last_name AS a_last, au.role AS author_role,
+                        p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS}
+                 FROM clinical_notes cn
+                 JOIN patients p ON p.id = cn.patient_id
+                 LEFT JOIN users au ON au.id = cn.created_by
+                 ${encounterLocationJoin('cn.encounter_id')}
+                 WHERE cn.tenant_id = $1 AND ${UNSIGNED_CLINICAL}
+                 ORDER BY cn.created_at ASC LIMIT 500`,
+                [t],
+            ),
+            query(
+                `SELECT pcn.id, pcn.patient_id, pcn.encounter_id, pcn.notes_type, pcn.created_at, pcn.assigned_provider_name,
+                        au.first_name AS a_first, au.last_name AS a_last, au.role AS author_role,
+                        p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS}
+                 FROM patient_chart_notes pcn
+                 JOIN patients p ON p.id = pcn.patient_id
+                 LEFT JOIN users au ON au.id = pcn.created_by
+                 ${encounterLocationJoin('pcn.encounter_id')}
+                 WHERE pcn.tenant_id = $1 AND ${UNSIGNED_CHART}
+                 ORDER BY pcn.created_at ASC LIMIT 500`,
+                [t],
+            ),
+        ]);
+        rows = [
+            ...cn.rows.map((x) => ({
+                id: x.id, kind: 'clinical_note', ...patientDisplay(req, x),
+                noteType: x.note_type, title: x.title ?? null,
+                author: [x.a_first, x.a_last].filter(Boolean).join(' ') || null, authorRole: x.author_role ?? null,
+                owes: x.requires_cosign ? 'sign + co-sign' : 'signature',
+                createdAt: iso(x.created_at), ageMinutes: ageMinutes(x.created_at),
+            })),
+            ...pcn.rows.map((x) => ({
+                id: x.id, kind: 'chart_note', ...patientDisplay(req, x),
+                noteType: x.notes_type, title: null,
+                author: [x.a_first, x.a_last].filter(Boolean).join(' ') || null, authorRole: x.author_role ?? null,
+                assignedProvider: x.assigned_provider_name || null,
+                owes: 'signature',
+                createdAt: iso(x.created_at), ageMinutes: ageMinutes(x.created_at),
+            })),
+        ].sort((a, b) => (b.ageMinutes ?? 0) - (a.ageMinutes ?? 0));
+    } else if (q.tab === 'documents') {
+        const r = await query(
+            `SELECT pd.id, pd.patient_id, pd.name, pd.document_type, pd.mime_type, pd.document_date, pd.created_at, octet_length(pd.content) AS bytes,
+                    cu.first_name AS c_first, cu.last_name AS c_last,
+                    p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS}
+             FROM patient_documents pd
+             JOIN patients p ON p.id = pd.patient_id
+             LEFT JOIN users cu ON cu.id = pd.created_by
+             ${activeLocationJoin('pd')}
+             WHERE pd.tenant_id = $1 AND ${DOCS_TODAY}
+             ORDER BY pd.created_at DESC LIMIT 500`,
+            [t],
+        );
+        rows = r.rows.map((x) => ({
+            id: x.id, kind: 'document', ...patientDisplay(req, x),
+            name: x.name, documentType: x.document_type ?? null, mimeType: x.mime_type ?? null, bytes: x.bytes ?? 0,
+            documentDate: x.document_date ? String(x.document_date).slice(0, 10) : null,
+            uploadedBy: [x.c_first, x.c_last].filter(Boolean).join(' ') || null,
+            createdAt: iso(x.created_at), ageMinutes: ageMinutes(x.created_at),
+        }));
+    } else {
+        const r = await query(
+            `SELECT e.id AS encounter_id, e.patient_id, e.admitted_at, e.status AS encounter_status,
+                    p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS},
+                    (SELECT array_agg(req.consent_type ORDER BY req.consent_type) FROM unnest($2::text[]) req(consent_type)
+                      WHERE NOT EXISTS (SELECT 1 FROM consents c WHERE c.tenant_id = e.tenant_id AND c.encounter_id = e.id AND c.consent_type = req.consent_type
+                                        AND c.status = 'Signed' AND (c.expiry_date IS NULL OR c.expiry_date >= CURRENT_DATE))) AS missing
+             FROM encounters e
+             JOIN patients p ON p.id = e.patient_id
+             LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+             WHERE e.tenant_id = $1 AND ${MISSING_CONSENT}
+             ORDER BY e.admitted_at ASC LIMIT 500`,
+            [t, required],
+        );
+        rows = r.rows.map((x) => ({
+            id: x.encounter_id, kind: 'consent', ...patientDisplay(req, x),
+            encounterStatus: x.encounter_status, missing: x.missing ?? [],
+            admittedAt: iso(x.admitted_at), ageMinutes: ageMinutes(x.admitted_at),
+        }));
+    }
+
+    ok(res, {
+        tiles: [
+            tile('unsigned', 'Unsigned > 48 h', unsignedClinical + unsignedChart, unsignedClinical + unsignedChart ? 'warning' : undefined),
+            tile('documents', 'Documents uploaded today', docsToday, 'info'),
+            tile('consents', 'Consents missing', consentsMissing, consentsMissing ? 'danger' : undefined),
+            tile('requests', 'Open record requests', 0, undefined), // Phase C: record_requests table + /api/record-requests
         ],
         rows,
     });

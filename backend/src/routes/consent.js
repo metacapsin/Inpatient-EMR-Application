@@ -9,7 +9,7 @@ export const consentRouter = Router();
 // charge nurses, admin); reads stay open to any authenticated staff as before.
 const clinical = requirePermission('consents.capture');
 
-const REQUIRED_DISCHARGE_CONSENTS = ['General Treatment', 'HIPAA NPP'];
+export const REQUIRED_DISCHARGE_CONSENTS = ['General Treatment', 'HIPAA NPP'];
 const CONSENT_TYPES = ['General Treatment', 'Surgery', 'Anesthesia', 'Blood Products', 'Research', 'HIPAA NPP', 'Procedure-Specific', 'Telemedicine'];
 const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? null);
 

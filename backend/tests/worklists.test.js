@@ -444,3 +444,56 @@ test('worklists: pharmacy — pharmacist sees orders to verify / overridden aler
     const prof = await call('GET', '/auth/profile', { token: fx.pharm.token });
     assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/pharmacy/queue');
 });
+
+// ------------------------------------------------------------------------------- 7. HIM queue
+test('worklists: him — records clerk sees unsigned > 48 h (both note stores), documents today, consents missing; lab tech and nurse 403', async () => {
+    // Age the physician's draft note and add an In-Draft facesheet chart note 3 days old.
+    await pool.query(`UPDATE clinical_notes SET created_at = now() - interval '3 days' WHERE id = $1`, [fx.draftNote.id]);
+    const chartNote = await call('POST', '/Patient/createPatientNote', { token: fx.md.token, body: { patientId: fx.patient.id, encounterId: fx.encounterId, notesType: 'Office Note Free Text Progress Note', notesText: 'Chart note awaiting signature for the HIM queue test.', date: '2026-12-05', assignedProviderId: fx.md.id } });
+    assert.equal(chartNote.status, 201, JSON.stringify(chartNote.body));
+    await pool.query(`UPDATE patient_chart_notes SET created_at = now() - interval '3 days' WHERE id = $1`, [chartNote.body.data.id]);
+    // One document uploaded today by the clerk.
+    const up = await call('POST', '/Patient/uploadDocument', { token: fx.him.token, body: { patientId: fx.patient.id, name: 'outside-records.txt', documentType: 'Outside records' } });
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    // Encounter 1 gets both required consents; encounter 2 gets none.
+    for (const consentType of ['General Treatment', 'HIPAA NPP']) {
+        const c = await call('POST', '/api/Consent/create', { token: fx.clerk.token, body: { patientId: fx.patient.id, encounterId: fx.encounterId, consentType, status: 'Signed', signedByType: 'Patient', signedByName: 'Worklist Patient', patientHasCapacity: true } });
+        assert.equal(c.status, 201, JSON.stringify(c.body));
+    }
+
+    const r = await call('GET', '/api/worklists/him', { token: fx.him.token });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertPayloadShape(r.body);
+    assert.equal(tileValue(r.body, 'unsigned'), 2, 'one clinical draft + one chart note draft, both > 48 h');
+    assert.equal(tileValue(r.body, 'documents'), 1);
+    assert.equal(tileValue(r.body, 'consents'), 1, 'only encounter 2 is missing consents now');
+    assert.equal(tileValue(r.body, 'requests'), 0, 'Phase C placeholder');
+    const kinds = r.body.data.rows.map((x) => x.kind).sort();
+    assert.deepEqual(kinds, ['chart_note', 'clinical_note']);
+    const cn = r.body.data.rows.find((x) => x.kind === 'clinical_note');
+    assert.equal(cn.id, fx.draftNote.id);
+    assert.equal(cn.author, fx.md.name);
+    assert.equal(cn.authorRole, 'physician');
+    assert.ok(cn.ageMinutes > 48 * 60);
+    const pcn = r.body.data.rows.find((x) => x.kind === 'chart_note');
+    assert.equal(pcn.assignedProvider, fx.md.name);
+    // No note content crosses this endpoint (HIM reads signed notes only elsewhere).
+    assert.ok(!('content' in cn) && !('notesText' in pcn) && !('richText' in cn));
+
+    const docs = await call('GET', '/api/worklists/him?tab=documents', { token: fx.him.token });
+    assert.equal(docs.body.data.rows.length, 1);
+    assert.equal(docs.body.data.rows[0].name, 'outside-records.txt');
+    assert.equal(docs.body.data.rows[0].uploadedBy, fx.him.name);
+
+    const consents = await call('GET', '/api/worklists/him?tab=consents', { token: fx.him.token });
+    assert.equal(consents.body.data.rows.length, 1);
+    assert.equal(consents.body.data.rows[0].id, fx.encounter2);
+    assert.deepEqual(consents.body.data.rows[0].missing, ['General Treatment', 'HIPAA NPP']);
+
+    assert.equal((await call('GET', '/api/worklists/him', { token: fx.admin.token })).status, 200);
+    for (const u of [fx.lab, fx.rn, fx.md, fx.clerk, fx.pharm, fx.rad, fx.billing, fx.evs]) {
+        assert.equal((await call('GET', '/api/worklists/him', { token: u.token })).status, 403, `${u.role} must not read the HIM queue`);
+    }
+    const prof = await call('GET', '/auth/profile', { token: fx.him.token });
+    assert.equal((prof.body.data ?? prof.body.user ?? prof.body).landingRoute, '/app/him/queue');
+});

@@ -175,3 +175,26 @@ export interface PharmacyQueueRow extends WorklistRowBase {
     dischargeInitiatedAt?: string | null;
     updatedAt?: string | null;
 }
+
+export interface HimQueueRow extends WorklistRowBase {
+    kind: 'clinical_note' | 'chart_note' | 'document' | 'consent';
+    // unsigned documentation
+    noteType?: string;
+    title?: string | null;
+    author?: string | null;
+    authorRole?: string | null;
+    assignedProvider?: string | null;
+    owes?: string;
+    createdAt?: string | null;
+    // document
+    name?: string;
+    documentType?: string | null;
+    mimeType?: string | null;
+    bytes?: number;
+    documentDate?: string | null;
+    uploadedBy?: string | null;
+    // consent
+    encounterStatus?: string;
+    missing?: string[];
+    admittedAt?: string | null;
+}
