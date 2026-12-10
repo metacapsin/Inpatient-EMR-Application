@@ -141,7 +141,7 @@ export function formatEligibilityExpiryLabel(record: EligibilityRecord): string 
 }
 
 
-export function computeReadinessGates(p: DischargeReadinessPayload, nowMs: number = Date.now()): ReadinessGate[] {
+export function computeReadinessGates(p: DischargeReadinessPayload, _nowMs: number = Date.now()): ReadinessGate[] {
     const gates: ReadinessGate[] = [];
 
     const summarySigned = p.summary.status === 'signed';

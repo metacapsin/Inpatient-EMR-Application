@@ -6,7 +6,7 @@ interface IconPlusProps {
     duotone?: boolean;
 }
 
-const IconPlus: FC<IconPlusProps> = ({ className, fill = false, duotone = true }) => {
+const IconPlus: FC<IconPlusProps> = ({ className }) => {
     return (
         <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" className={className}>
             <line x1="12" y1="5" x2="12" y2="19"></line>

@@ -10,9 +10,9 @@ import { loginUser, verifyMfaCode } from '../../store/authSlice';
 import type { AppDispatch, IRootState } from '../../store';
 import { landingRouteForRole } from '../../auth/permissions';
 import api from '../../services/api';
-import AuthCard from '../../components/auth/AuthCard';
+
 import AuthInputField from '../../components/auth/AuthInputField';
-import AuthButton from '../../components/auth/AuthButton';
+
 import loginIllustration from '../../assets/images/login-02.png';
 import logoLight from '../../assets/images/codavia-logo.svg';
 import logoDark from '../../assets/images/codavia-logo_dark.svg';
@@ -37,10 +37,6 @@ const isTokenValid = (t: string | null): boolean => {
   }
 };
 
-/** Provider-style login card: width, radius, padding, border, shadow (Sign in button unchanged). */
-const loginCardClassName =
-  'w-full max-w-[420px] rounded-xl border border-slate-200/80 bg-white p-8 sm:p-9 ' +
-  'shadow-[0_1px_2px_rgba(15,23,42,0.05),0_4px_12px_rgba(15,23,42,0.06),0_16px_40px_-12px_rgba(15,23,42,0.08)]';
 
 /** Shared post-login redirect: brand-new tenants land in onboarding until their admin finishes setup;
  *  everyone else lands on their role's home route (profile `landingRoute`, RBAC Phase A). */

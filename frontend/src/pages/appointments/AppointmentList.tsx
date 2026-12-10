@@ -36,65 +36,6 @@ const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
 function rowId(row: AppointmentRow): string {
   return String(row?._id ?? row?.id ?? '').trim();
 }
-function asNonEmptyString(v: unknown): string | undefined {
-  if (typeof v !== 'string') return undefined;
-  const t = v.trim();
-  return t ? t : undefined;
-}
-/** Reads common string shapes from API payloads (including PascalCase / nested patient). */
-function buildPatientDisplayName(raw: any): string | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const tryKeys = (obj: any, keys: string[]): string | undefined => {
-    for (const k of keys) {
-      const v = asNonEmptyString(obj?.[k]);
-      if (v) return v;
-    }
-    const map = new Map<string, string>();
-    for (const k of Object.keys(obj)) {
-      map.set(k.toLowerCase(), k);
-    }
-    for (const k of keys) {
-      const actual = map.get(k.toLowerCase());
-      if (!actual) continue;
-      const v = asNonEmptyString(obj[actual]);
-      if (v) return v;
-    }
-    return undefined;
-  };
-  const direct =
-    tryKeys(raw, [
-      'patientName',
-      'PatientName',
-      'fullName',
-      'FullName',
-      'patientFullName',
-      'displayName',
-      'name',
-    ]) ?? undefined;
-  if (direct) return direct;
-
-  const nested = raw.patient ?? raw.Patient;
-  if (nested && typeof nested === 'object') {
-    const named = tryKeys(nested, ['fullName', 'patientName', 'displayName']);
-    if (named) return named;
-    const lfm = [nested.lastName, nested.firstName, nested.middleName]
-      .map((x: unknown) => asNonEmptyString(x))
-      .filter(Boolean) as string[];
-    if (lfm.length) return lfm.join(', ');
-    const fml = [nested.firstName, nested.middleName, nested.lastName]
-      .map((x: unknown) => asNonEmptyString(x))
-      .filter(Boolean) as string[];
-    if (fml.length) return fml.join(' ');
-  }
-
-  const ln = tryKeys(raw, ['lastName', 'LastName', 'patientLastName']);
-  const fn = tryKeys(raw, ['firstName', 'FirstName', 'patientFirstName']);
-  const mn = tryKeys(raw, ['middleName', 'MiddleName', 'patientMiddleName']);
-  const parts = [ln, fn, mn].filter(Boolean) as string[];
-  if (parts.length) return parts.join(', ');
-
-  return undefined;
-}
 
 function renderDateTime(row: AppointmentRow): string {
   const date = String(row.startDate ?? '').trim();

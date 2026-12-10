@@ -23,7 +23,6 @@ const Documents: React.FC = () => {
   const patientId = usePatientId();
   const { moduleRootClass } = useFacesheetChartLayout();
   const [documentsList, setDocumentsList] = useState<DocumentRecord[]>([]);
-  const [filteredTableList, setFilteredTableList] = useState<DocumentRecord[]>([]);
   const [filteredCardList, setFilteredCardList] = useState<DocumentRecord[]>([]);
   const [paginatedCardList, setPaginatedCardList] = useState<DocumentRecord[]>([]);
   const [searchText, setSearchText] = useState('');
@@ -114,7 +113,6 @@ const Documents: React.FC = () => {
         });
         setDocumentsList(formattedData);
         setPaginatedCardList(formattedData);
-        setFilteredTableList(formattedData);
         setFilteredCardList(formattedData);
         updatePaginatedList(formattedData, 1);
       }
@@ -135,12 +133,10 @@ const Documents: React.FC = () => {
 
   const filterData = () => {
     if (!searchText || searchText.trim() === '') {
-      setFilteredTableList([...documentsList]);
       setPaginatedCardList([...documentsList]);
       setFilteredCardList(documentsList.slice(0, rowsPerPage));
     } else {
       const filtered = documentsList.filter((item) => matchesSearch(item));
-      setFilteredTableList(filtered);
       setPaginatedCardList(filtered);
       updatePaginatedList(filtered, 1);
     }

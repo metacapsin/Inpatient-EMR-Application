@@ -103,7 +103,6 @@ export function evaluateG0442Result(
 ): 'Positive' | 'Negative' | null {
     if (!toolUsed || Number.isNaN(score)) return null;
     const g = String(patientGender || '').toUpperCase();
-    const isMale = g === 'MALE' || g === 'M';
     const isFemale = g === 'FEMALE' || g === 'F';
 
     switch (toolUsed.toUpperCase()) {
@@ -130,7 +129,7 @@ export function evaluateG0444Result(toolUsed: string, score: number): 'Positive'
 }
 
 const TOBACCO_STATUS_RE = /^[A-Za-z][A-Za-z\s]*$/;
-const CLINICAL_TEXT_RE = /^[A-Za-z0-9\s.,()'"/\-]+$/;
+const CLINICAL_TEXT_RE = /^[A-Za-z0-9\s.,()'"/-]+$/;
 
 export function validateGCodes(data: GCodesData): Record<string, string> {
     const e: Record<string, string> = {};

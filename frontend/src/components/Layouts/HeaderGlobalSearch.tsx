@@ -180,7 +180,6 @@ export function HeaderGlobalSearch({
                         <li className="px-3 py-2.5 text-[12px] text-emr-muted">No patients found</li>
                     ) : null}
                     {results.map((p, idx) => {
-                        const id = getPatientListRowId(p);
                         const location = [p.ward, p.room, p.bed].filter(Boolean).join(' · ');
                         const highlighted = idx === activeIndex;
                         return (

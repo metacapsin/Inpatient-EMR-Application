@@ -1,6 +1,6 @@
 import { useSelector, useDispatch } from 'react-redux';
 import { IRootState, AppDispatch } from '../store';
-import { logoutUser, loginUser, registerUser, fetchCloudSubscriptions, User } from '../store/authSlice';
+import { logoutUser, loginUser, registerUser, fetchCloudSubscriptions } from '../store/authSlice';
 
 export const useAuth = () => {
     const dispatch = useDispatch<AppDispatch>();

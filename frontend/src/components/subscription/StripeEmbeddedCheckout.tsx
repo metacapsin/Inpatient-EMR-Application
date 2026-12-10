@@ -72,7 +72,9 @@ const StripeEmbeddedCheckout: React.FC<StripeEmbeddedCheckoutProps> = ({
       if (mountedCheckout?.destroy) {
         try {
           mountedCheckout.destroy();
-        } catch (_) {}
+        } catch {
+          // already destroyed
+        }
       }
     };
   }, [clientSecret]);

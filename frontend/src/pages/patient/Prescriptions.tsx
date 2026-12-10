@@ -315,7 +315,6 @@ const Prescriptions: React.FC = () => {
   const patientId = usePatientId();
   const { moduleRootClass } = useFacesheetChartLayout();
   const [prescriptionsList, setPrescriptionsList] = useState<PrescriptionRecord[]>([]);
-  const [filteredTableList, setFilteredTableList] = useState<PrescriptionRecord[]>([]);
   const [filteredCardList, setFilteredCardList] = useState<PrescriptionRecord[]>([]);
   const [paginatedCardList, setPaginatedCardList] = useState<PrescriptionRecord[]>([]);
   const [searchText, setSearchText] = useState('');
@@ -355,7 +354,6 @@ const Prescriptions: React.FC = () => {
       );
       setPrescriptionsList(formattedData);
       setPaginatedCardList(formattedData);
-      setFilteredTableList(formattedData);
       setFilteredCardList(formattedData);
       updatePaginatedList(formattedData, 1);
     } catch (error: any) {
@@ -375,12 +373,10 @@ const Prescriptions: React.FC = () => {
 
   const filterData = () => {
     if (!searchText || searchText.trim() === '') {
-      setFilteredTableList([...prescriptionsList]);
       setPaginatedCardList([...prescriptionsList]);
       setFilteredCardList(prescriptionsList.slice(0, rowsPerPage));
     } else {
       const filtered = prescriptionsList.filter((item) => matchesSearch(item));
-      setFilteredTableList(filtered);
       setPaginatedCardList(filtered);
       updatePaginatedList(filtered, 1);
     }

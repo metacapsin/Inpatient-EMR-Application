@@ -35,16 +35,13 @@ import { activeEncounterRowsToAdtMergePayload, listActiveEncounters } from './ad
 import { getWards } from './rooms.service';
 import type {
     UnifiedOrderActionResult,
-    UnifiedOrderPriority,
     UnifiedOrderRow,
     UnifiedOrdersApiEnvelope,
     UnifiedOrdersListParams,
     UnifiedOrdersListResponse,
-    UnifiedOrderStatus,
-    UnifiedOrderType,
 } from '../types/unifiedOrders';
 
-function useMock(): boolean {
+function mockEnabled(): boolean {
     return import.meta.env.VITE_UNIFIED_ORDERS_MOCK === 'true';
 }
 
@@ -445,7 +442,7 @@ function unwrapOrder(body: unknown): UnifiedOrderRow | undefined {
 }
 
 export async function listUnifiedOrders(params: UnifiedOrdersListParams = {}): Promise<UnifiedOrdersListResponse> {
-    if (useMock()) return mockDelay(filterMockEnriched(params));
+    if (mockEnabled()) return mockDelay(filterMockEnriched(params));
 
     const { data } = await api.get<UnifiedOrdersApiEnvelope<UnifiedOrdersListResponse>>('/api/inpatient/orders', {
         params: serializeListParams(params),
@@ -457,7 +454,7 @@ export async function acknowledgeUnifiedOrder(
     aggregatedOrderId: string,
     body?: { acknowledgedBy?: string }
 ): Promise<UnifiedOrderActionResult> {
-    if (useMock()) return mockDelay(mockAcknowledge(aggregatedOrderId, body?.acknowledgedBy));
+    if (mockEnabled()) return mockDelay(mockAcknowledge(aggregatedOrderId, body?.acknowledgedBy));
 
     try {
         const { data } = await api.post<UnifiedOrdersApiEnvelope<UnifiedOrderRow>>(
@@ -475,7 +472,7 @@ export async function cancelUnifiedOrder(
     aggregatedOrderId: string,
     body?: { cancelReason?: string; cancelledBy?: string }
 ): Promise<UnifiedOrderActionResult> {
-    if (useMock()) return mockDelay(mockCancel(aggregatedOrderId, body?.cancelReason));
+    if (mockEnabled()) return mockDelay(mockCancel(aggregatedOrderId, body?.cancelReason));
 
     try {
         // The backend's cancel route reads `reason`, not `cancelReason`/`cancelledBy` — this call
@@ -499,7 +496,7 @@ export async function cancelUnifiedOrder(
  * pretending to work under VITE_UNIFIED_ORDERS_MOCK=true.
  */
 async function requireLiveOrders<T>(fn: () => Promise<T>): Promise<T | UnifiedOrderActionResult> {
-    if (useMock()) return { ok: false, message: 'Not available in demo mode' };
+    if (mockEnabled()) return { ok: false, message: 'Not available in demo mode' };
     return fn();
 }
 

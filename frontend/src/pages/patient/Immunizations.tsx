@@ -5,7 +5,7 @@ import { ModuleErrorState } from '../../components/facesheet/ModuleErrorState';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
 import { format } from 'date-fns';
-import { FaSyringe, FaDownload } from 'react-icons/fa';
+import { FaSyringe } from 'react-icons/fa';
 import IconSearch from '../../components/Icon/IconSearch';
 
 interface ImmunizationRecord {
@@ -38,7 +38,6 @@ const Immunizations: React.FC = () => {
   const patientId = usePatientId();
   const { moduleRootClass } = useFacesheetChartLayout();
   const [immunizationsList, setImmunizationsList] = useState<ImmunizationRecord[]>([]);
-  const [filteredTableList, setFilteredTableList] = useState<ImmunizationRecord[]>([]);
   const [paginatedCardList, setPaginatedCardList] = useState<ImmunizationRecord[]>([]);
   const [filteredCardList, setFilteredCardList] = useState<ImmunizationRecord[]>([]);
   const [searchText, setSearchText] = useState('');
@@ -61,7 +60,9 @@ const Immunizations: React.FC = () => {
     try {
       const d = new Date(val);
       if (!isNaN(d.getTime())) return format(d, 'hh:mm a');
-    } catch {}
+    } catch {
+      // unparseable time: fall through to the raw value
+    }
     return String(val);
   };
 
@@ -100,7 +101,9 @@ const Immunizations: React.FC = () => {
             orderedDate = format(d, 'MM/dd/yyyy');
             if (!orderedTime) orderedTime = format(d, 'hh:mm a');
           }
-        } catch {}
+        } catch {
+          // unparseable date: fall back to the string fields below
+        }
         if (!orderedDate && typeof item.orderedDate === 'string' && item.orderedDate.trim()) orderedDate = item.orderedDate;
       }
       if (!orderedTime && typeof item.orderedTime === 'string' && item.orderedTime.trim()) orderedTime = item.orderedTime;
@@ -175,7 +178,6 @@ const Immunizations: React.FC = () => {
 
   useEffect(() => {
     if (!searchText || !searchText.trim()) {
-      setFilteredTableList([...immunizationsList]);
       setPaginatedCardList([...immunizationsList]);
       setCurrentPage(1);
       updatePaginatedList([...immunizationsList], 1);
@@ -199,7 +201,6 @@ const Immunizations: React.FC = () => {
         contains(item.provider) ||
         contains(item.serviceLocation)
     );
-    setFilteredTableList(filtered);
     setPaginatedCardList(filtered);
     setCurrentPage(1);
     updatePaginatedList(filtered, 1);
@@ -210,22 +211,6 @@ const Immunizations: React.FC = () => {
     updatePaginatedList(paginatedCardList, page);
   };
 
-  const handleDownload = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    try {
-      const res = await patientDataAPI.downloadImmunization(id);
-      const blob = res.data as Blob;
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `immunization-${id}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
-      toast.success('Download started');
-    } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Download failed');
-    }
-  };
 
   return (
     <div className={moduleRootClass}>

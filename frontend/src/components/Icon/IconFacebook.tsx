@@ -6,7 +6,7 @@ interface IconFacebookProps {
     duotone?: boolean;
 }
 
-const IconFacebook: FC<IconFacebookProps> = ({ className, fill = false, duotone = true }) => {
+const IconFacebook: FC<IconFacebookProps> = ({ className, fill = false }) => {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"

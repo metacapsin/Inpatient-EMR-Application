@@ -13,7 +13,6 @@ import { activeCodeEventsQueryKey } from './useActiveCodeEvents';
 import { patientActiveCodeQueryKey } from './usePatientActiveCodeEvent';
 import type {
     CloseCodeEventPayload,
-    CodeEventRecord,
     CodeEventTeamMember,
     CodeEventTimelineEntry,
 } from '../../../types/codeEvent';

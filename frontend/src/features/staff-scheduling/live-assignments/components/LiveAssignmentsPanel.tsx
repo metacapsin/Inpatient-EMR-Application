@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { FacilityWard } from '../../../../types/facility';
-import type { StaffingShiftToken } from '../config/staffingMock.config';
+
 import { useLiveAssignments, type LiveAssignmentsControls } from '../hooks/useLiveAssignments';
 import { StaffingKpiBar } from './StaffingKpiBar';
 import { CriticalAlertStrip } from './CriticalAlertStrip';

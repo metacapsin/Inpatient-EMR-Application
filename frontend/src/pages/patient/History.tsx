@@ -6,7 +6,7 @@ import { DialogShell } from '../../components/shared/DialogShell';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
 import { format } from 'date-fns';
-import { FaHistory, FaClock, FaTags, FaCalendarAlt, FaStickyNote, FaEye } from 'react-icons/fa';
+import { FaTags, FaCalendarAlt, FaStickyNote, FaEye } from 'react-icons/fa';
 import IconSearch from '../../components/Icon/IconSearch';
 import IconX from '../../components/Icon/IconX';
 
@@ -28,7 +28,6 @@ const History: React.FC = () => {
   const patientId = usePatientId();
   const { moduleRootClass } = useFacesheetChartLayout();
   const [historyList, setHistoryList] = useState<HistoryRecord[]>([]);
-  const [filteredTableList, setFilteredTableList] = useState<HistoryRecord[]>([]);
   const [filteredCardList, setFilteredCardList] = useState<HistoryRecord[]>([]);
   const [paginatedCardList, setPaginatedCardList] = useState<HistoryRecord[]>([]);
   const [searchText, setSearchText] = useState('');
@@ -77,7 +76,6 @@ const History: React.FC = () => {
         });
 
         setHistoryList(formattedData);
-        setFilteredTableList(formattedData);
         setPaginatedCardList(formattedData);
         updatePaginatedList(formattedData, 1);
       }
@@ -98,12 +96,10 @@ const History: React.FC = () => {
 
   const filterData = () => {
     if (!searchText || searchText.trim() === '') {
-      setFilteredTableList([...historyList]);
       setPaginatedCardList([...historyList]);
       updatePaginatedList(historyList, 1);
     } else {
       const filtered = historyList.filter((item) => matchesSearch(item));
-      setFilteredTableList(filtered);
       setPaginatedCardList(filtered);
       updatePaginatedList(filtered, 1);
     }

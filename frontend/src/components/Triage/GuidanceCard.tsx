@@ -31,13 +31,11 @@ function splitGuidanceAndDoctorSection(guidance: string): { guidance: string; do
   const g = guidance.trim();
   if (!g) return { guidance: '', doctorSection: '' };
   let doctorIndex = -1;
-  let usedMarker = '';
   for (const re of DOCTOR_SECTION_MARKERS) {
     const m = g.match(re);
     if (m && m.index !== undefined) {
       if (doctorIndex < 0 || m.index < doctorIndex) {
         doctorIndex = m.index;
-        usedMarker = m[0];
       }
     }
   }

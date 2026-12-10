@@ -528,7 +528,7 @@ export async function mockUpdateElement(
     return null;
 }
 
-export async function mockEvaluateEncounter(encounterId: string): Promise<{ evaluatedAt: string }> {
+export async function mockEvaluateEncounter(_encounterId: string): Promise<{ evaluatedAt: string }> {
     await mockDelay();
     return { evaluatedAt: new Date().toISOString() };
 }

@@ -29,7 +29,8 @@ type InfectionControlSectionProps = {
 
 export default function InfectionControlSection({ patientIdOverride }: InfectionControlSectionProps) {
     const { id: urlPatientId } = useParams<{ id: string }>();
-    const patientId = (patientIdOverride ?? usePatientId() ?? urlPatientId ?? '').trim();
+    const routePatientId = usePatientId();
+    const patientId = (patientIdOverride ?? routePatientId ?? urlPatientId ?? '').trim();
     const { moduleRootClass } = useFacesheetChartLayout();
     const queryClient = useQueryClient();
     const encounter = useSelector((s: IRootState) => (patientId ? selectAdtEncounter(s, patientId) : null));

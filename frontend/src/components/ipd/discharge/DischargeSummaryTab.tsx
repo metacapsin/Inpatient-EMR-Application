@@ -215,8 +215,6 @@ const DischargeSummaryTabInner = forwardRef<DischargeSummaryTabHandle, Props>(fu
     const signDisabled = !canSign || dischargeSummarySigned || saving || signing || !summaryReady;
     const signTitle = signDisabled ? (signBlockerHint ?? 'Signing is not available.') : signPrecheckHint;
 
-    const selectBase =
-        'mt-1 h-10 w-full rounded-md border bg-white px-2 text-sm dark:bg-gray-900 dark:text-gray-100 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary';
 
     return (
         <div className="space-y-3" data-discharge-summary-tab>

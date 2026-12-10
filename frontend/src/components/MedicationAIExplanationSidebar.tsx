@@ -17,9 +17,7 @@ const MedicationAIExplanationSidebar: React.FC<MedicationAIExplanationSidebarPro
   loading,
   error,
 }) => {
-  if (!isOpen) return null;
-
-  // Prevent focus on sidebar open
+  // Prevent focus on sidebar open (hook runs unconditionally; the early return follows it)
   React.useEffect(() => {
     if (isOpen) {
       // Remove focus from any active element
@@ -28,6 +26,8 @@ const MedicationAIExplanationSidebar: React.FC<MedicationAIExplanationSidebarPro
       }
     }
   }, [isOpen]);
+
+  if (!isOpen) return null;
 
   return (
     <>

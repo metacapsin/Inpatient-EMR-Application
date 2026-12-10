@@ -21,11 +21,6 @@ let cachedWards: FacilityWard[] = [];
 let cachedRooms: FacilityRoom[] = [];
 let cachedBeds: FacilityBed[] = [];
 
-function setFacilityCache(wards: FacilityWard[], rooms: FacilityRoom[], beds: FacilityBed[]) {
-    cachedWards = wards;
-    cachedRooms = rooms;
-    cachedBeds = beds;
-}
 
 function mergeListIntoCacheWards(wards: FacilityWard[]) {
     const byId = new Map(cachedWards.map((w) => [w.id, w]));

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import IconSparkles from '../Icon/IconSparkles';
 import { IRootState, AppDispatch } from '../../store';
 import { toggleTheme } from '../../store/themeConfigSlice';
@@ -69,7 +69,7 @@ const Header = () => {
             }
             const ul = selector.closest('ul.sub-menu');
             if (ul) {
-                let ele = ul.closest('li.menu')?.querySelectorAll('.nav-link');
+                const ele = ul.closest('li.menu')?.querySelectorAll('.nav-link');
                 if (ele) {
                     const link = ele[0];
                     setTimeout(() => {

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Eye, FilePenLine, ShieldOff } from 'lucide-react';
 import { TablePagination } from '../../../components/shared/TablePagination';
 import { usePermissions } from '../../../auth/usePermissions';
-import { cn } from '../../../lib/utils';
+
 import type { ConsentRecord, ConsentStatus, ConsentType } from '../../../types/consent';
 import { ALL_CONSENT_TYPES, CONSENT_STATUSES } from '../constants/consentOptions';
 import { facesheetNotesPath } from '../utils/consentLinks';

@@ -6,7 +6,7 @@ interface IconArrowBackwardProps {
     duotone?: boolean;
 }
 
-const IconArrowBackward: FC<IconArrowBackwardProps> = ({ className, fill = false, duotone = true }) => {
+const IconArrowBackward: FC<IconArrowBackwardProps> = ({ className, duotone = true }) => {
     return (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
             <path d="M9.5 7L4.5 12L9.5 17" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />

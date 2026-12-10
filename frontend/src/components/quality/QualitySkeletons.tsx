@@ -1,4 +1,4 @@
-import { cn } from '@/lib/utils';
+
 import { qmKpiCardClass } from '../../styles/qualityDashboardClasses';
 
 export function KpiCardSkeleton() {

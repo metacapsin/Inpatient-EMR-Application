@@ -30,7 +30,6 @@ const PreventiveScreening: React.FC = () => {
   const patientId = usePatientId();
   const { moduleRootClass } = useFacesheetChartLayout();
   const [list, setList] = useState<ScreeningRecord[]>([]);
-  const [filteredTableList, setFilteredTableList] = useState<ScreeningRecord[]>([]);
   const [paginatedCardList, setPaginatedCardList] = useState<ScreeningRecord[]>([]);
   const [filteredCardList, setFilteredCardList] = useState<ScreeningRecord[]>([]);
   const [searchText, setSearchText] = useState('');
@@ -126,7 +125,6 @@ const PreventiveScreening: React.FC = () => {
 
   useEffect(() => {
     if (!searchText || !searchText.trim()) {
-      setFilteredTableList([...list]);
       setPaginatedCardList([...list]);
       setCurrentPage(1);
       updatePaginatedList([...list], 1);
@@ -146,7 +144,6 @@ const PreventiveScreening: React.FC = () => {
         types.some((t) => ok(t))
       );
     });
-    setFilteredTableList(filtered);
     setPaginatedCardList(filtered);
     setCurrentPage(1);
     updatePaginatedList(filtered, 1);
@@ -157,20 +154,6 @@ const PreventiveScreening: React.FC = () => {
     updatePaginatedList(paginatedCardList, page);
   };
 
-  const parseActionJSON = (actionString: string): any[] => {
-    try {
-      // Try to extract JSON array from the action string
-      const jsonMatch = actionString.match(/\[[\s\S]*\]/);
-      if (jsonMatch) {
-        return JSON.parse(jsonMatch[0]);
-      }
-      // If no JSON array found, try parsing the whole string
-      return JSON.parse(actionString);
-    } catch (error) {
-      console.error('Error parsing action JSON:', error);
-      return [];
-    }
-  };
 
   const handleGetAISuggestions = async () => {
     if (!patientId) {

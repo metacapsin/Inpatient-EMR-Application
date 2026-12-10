@@ -540,7 +540,6 @@ export async function getPatientsList(params: GetPatientsListParams): Promise<Pa
         const g = params.gender.trim().toUpperCase();
         if (g === 'M' || g === 'F') qp.gender = g;
     }
-    const ageFilter = buildAgeFilterParams(params.ageRange);
     if (params.ageRange && params.ageRange !== 'all') {
         qp.ageRange = params.ageRange; 
     }

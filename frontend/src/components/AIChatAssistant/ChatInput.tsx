@@ -1,5 +1,5 @@
 import React from 'react';
-import { FaPaperPlane, FaLightbulb } from 'react-icons/fa';
+import { FaPaperPlane } from 'react-icons/fa';
 
 export interface ChatInputProps {
   value: string;

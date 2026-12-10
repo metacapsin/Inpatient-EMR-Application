@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
-import { format, subDays, subMonths } from 'date-fns';
+import { format } from 'date-fns';
 import { FaChartLine, FaHeartbeat, FaWeight, FaThermometerHalf, FaTint } from 'react-icons/fa';
 import { usePatientId } from '../../hooks/usePatientId';
 import { healthMetricsAPI } from '../../services/healthMonitoringService';
@@ -50,30 +50,6 @@ const HealthTrends: React.FC = () => {
     change?: number;
   }>({});
 
-  const getDateRange = (range: TimeRange): { startDate: Date; endDate: Date } => {
-    const endDate = new Date();
-    let startDate: Date;
-    switch (range) {
-      case '7d':
-        startDate = subDays(endDate, 7);
-        break;
-      case '30d':
-        startDate = subDays(endDate, 30);
-        break;
-      case '90d':
-        startDate = subDays(endDate, 90);
-        break;
-      case '6m':
-        startDate = subMonths(endDate, 6);
-        break;
-      case '1y':
-        startDate = subMonths(endDate, 12);
-        break;
-      default:
-        startDate = subDays(endDate, 30);
-    }
-    return { startDate, endDate };
-  };
 
   const fetchTrends = useCallback(async () => {
     if (!patientId) {
@@ -82,7 +58,6 @@ const HealthTrends: React.FC = () => {
     }
     setLoading(true);
     try {
-      const { startDate, endDate } = getDateRange(timeRange);
       const metricMap: Record<MetricType, string> = {
         bloodPressure: 'blood_pressure',
         heartRate: 'heart_rate',

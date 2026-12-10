@@ -121,7 +121,6 @@ export function AdtPatientWorkflowModal({
             return admitPatient(ctx, body);
         },
         onSuccess: (result) => {
-            const pid = patientId.trim();
             if (!result.ok) {
                 toast.error(formatAdtUserMessage(result));
                 return;

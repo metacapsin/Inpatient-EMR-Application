@@ -319,7 +319,7 @@ export const registerUser = createAsyncThunk(
 
 export const fetchCloudSubscriptions = createAsyncThunk(
     'auth/fetchCloudSubscriptions',
-    async (_, { rejectWithValue }) => {
+    async () => {
         try {
             // const response = await axios.get('/cloud-credentials/user-subscriptions');
             // if (response.data.success) {

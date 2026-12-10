@@ -1,5 +1,5 @@
 // api.ts
-import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { toast } from '@/lib/toast';
 import {
   API_BASE_URL,

@@ -53,8 +53,6 @@ type TabId =
     | 'codeEvent'
     | 'alliedHealth';
 
-const selectClass =
-    'h-10 w-full max-w-md rounded-md border border-gray-300 bg-white px-3 text-sm text-gray-900 shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100';
 
 function formatNursingNoteWhen(iso: string | undefined): string {
     if (!iso) return '—';
@@ -150,7 +148,6 @@ function ClinicalWorkflowsPage() {
 
 
     const [alerts, setAlerts] = useState<ClinicalAlertRow[]>([]);
-    const [Result, setResult] = useState<ClinicalAlertRow[]>([]);
 
     
     const [patients, setPatients] = useState<PatientListItem[]>([]);

@@ -677,8 +677,6 @@ const filteredVisitors = visitors.filter((v) =>
 );
     const listError = visitorsQuery.error ?? contactsQuery.error;
     const listErrorMessage = listError instanceof Error ? listError.message : listError ? 'Failed to load data' : null;
-    const visitorStartIndex = (visitorPage - 1) * itemsPerPage;
-    const visitorEndIndex = visitorStartIndex + itemsPerPage;
     const visitorTotalPages = Math.ceil(filteredVisitors.length / itemsPerPage);
 const paginatedVisitors = filteredVisitors.slice(
     (visitorPage - 1) * itemsPerPage,

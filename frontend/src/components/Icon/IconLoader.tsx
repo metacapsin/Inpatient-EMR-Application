@@ -6,7 +6,7 @@ interface IconLoaderProps {
     duotone?: boolean;
 }
 
-const IconLoader: FC<IconLoaderProps> = ({ className, fill = false, duotone = true }) => {
+const IconLoader: FC<IconLoaderProps> = ({ className }) => {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"

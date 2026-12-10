@@ -9,7 +9,7 @@ import {
 } from '../../nursing-flowsheet/components/FlowsheetStyledFields';
 import { FlowsheetOutlinedTextarea } from '../../io-tracking/components/FlowsheetOutlinedTextarea';
 import { FlowsheetOutlinedTextInput } from '../../nursing-flowsheet/components/FlowsheetStyledFields';
-import type { CDIQueryFormValues, CDIQueryOption, CDIQueryType, CDIWorklistRecord } from '../types/cdi.types';
+import type { CDIQueryFormValues, CDIQueryType, CDIWorklistRecord } from '../types/cdi.types';
 import { CDI_QUERY_TYPES, MOCK_PHYSICIANS } from '../types/cdi.types';
 
 type Props = {

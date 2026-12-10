@@ -19,7 +19,6 @@ import type {
 } from '../../features/denial-management/types/denial.types';
 import {
     billingCdiPath,
-    billingPriorAuthPath,
     fetchDenialAnalytics,
     fetchDenialWorklist,
     submitDenialAppeal,

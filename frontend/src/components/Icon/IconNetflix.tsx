@@ -6,7 +6,7 @@ interface IconNetflixProps {
     duotone?: boolean;
 }
 
-const IconNetflix: FC<IconNetflixProps> = ({ className, fill = false, duotone = true }) => {
+const IconNetflix: FC<IconNetflixProps> = ({ className }) => {
     return (
         <svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" preserveAspectRatio="xMidYMid meet" viewBox="0 0 24 24" className={className}>
             <path

@@ -4,7 +4,7 @@ import { CarePlanDiagnosisList } from './CarePlanDiagnosisList';
 import { CarePlanDetailTabs } from './CarePlanDetailTabs';
 import { CarePlanFooter } from './CarePlanFooter';
 import { InfectionMonitoringBanner } from './InfectionMonitoringBanner';
-import { useCarePlan } from '../state/CarePlanContext';
+
 import { CARE_PLAN_SURFACE_CLASS } from '../constants/carePlanLayout';
 
 type CarePlanWorksurfaceProps = {

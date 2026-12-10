@@ -15,7 +15,7 @@ type Props = {
 
 export function SignaturePadField({ label, value, onChange, error, disabled, embedded }: Props) {
     const padRef = useRef<SignatureCanvas | null>(null);
-    const [history, setHistory] = useState<string[]>([]);
+    const [, setHistory] = useState<string[]>([]);
 
     const syncValue = useCallback(() => {
         const pad = padRef.current;

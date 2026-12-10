@@ -29,7 +29,7 @@ import type {
     ShiftType,
 } from '../types/staffScheduling.types';
 
-function useMock(): boolean {
+function mockEnabled(): boolean {
     return import.meta.env.VITE_STAFF_SCHEDULING_MOCK === 'true';
 }
 
@@ -203,13 +203,13 @@ export function formatShiftOptionLabel(shift: StaffShift, wardName: string): str
 }
 
 export async function listShiftTypes(): Promise<ShiftType[]> {
-    if (!useMock()) return unwrap<ShiftType[]>(await api.get(`${BASE}/shift-types`));
+    if (!mockEnabled()) return unwrap<ShiftType[]>(await api.get(`${BASE}/shift-types`));
     seedShifts();
     return mockDelay([...SHIFT_TYPES]);
 }
 
 export async function listStaff(role?: StaffClinicalRole): Promise<StaffMember[]> {
-    if (!useMock()) return unwrap<StaffMember[]>(await api.get(`${BASE}/staff`, { params: role ? { role } : undefined }));
+    if (!mockEnabled()) return unwrap<StaffMember[]>(await api.get(`${BASE}/staff`, { params: role ? { role } : undefined }));
     seedShifts();
     let list = STAFF.filter((s) => s.active);
     if (role) list = list.filter((s) => s.role === role);
@@ -217,13 +217,13 @@ export async function listStaff(role?: StaffClinicalRole): Promise<StaffMember[]
 }
 
 export async function listShifts(filters?: StaffShiftFilters): Promise<StaffShift[]> {
-    if (!useMock()) return unwrap<StaffShift[]>(await api.get(`${BASE}/shifts`, { params: filters }));
+    if (!mockEnabled()) return unwrap<StaffShift[]>(await api.get(`${BASE}/shifts`, { params: filters }));
     seedShifts();
     return mockDelay(applyFilters([...shifts], filters));
 }
 
 export async function getShift(id: string): Promise<StaffShift | null> {
-    if (!useMock()) {
+    if (!mockEnabled()) {
         try {
             return unwrap<StaffShift>(await api.get(`${BASE}/shifts/${encodeURIComponent(id)}`));
         } catch (e) {
@@ -236,7 +236,7 @@ export async function getShift(id: string): Promise<StaffShift | null> {
 }
 
 export async function createShift(input: StaffShiftInput): Promise<StaffShift> {
-    if (!useMock()) return unwrap<StaffShift>(await api.post(`${BASE}/shifts`, input));
+    if (!mockEnabled()) return unwrap<StaffShift>(await api.post(`${BASE}/shifts`, input));
     seedShifts();
     const row: StaffShift = { id: genId('shift'), ...input };
     shifts = [...shifts, row];
@@ -244,7 +244,7 @@ export async function createShift(input: StaffShiftInput): Promise<StaffShift> {
 }
 
 export async function updateShift(id: string, input: Partial<StaffShiftInput>): Promise<StaffShift> {
-    if (!useMock()) return unwrap<StaffShift>(await api.put(`${BASE}/shifts/${encodeURIComponent(id)}`, input));
+    if (!mockEnabled()) return unwrap<StaffShift>(await api.put(`${BASE}/shifts/${encodeURIComponent(id)}`, input));
     seedShifts();
     const idx = shifts.findIndex((s) => s.id === id);
     if (idx < 0) throw new Error('Shift not found');
@@ -254,7 +254,7 @@ export async function updateShift(id: string, input: Partial<StaffShiftInput>): 
 }
 
 export async function deleteShift(id: string): Promise<void> {
-    if (!useMock()) {
+    if (!mockEnabled()) {
         await api.delete(`${BASE}/shifts/${encodeURIComponent(id)}`);
         return;
     }
@@ -286,7 +286,7 @@ export async function listOpenShifts(opts?: {
     to?: string;
     wardNames?: Record<string, string>;
 }): Promise<OpenShiftRow[]> {
-    if (!useMock()) {
+    if (!mockEnabled()) {
         // The server resolves ward names itself.
         return unwrap<OpenShiftRow[]>(await api.get(`${BASE}/open-shifts`, { params: { wardId: opts?.wardId, from: opts?.from, to: opts?.to } }));
     }
@@ -379,7 +379,7 @@ export async function getCoverageSummary(opts?: {
  */
 export async function getMyShiftsForWard(userId: string, wardId: string, dateYmd: string): Promise<StaffShift[]> {
     // The API returns the signed-in user's shifts; `userId` is only used by the mock.
-    if (!useMock()) return unwrap<StaffShift[]>(await api.get(`${BASE}/me/shifts`, { params: { wardId, date: dateYmd } }));
+    if (!mockEnabled()) return unwrap<StaffShift[]>(await api.get(`${BASE}/me/shifts`, { params: { wardId, date: dateYmd } }));
     seedShifts();
     const dayStart = startOfDay(new Date(dateYmd + 'T12:00:00'));
     const dayEnd = new Date(dayStart);

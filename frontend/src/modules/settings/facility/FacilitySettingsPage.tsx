@@ -37,7 +37,7 @@ const validateWardName = (name: string): { isValid: boolean; error: string } => 
     if (!trimmed) return { isValid: false, error: 'Ward name is required' };
     if (trimmed.length < 2) return { isValid: false, error: 'Minimum 2 characters required' };
     if (trimmed.length > 50) return { isValid: false, error: 'Maximum 50 characters allowed' };
-    const nameRegex = /^[A-Za-z\s\-]+$/;
+    const nameRegex = /^[A-Za-z\s-]+$/;
     if (!nameRegex.test(trimmed)) return { isValid: false, error: 'Only alphabets, spaces and hyphens allowed' };
     return { isValid: true, error: '' };
 };
@@ -47,7 +47,7 @@ const validateRoomNumber = (roomNumber: string): { isValid: boolean; error: stri
     if (!trimmed) return { isValid: false, error: 'Room number is required' };
     if (trimmed.length < 1) return { isValid: false, error: 'Minimum 1 character required' };
     if (trimmed.length > 20) return { isValid: false, error: 'Maximum 20 characters allowed' };
-    const roomRegex = /^[A-Za-z0-9\s\-]+$/;
+    const roomRegex = /^[A-Za-z0-9\s-]+$/;
     if (!roomRegex.test(trimmed)) return { isValid: false, error: 'Only letters, numbers, spaces and hyphens allowed' };
     return { isValid: true, error: '' };
 };
@@ -57,7 +57,7 @@ const validateBedName = (bedName: string): { isValid: boolean; error: string } =
     if (!trimmed) return { isValid: false, error: 'Bed name is required' };
     if (trimmed.length < 1) return { isValid: false, error: 'Minimum 1 character required' };
     if (trimmed.length > 30) return { isValid: false, error: 'Maximum 30 characters allowed' };
-    const bedRegex = /^[A-Za-z0-9\s\-]+$/;
+    const bedRegex = /^[A-Za-z0-9\s-]+$/;
     if (!bedRegex.test(trimmed)) return { isValid: false, error: 'Only letters, numbers, spaces and hyphens allowed' };
     return { isValid: true, error: '' };
 };

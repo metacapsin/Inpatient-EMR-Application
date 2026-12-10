@@ -3,7 +3,7 @@ import type { FieldError, FieldErrors } from 'react-hook-form';
 import type { DischargeMedLine } from '../../../types/medicationManagement';
 
 /** Dose: number + unit (e.g. 10 mg, 2.5 ml, 500 mcg) */
-export const DISCHARGE_DOSE_PATTERN = /^\d+(\.\d+)?\s+[a-zA-Zµμ%/·\-]+$/;
+export const DISCHARGE_DOSE_PATTERN = /^\d+(\.\d+)?\s+[a-zA-Zµμ%/·-]+$/;
 
 export const DISCHARGE_MED_VALIDATION_MESSAGES = {
     nameRequired: 'Medication name is required',
