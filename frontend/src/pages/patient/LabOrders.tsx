@@ -39,8 +39,10 @@ const LabOrders: React.FC = () => {
   // Mirrors labs.js: nurses/lab techs collect, lab techs enter results, physicians/nurses acknowledge.
   const { can } = usePermissions();
   const canCollect = can('labs.collect');
-  const canResult = can('labs.result.enter');
+  const canResult = can('labs.result.enter') || can('labs.result.verify');
   const canAcknowledge = can('labs.critical.acknowledge');
+  const canVerify = can('labs.result.verify');
+  const canUpload = can('labs.result.upload');
   const [labOrdersList, setLabOrdersList] = useState<LabOrder[]>([]);
   const [paginatedCardList, setPaginatedCardList] = useState<LabOrder[]>([]);
   const [filteredCardList, setFilteredCardList] = useState<LabOrder[]>([]);
@@ -313,6 +315,8 @@ const LabOrders: React.FC = () => {
                       canCollect={canCollect}
                       canResult={canResult}
                       canAcknowledge={canAcknowledge}
+                      canVerify={canVerify}
+                      canUpload={canUpload}
                       onChanged={getPatientLabOrders}
                     />
                   </div>

@@ -65,24 +65,28 @@ const LAB_STATUS_WHERE = {
     to_collect: `lo.order_status = 'Ordered'`,
     in_progress: `lo.order_status IN ('Collected', 'In Progress')`,
     resulted_today: `lo.order_status = 'Resulted' AND lo.resulted_at >= ${todayStart}`,
+    // Phase C: replaces the `critical_open` slot (plan §3 hook) — criticals are now visible from the
+    // results inbox instead; this tab is for the new preliminary -> verify hand-off.
+    awaiting_verify: `EXISTS (SELECT 1 FROM lab_results lr WHERE lr.lab_order_id = lo.id AND lr.status = 'preliminary')`,
     all: `lo.order_status IN ('Ordered', 'Collected', 'In Progress')`, // "all open" — resulted / cancelled excluded
 };
 
 worklistsRouter.get('/api/worklists/lab', requirePermission('labs.worklist'), h(async (req, res) => {
-    const q = parse(z.object({ status: z.enum(['to_collect', 'in_progress', 'resulted_today', 'all']).default('to_collect') }), req.query);
+    const q = parse(z.object({ status: z.enum(['to_collect', 'in_progress', 'resulted_today', 'awaiting_verify', 'all']).default('to_collect') }), req.query);
     const t = req.user.tenantId;
-    const [toCollect, inProgress, resultedToday, criticalOpen] = await Promise.all([
+    const [toCollect, inProgress, resultedToday, awaitingVerify] = await Promise.all([
         count(`SELECT count(*)::int AS n FROM lab_orders lo WHERE lo.tenant_id = $1 AND ${LAB_STATUS_WHERE.to_collect}`, [t]),
         count(`SELECT count(*)::int AS n FROM lab_orders lo WHERE lo.tenant_id = $1 AND ${LAB_STATUS_WHERE.in_progress}`, [t]),
         count(`SELECT count(*)::int AS n FROM lab_orders lo WHERE lo.tenant_id = $1 AND ${LAB_STATUS_WHERE.resulted_today}`, [t]),
-        count(`SELECT count(*)::int AS n FROM lab_results lr WHERE lr.tenant_id = $1 AND lr.is_critical AND lr.acknowledged_at IS NULL`, [t]),
+        count(`SELECT count(*)::int AS n FROM lab_orders lo WHERE lo.tenant_id = $1 AND ${LAB_STATUS_WHERE.awaiting_verify}`, [t]),
     ]);
     const r = await query(
         `SELECT lo.id, lo.patient_id, lo.encounter_id, lo.order_status, lo.priority, lo.lab_tests, lo.accession_number,
                 lo.ordering_provider_name, lo.created_at, lo.collected_at, lo.resulted_at,
                 p.first_name, p.last_name, p.mrn,
                 ${LOCATION_COLUMNS},
-                (SELECT count(*)::int FROM lab_results lr WHERE lr.lab_order_id = lo.id AND lr.is_critical AND lr.acknowledged_at IS NULL) AS critical_open
+                (SELECT count(*)::int FROM lab_results lr WHERE lr.lab_order_id = lo.id AND lr.is_critical AND lr.acknowledged_at IS NULL) AS critical_open,
+                (SELECT count(*)::int FROM lab_results lr WHERE lr.lab_order_id = lo.id AND lr.status = 'preliminary') AS preliminary_open
          FROM lab_orders lo
          JOIN patients p ON p.id = lo.patient_id
          ${encounterLocationJoin('COALESCE(lo.encounter_id, (SELECT e2.id FROM encounters e2 WHERE e2.patient_id = lo.patient_id AND e2.status <> \'discharged\' ORDER BY e2.admitted_at DESC LIMIT 1))')}
@@ -96,7 +100,7 @@ worklistsRouter.get('/api/worklists/lab', requirePermission('labs.worklist'), h(
             tile('to_collect', 'To collect', toCollect, toCollect ? 'warning' : undefined),
             tile('in_progress', 'In progress', inProgress, 'info'),
             tile('resulted_today', 'Resulted today', resultedToday, 'success'),
-            tile('critical_open', 'Critical unacknowledged', criticalOpen, criticalOpen ? 'danger' : undefined),
+            tile('awaiting_verify', 'Awaiting verify', awaitingVerify, awaitingVerify ? 'warning' : undefined),
         ],
         rows: r.rows.map((x) => ({
             id: x.id,
@@ -111,6 +115,88 @@ worklistsRouter.get('/api/worklists/lab', requirePermission('labs.worklist'), h(
             resultedAt: iso(x.resulted_at),
             ageMinutes: ageMinutes(x.order_status === 'Resulted' ? x.resulted_at : x.created_at),
             criticalOpen: x.critical_open ?? 0,
+            preliminaryOpen: x.preliminary_open ?? 0,
+        })),
+    });
+}));
+
+// -------------------------------------------------------------------------- 1b. Results inbox
+// GET /api/worklists/results?tab=critical|final|reviewed   (labs.result.view)
+// Phase C hook (plan §3, C1): the provider/nursing endpoints already compute "results to review" and
+// "critical to acknowledge" counts; this is the standalone page those tiles link to, reusing the same
+// scope chain. Physician = my patients (attending) or my orders; nurse/charge nurse = the nursing
+// scope chain (assigned beds -> unit -> all); everyone else holding `labs.result.view` (pharmacist,
+// quality, admin) sees every result — pharmacist is read-only here (no verify/review permission).
+async function resultsInboxScope(req, unitId, params) {
+    if (req.user.role === 'physician') {
+        const a = params.push(req.user.id);
+        const b = params.push(req.user.id);
+        return ` AND (e.attending_physician_id = $${a} OR lo.created_by = $${b})`;
+    }
+    if (req.user.role === 'nurse' || req.user.role === 'charge_nurse') {
+        const scope = await nursingScope(req, unitId);
+        if (scope.bedIds) { params.push(scope.bedIds); return ` AND e.bed_id = ANY($${params.length}::text[])`; }
+        if (scope.wardId) { params.push(scope.wardId); return ` AND w.id = $${params.length}`; }
+    }
+    return '';
+}
+const RESULTS_INBOX_WHERE = {
+    critical: `lr.is_critical AND lr.acknowledged_at IS NULL`,
+    final: `lr.status IN ('final', 'corrected') AND NOT lr.is_critical AND lr.reviewed_at IS NULL`,
+    reviewed: `(lr.reviewed_at IS NOT NULL) OR (lr.is_critical AND lr.acknowledged_at IS NOT NULL)`,
+};
+
+worklistsRouter.get('/api/worklists/results', requirePermission('labs.result.view'), h(async (req, res) => {
+    const q = parse(z.object({ tab: z.enum(['critical', 'final', 'reviewed']).default('critical'), unit: z.string().trim().min(1).optional() }), req.query);
+    const t = req.user.tenantId;
+    const countFor = async (tab) => {
+        const params = [t];
+        const scopeWhere = await resultsInboxScope(req, q.unit, params);
+        return count(
+            `SELECT count(*)::int AS n FROM lab_results lr JOIN lab_orders lo ON lo.id = lr.lab_order_id
+             LEFT JOIN encounters e ON e.patient_id = lr.patient_id AND e.status <> 'discharged'
+             LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+             WHERE lr.tenant_id = $1 AND ${RESULTS_INBOX_WHERE[tab]}${scopeWhere}`,
+            params,
+        );
+    };
+    const [critical, final, reviewed] = await Promise.all([countFor('critical'), countFor('final'), countFor('reviewed')]);
+    const params = [t];
+    const scopeWhere = await resultsInboxScope(req, q.unit, params);
+    const r = await query(
+        `SELECT lr.*, p.first_name, p.last_name, p.mrn, lo.accession_number, lo.id AS lab_order_id,
+                ${LOCATION_COLUMNS}
+         FROM lab_results lr
+         JOIN lab_orders lo ON lo.id = lr.lab_order_id
+         JOIN patients p ON p.id = lr.patient_id
+         LEFT JOIN encounters e ON e.patient_id = lr.patient_id AND e.status <> 'discharged'
+         LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+         WHERE lr.tenant_id = $1 AND ${RESULTS_INBOX_WHERE[q.tab]}${scopeWhere}
+         ORDER BY lr.resulted_at DESC
+         LIMIT ${ROW_LIMIT}`,
+        params,
+    );
+    ok(res, {
+        tiles: [
+            tile('critical', 'Critical', critical, critical ? 'danger' : undefined),
+            tile('final', 'Final, to review', final, final ? 'warning' : undefined),
+            tile('reviewed', 'Reviewed', reviewed, 'success'),
+        ],
+        rows: r.rows.map((x) => ({
+            id: x.id,
+            type: 'lab',
+            ...patientDisplay(req, x),
+            testName: x.test_name,
+            value: x.value_num !== null && x.value_num !== undefined ? String(Number(x.value_num)) : x.value_text ?? '',
+            unit: x.unit ?? '',
+            status: x.status,
+            isCritical: x.is_critical,
+            acknowledgedAt: iso(x.acknowledged_at),
+            reviewedAt: iso(x.reviewed_at),
+            labOrderId: x.lab_order_id,
+            accessionNumber: x.accession_number ?? null,
+            resultedAt: iso(x.resulted_at),
+            ageMinutes: ageMinutes(x.resulted_at),
         })),
     });
 }));

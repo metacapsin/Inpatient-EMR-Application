@@ -158,9 +158,14 @@ test('worklists: lab — lab tech gets tiles + rows (STAT first, chart identity)
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assertPayloadShape(r.body);
     assert.equal(tileValue(r.body, 'to_collect'), 1, 'one order still Ordered');
-    assert.equal(tileValue(r.body, 'in_progress'), 0);
-    assert.equal(tileValue(r.body, 'resulted_today'), 1, 'the critical BMP order resulted today');
-    assert.equal(tileValue(r.body, 'critical_open'), 1);
+    // Phase C §2: a lab tech (holds `labs.result.enter` but not `labs.result.verify`) can only ever
+    // post 'preliminary' — the critical BMP order therefore stays 'In Progress', not 'Resulted', until
+    // a physician verifies it (see the labWorkflow suite for the verify -> Resulted transition).
+    assert.equal(tileValue(r.body, 'in_progress'), 1, 'the critical BMP order is in progress (preliminary, unverified)');
+    assert.equal(tileValue(r.body, 'resulted_today'), 0, 'nothing has been verified to final yet');
+    // Phase C: the `critical_open` tile was replaced by `awaiting_verify` (plan §3 hook); criticals
+    // are now surfaced through the results inbox (worklists: results — ...) instead.
+    assert.equal(tileValue(r.body, 'awaiting_verify'), 1, 'the critical BMP order has one preliminary result');
 
     const row = r.body.data.rows.find((x) => x.id === fx.labOrder.id);
     assert.ok(row, 'the open lab order is listed');
@@ -174,12 +179,13 @@ test('worklists: lab — lab tech gets tiles + rows (STAT first, chart identity)
     assert.equal(typeof row.ageMinutes, 'number');
     assert.ok(!r.body.data.rows.some((x) => x.id === fx.labOrder2.id), 'a resulted order is not "to collect"');
 
-    const resulted = await call('GET', '/api/worklists/lab?status=resulted_today', { token: fx.lab.token });
-    assert.equal(resulted.status, 200);
-    const done = resulted.body.data.rows.find((x) => x.id === fx.labOrder2.id);
-    assert.ok(done, 'resulted-today tab lists the resulted order');
-    assert.equal(done.criticalOpen, 1, 'unacknowledged critical count rides on the row');
-    assert.ok(done.accessionNumber, 'accession number present after collection');
+    const awaiting = await call('GET', '/api/worklists/lab?status=awaiting_verify', { token: fx.lab.token });
+    assert.equal(awaiting.status, 200);
+    const pending = awaiting.body.data.rows.find((x) => x.id === fx.labOrder2.id);
+    assert.ok(pending, 'awaiting-verify tab lists the order with the preliminary critical');
+    assert.equal(pending.criticalOpen, 1, 'unacknowledged critical count rides on the row');
+    assert.equal(pending.preliminaryOpen, 1, 'preliminary count rides on the row too');
+    assert.ok(pending.accessionNumber, 'accession number present after collection');
 
     assert.equal((await call('GET', '/api/worklists/lab?status=bogus', { token: fx.lab.token })).status, 400);
 
@@ -629,7 +635,9 @@ test('worklists: lab in-progress and imaging in-progress / awaiting-read tabs po
     const inProg = await call('GET', '/api/worklists/lab?status=in_progress', { token: fx.lab.token });
     assert.ok(inProg.body.data.rows.some((x) => x.id === fx.labOrder.id && x.status === 'Collected'));
     assert.equal(tileValue(inProg.body, 'to_collect'), 0);
-    assert.equal(tileValue(inProg.body, 'in_progress'), 1);
+    // 2: this order just collected, plus labOrder2 (Phase C: still 'In Progress' — its only result is
+    // an unverified preliminary).
+    assert.equal(tileValue(inProg.body, 'in_progress'), 2);
     assert.ok(!(await call('GET', '/api/worklists/lab?status=to_collect', { token: fx.lab.token })).body.data.rows.some((x) => x.id === fx.labOrder.id));
 
     // Imaging: acknowledging keeps the study in the "ordered" bucket (Scheduled); a performed study with

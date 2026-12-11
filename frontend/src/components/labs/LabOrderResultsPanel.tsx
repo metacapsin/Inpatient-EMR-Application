@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/lib/toast';
-import { FaCheckCircle as FaCheck, FaFlask, FaPlus, FaVial } from 'react-icons/fa';
+import { FaCheckCircle as FaCheck, FaFlask, FaPaperclip, FaPlus, FaStamp, FaVial } from 'react-icons/fa';
+import { fileToBase64 } from '@/lib/fileToBase64';
 import {
     acknowledgeResult,
     collectSpecimen,
+    downloadLabAttachment,
     enterResults,
     flagClass,
     flagLabel,
+    listLabAttachments,
     listOrderResults,
     updateLabOrderStatus,
+    uploadLabAttachment,
+    verifyResult,
+    type LabAttachment,
     type LabResultInput,
     type LabResultRow,
 } from '../../services/labs.service';
@@ -24,6 +30,10 @@ type Props = {
     canCollect: boolean;
     canResult: boolean;
     canAcknowledge: boolean;
+    /** Phase C: holder of `labs.result.verify` — may post straight to final and verify preliminaries. */
+    canVerify?: boolean;
+    /** Phase C: holder of `labs.result.upload` — may attach a report file to the order. */
+    canUpload?: boolean;
     onChanged: () => void | Promise<void>;
 };
 
@@ -38,7 +48,7 @@ export const LAB_STATUS_CLASS: Record<string, string> = {
 };
 
 /** Expandable results area for one lab order: collect → enter results → acknowledge criticals. */
-export function LabOrderResultsPanel({ orderId, orderStatus, labTests, accessionNumber, specimenType, collectedAt, canCollect, canResult, canAcknowledge, onChanged }: Props) {
+export function LabOrderResultsPanel({ orderId, orderStatus, labTests, accessionNumber, specimenType, collectedAt, canCollect, canResult, canAcknowledge, canVerify, canUpload, onChanged }: Props) {
     const [results, setResults] = useState<LabResultRow[]>([]);
     const [loading, setLoading] = useState(false);
     const [entering, setEntering] = useState(false);
@@ -46,20 +56,49 @@ export function LabOrderResultsPanel({ orderId, orderStatus, labTests, accession
     const [draft, setDraft] = useState<LabResultInput[]>([]);
     const [ackTarget, setAckTarget] = useState<LabResultRow | null>(null);
     const [ackBusy, setAckBusy] = useState(false);
+    const [verifyingId, setVerifyingId] = useState<string | null>(null);
+    const [attachments, setAttachments] = useState<LabAttachment[]>([]);
+    const [uploading, setUploading] = useState(false);
 
     const load = useCallback(async () => {
         setLoading(true);
         try {
             setResults(await listOrderResults(orderId));
+            if (canUpload || canVerify) setAttachments(await listLabAttachments(orderId));
         } catch {
             toast.error('Could not load results');
         } finally {
             setLoading(false);
         }
-    }, [orderId]);
+    }, [orderId, canUpload, canVerify]);
     useEffect(() => {
         void load();
     }, [load]);
+
+    async function verify(r: LabResultRow) {
+        setVerifyingId(r.id);
+        const res = await verifyResult(r.id);
+        setVerifyingId(null);
+        if (!res.ok) return toast.error(res.message);
+        toast.success(`${r.testName} verified final`);
+        await load();
+        await onChanged();
+    }
+
+    async function uploadReport(file: File) {
+        setUploading(true);
+        try {
+            const { base64, mimeType } = await fileToBase64(file);
+            const res = await uploadLabAttachment(orderId, { name: file.name, mimeType, contentBase64: base64 });
+            if (!res.ok) return toast.error(res.message);
+            toast.success('Report attached');
+            await load();
+        } catch {
+            toast.error('Could not read that file');
+        } finally {
+            setUploading(false);
+        }
+    }
 
     function startEntry() {
         const done = new Set(results.filter((r) => r.status !== 'preliminary').map((r) => r.testName.toLowerCase()));
@@ -126,9 +165,40 @@ export function LabOrderResultsPanel({ orderId, orderStatus, labTests, accession
                 <div className="flex flex-wrap gap-1.5">
                     {canCollect && orderStatus === 'Ordered' ? <button type="button" disabled={busy} className="btn btn-sm btn-outline-primary" onClick={() => void collect()}><FaVial className="mr-1 h-3 w-3" /> Collect specimen</button> : null}
                     {canResult && (orderStatus === 'Collected' || orderStatus === 'In Progress') && !entering ? <button type="button" className="btn btn-sm btn-primary" onClick={startEntry}><FaPlus className="mr-1 h-3 w-3" /> Enter results</button> : null}
+                    {canUpload ? (
+                        <label className={`btn btn-sm btn-outline-primary ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
+                            <FaPaperclip className="mr-1 h-3 w-3" /> {uploading ? 'Uploading…' : 'Attach report'}
+                            <input
+                                type="file"
+                                className="hidden"
+                                disabled={uploading}
+                                accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.dcm"
+                                onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (file) void uploadReport(file);
+                                }}
+                            />
+                        </label>
+                    ) : null}
                     {canCollect && ['Ordered', 'Collected', 'In Progress'].includes(orderStatus) ? <button type="button" disabled={busy} className="btn btn-sm btn-outline-danger" onClick={() => void cancel()}>Cancel order</button> : null}
                 </div>
             </div>
+
+            {attachments.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                    {attachments.map((a) => (
+                        <button
+                            key={a.id}
+                            type="button"
+                            onClick={() => void downloadLabAttachment(a).catch(() => toast.error('Could not download that file'))}
+                            className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-1 text-[11px] text-gray-700 hover:underline dark:bg-gray-800 dark:text-gray-200"
+                        >
+                            <FaPaperclip className="h-3 w-3" /> {a.name}
+                        </button>
+                    ))}
+                </div>
+            ) : null}
 
             {entering ? (
                 <div className="mt-2 overflow-x-auto rounded-lg border border-primary/30 bg-primary/5 p-2">
@@ -144,7 +214,13 @@ export function LabOrderResultsPanel({ orderId, orderStatus, labTests, accession
                                     <td className="px-1 py-1"><input className={cell} value={d.unit ?? ''} onChange={(e) => setD(i, { unit: e.target.value })} placeholder="mmol/L" /></td>
                                     <td className="px-1 py-1"><input type="number" step="any" className={cell} value={d.refLow ?? ''} onChange={(e) => setD(i, { refLow: num(e.target.value) })} /></td>
                                     <td className="px-1 py-1"><input type="number" step="any" className={cell} value={d.refHigh ?? ''} onChange={(e) => setD(i, { refHigh: num(e.target.value) })} /></td>
-                                    <td className="px-1 py-1"><select className={cell} value={d.status ?? 'final'} onChange={(e) => setD(i, { status: e.target.value as 'final' | 'preliminary' })}><option value="final">final</option><option value="preliminary">preliminary</option></select></td>
+                                    <td className="px-1 py-1">
+                                        {canVerify ? (
+                                            <select className={cell} value={d.status ?? 'final'} onChange={(e) => setD(i, { status: e.target.value as 'final' | 'preliminary' })}><option value="final">final</option><option value="preliminary">preliminary</option></select>
+                                        ) : (
+                                            <span className="text-[10px] text-gray-500" title="A technician's entries are always preliminary until a physician verifies them">preliminary</span>
+                                        )}
+                                    </td>
                                     <td className="px-1 py-1"><button type="button" className="text-gray-400 hover:text-red-600" onClick={() => setDraft((p) => p.filter((_, idx) => idx !== i))}>×</button></td>
                                 </tr>
                             ))}
@@ -168,7 +244,7 @@ export function LabOrderResultsPanel({ orderId, orderStatus, labTests, accession
             ) : (
                 <div className="mt-2 overflow-x-auto">
                     <table className="min-w-full text-left text-xs">
-                        <thead className="text-[10px] uppercase tracking-wide text-gray-500"><tr><th className="px-1 py-1">Test</th><th className="px-1 py-1">Result</th><th className="px-1 py-1">Ref range</th><th className="px-1 py-1">Flag</th><th className="px-1 py-1">Resulted</th><th className="px-1 py-1">Ack</th></tr></thead>
+                        <thead className="text-[10px] uppercase tracking-wide text-gray-500"><tr><th className="px-1 py-1">Test</th><th className="px-1 py-1">Result</th><th className="px-1 py-1">Ref range</th><th className="px-1 py-1">Flag</th><th className="px-1 py-1">Status</th><th className="px-1 py-1">Resulted</th><th className="px-1 py-1">Ack / Verify</th></tr></thead>
                         <tbody>
                             {results.map((r) => (
                                 <tr key={r.id} className={`border-t border-white-light dark:border-[#191e3a] ${r.isCritical && !r.acknowledgedAt ? 'bg-red-50/70 dark:bg-red-950/20' : ''}`}>
@@ -176,13 +252,26 @@ export function LabOrderResultsPanel({ orderId, orderStatus, labTests, accession
                                     <td className="px-1 py-1.5 font-semibold">{r.value} {r.unit}</td>
                                     <td className="px-1 py-1.5 text-gray-500">{r.referenceRange || '—'}</td>
                                     <td className="px-1 py-1.5"><span className={`inline-flex rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${flagClass(r.abnormalFlag, r.isCritical)}`}>{r.isCritical ? 'CRITICAL · ' : ''}{flagLabel(r.abnormalFlag)}</span></td>
+                                    <td className="px-1 py-1.5">
+                                        <span className={`inline-flex rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${r.status === 'preliminary' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'}`}>
+                                            {r.status === 'preliminary' ? 'Preliminary' : r.status === 'corrected' ? 'Corrected' : 'Final'}
+                                        </span>
+                                    </td>
                                     <td className="px-1 py-1.5 text-gray-500">{r.resultedAt ? new Date(r.resultedAt).toLocaleString() : ''}{r.resultedByName ? ` · ${r.resultedByName}` : ''}</td>
                                     <td className="px-1 py-1.5">
-                                        {r.isCritical ? (
-                                            r.acknowledgedAt ? <span className="text-emerald-700" title={r.acknowledgedAt}><FaCheck className="inline h-3 w-3" /> {r.acknowledgedByName ?? 'acknowledged'}</span>
-                                            : canAcknowledge ? <button type="button" className="btn btn-sm btn-danger py-0.5" onClick={() => setAckTarget(r)}>Acknowledge</button>
-                                            : <span className="text-red-700">unacknowledged</span>
-                                        ) : '—'}
+                                        <div className="flex flex-wrap items-center gap-1">
+                                            {r.isCritical ? (
+                                                r.acknowledgedAt ? <span className="text-emerald-700" title={r.acknowledgedAt}><FaCheck className="inline h-3 w-3" /> {r.acknowledgedByName ?? 'acknowledged'}</span>
+                                                : canAcknowledge ? <button type="button" className="btn btn-sm btn-danger py-0.5" onClick={() => setAckTarget(r)}>Acknowledge</button>
+                                                : <span className="text-red-700">unacknowledged</span>
+                                            ) : null}
+                                            {r.status === 'preliminary' && canVerify ? (
+                                                <button type="button" disabled={verifyingId === r.id} className="btn btn-sm btn-outline-success py-0.5" onClick={() => void verify(r)}>
+                                                    <FaStamp className="mr-1 h-3 w-3" /> {verifyingId === r.id ? 'Verifying…' : 'Verify'}
+                                                </button>
+                                            ) : null}
+                                            {!r.isCritical && r.status !== 'preliminary' ? '—' : null}
+                                        </div>
                                     </td>
                                 </tr>
                             ))}

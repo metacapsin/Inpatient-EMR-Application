@@ -39,6 +39,7 @@ const EVSQueuePage = lazy(() => import('../pages/operations/EVSQueuePage'));
 const LabWorklistPage = lazy(() => import('../pages/lab/LabWorklistPage'));
 const ImagingWorklistPage = lazy(() => import('../pages/imaging/ImagingWorklistPage'));
 const ProviderWorklistPage = lazy(() => import('../pages/worklist/ProviderWorklistPage'));
+const ResultsInboxPage = lazy(() => import('../pages/worklist/ResultsInboxPage'));
 const NursingWorklistPage = lazy(() => import('../pages/worklist/NursingWorklistPage'));
 const PharmacyQueuePage = lazy(() => import('../pages/pharmacy/PharmacyQueuePage'));
 const HimQueuePage = lazy(() => import('../pages/him/HimQueuePage'));
@@ -292,6 +293,12 @@ const routes = [
     {
         path: '/app/worklist/nursing',
         element: guard(<NursingWorklistPage />, 'mar.administer'),
+        layout: 'default' as const,
+    },
+    {
+        // Phase C: linked from the provider/nursing worklist's "results to review" tile.
+        path: '/app/worklist/results',
+        element: guard(<ResultsInboxPage />, 'labs.result.view'),
         layout: 'default' as const,
     },
     {

@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
-import { badRequest, h, notFound, ok, created, parse } from '../lib/http.js';
+import { h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { documentScopeForRole, BILLING_DOCUMENT_TYPE_PATTERNS } from '../lib/permissions.js';
 import { assertLabTransition } from './labs.js';
-import { ALLOWED_DOCUMENT_MIME_TYPES, matchesMagicBytes } from '../lib/documentSecurity.js';
+import { insertPatientDocument } from '../lib/documentUpload.js';
 import { resolveLabTestCodes } from '../lib/labCatalog.js';
 
 // Patient record lists: documents, allergies, immunizations, history, lab orders, lab results.
@@ -97,30 +97,11 @@ recordsRouter.post('/Patient/uploadDocument', docUploaders, h(async (req, res) =
         req.body,
     );
     await assertPatient(req, b.patientId);
-    let content = null;
-    let mime = b.mimeType;
-    if (b.contentBase64) {
-        const m = /^data:([\w.+-]+\/[\w.+-]+);base64,(.*)$/s.exec(b.contentBase64);
-        const raw = m ? m[2] : b.contentBase64;
-        // SEC-18: a data: URL's own mime prefix is what actually ends up stored — resolve it first,
-        // then validate *that* value (not the caller's separate `mimeType` field), so the allowlist
-        // and magic-bytes checks below can't be bypassed by declaring one type and uploading another.
-        if (m) mime = m[1];
-        if (!/^[A-Za-z0-9+/=\s]+$/.test(raw)) throw badRequest('contentBase64 is not valid base64');
-        content = Buffer.from(raw, 'base64');
-        if (!ALLOWED_DOCUMENT_MIME_TYPES.has(mime)) {
-            throw badRequest(`Unsupported document type '${mime}'. Allowed: ${[...ALLOWED_DOCUMENT_MIME_TYPES].join(', ')}`);
-        }
-        if (!matchesMagicBytes(mime, content)) {
-            throw badRequest(`File content doesn't look like a valid ${mime} file`);
-        }
-    }
-    const r = await query(
-        `INSERT INTO patient_documents (tenant_id, patient_id, name, document_type, notes, mime_type, content, document_date, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8::date, CURRENT_DATE),$9) RETURNING id`,
-        [req.user.tenantId, b.patientId, b.name, b.documentType || null, b.notes || null, mime, content, b.documentDate ?? null, req.user.id],
-    );
-    const d = (await query(`SELECT ${DOC_COLS} FROM patient_documents WHERE id = $1`, [r.rows[0].id])).rows[0];
+    const doc = await insertPatientDocument({ query }, {
+        tenantId: req.user.tenantId, patientId: b.patientId, name: b.name, documentType: b.documentType,
+        notes: b.notes, mimeType: b.mimeType, contentBase64: b.contentBase64, documentDate: b.documentDate, createdBy: req.user.id,
+    });
+    const d = (await query(`SELECT ${DOC_COLS} FROM patient_documents WHERE id = $1`, [doc.id])).rows[0];
     created(res, docOut(d));
 }));
 

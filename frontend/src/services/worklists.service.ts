@@ -6,7 +6,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import api from './api';
 import { getApiErrorMessage } from '../lib/httpError';
-import type { FrontDeskRow, HimQueueRow, ImagingWorklistRow, LabWorklistRow, NursingWorklistPayload, PharmacyQueueRow, ProviderWorklistRow, UnitOverviewPayload, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
+import type { FrontDeskRow, HimQueueRow, ImagingWorklistRow, LabWorklistRow, NursingWorklistPayload, PharmacyQueueRow, ProviderWorklistRow, ResultsInboxRow, UnitOverviewPayload, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
 
 type Envelope<T> = { status: string; message?: string; data?: T };
 
@@ -41,6 +41,10 @@ export async function getLabWorklist(status?: string): Promise<WorklistPayload<L
 
 export async function getImagingWorklist(status?: string): Promise<WorklistPayload<ImagingWorklistRow>> {
     return normalize(await get<WorklistPayload<ImagingWorklistRow>>('/api/worklists/imaging', { status }));
+}
+
+export async function getResultsInbox(tab?: string, unit?: string): Promise<WorklistPayload<ResultsInboxRow>> {
+    return normalize(await get<WorklistPayload<ResultsInboxRow>>('/api/worklists/results', { tab, unit }));
 }
 
 export async function getProviderWorklist(tab?: string): Promise<WorklistPayload<ProviderWorklistRow>> {

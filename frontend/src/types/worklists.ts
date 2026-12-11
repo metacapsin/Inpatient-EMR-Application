@@ -49,6 +49,22 @@ export interface LabWorklistRow extends WorklistRowBase {
     collectedAt: string | null;
     resultedAt: string | null;
     criticalOpen: number;
+    preliminaryOpen: number;
+}
+
+/** Phase C: GET /api/worklists/results?tab=critical|final|reviewed */
+export interface ResultsInboxRow extends WorklistRowBase {
+    type: 'lab' | 'imaging';
+    testName: string;
+    value: string;
+    unit: string;
+    status: 'preliminary' | 'final' | 'corrected';
+    isCritical: boolean;
+    acknowledgedAt: string | null;
+    reviewedAt: string | null;
+    labOrderId: string | null;
+    accessionNumber: string | null;
+    resultedAt: string | null;
 }
 
 export interface ImagingWorklistRow extends WorklistRowBase {

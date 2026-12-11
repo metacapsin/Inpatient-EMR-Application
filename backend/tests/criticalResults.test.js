@@ -300,8 +300,12 @@ test('portal release hold: preliminary and unacknowledged-critical lab results a
     const search1 = await call('GET', `/fhir/Observation?patient=${patient.id}&category=laboratory`, { token: smartToken });
     assert.equal(search1.body.total, 0, JSON.stringify(search1.body));
 
-    // Acknowledge the critical and finalize the preliminary — both should now release.
+    // Acknowledge the critical and finalize the preliminary — both should now release. Phase C: the
+    // critical result was entered by a lab tech, so it is also still `preliminary` and needs its own
+    // verify in addition to the acknowledgement (two independent holds — critical and preliminary —
+    // both apply to it).
     await call('POST', `/lab-results/${critId}/acknowledge`, { token: md.token, body: { readBackValue: '2.4' } });
+    await call('POST', `/lab-results/${critId}/verify`, { token: md.token });
     await call('PUT', `/lab-orders/${orderId}/results/${prelimId}`, { token: lt.token, body: { status: 'final' } });
 
     assert.equal((await call('GET', `/fhir/Observation/lab-${critId}`, { token: smartToken })).status, 200);

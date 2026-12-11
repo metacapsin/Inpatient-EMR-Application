@@ -1,9 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
-import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
+import { badRequest, conflict, forbidden, h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
+import { roleHas } from '../lib/permissions.js';
 import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
+import { notify } from '../lib/notifications.js';
+import { insertPatientDocument } from '../lib/documentUpload.js';
 
 /**
  * Lab orders #20 — specimen collection, structured results, critical values, acknowledgement.
@@ -15,9 +18,21 @@ export const labsRouter = Router();
 // enters/corrects results; physician, nurse, pharmacist, lab_tech, quality (and admin) read; only a
 // physician or nurse acknowledges a critical value (SEC-17: admin is excluded by the map).
 const collectors = requirePermission('labs.collect');
-const resulters = requirePermission('labs.result.enter');
+// Phase C: a caller holding `labs.result.verify` (physician) may also post results directly —
+// §2's status rule (below) is what actually decides preliminary vs. final, not this gate.
+const resulters = requirePermission('labs.result.enter', 'labs.result.verify');
 const readers = requirePermission('labs.result.view');
 const acknowledgers = requirePermission('labs.critical.acknowledge');
+const uploaders = requirePermission('labs.result.upload');
+const verifiers = requirePermission('labs.result.verify');
+// Reviewing (clearing a non-critical final from the results inbox) is a clinical act, not merely a
+// read — restricted to the roles that actually act on lab results, not every `labs.result.view`
+// holder (quality, admin, HIM-adjacent roles would otherwise qualify).
+const REVIEW_ROLES = ['physician', 'nurse', 'charge_nurse', 'pharmacist'];
+const reviewers = requirePermission('labs.result.view');
+function assertReviewerRole(req) {
+    if (!REVIEW_ROLES.includes(req.user.role)) throw forbidden('You do not have permission to perform this action');
+}
 const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? null);
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 
@@ -57,13 +72,20 @@ export const labResultOut = (r) => ({
     acknowledgedBy: r.acknowledged_by,
     acknowledgedByName: r.acknowledged_by_name ?? null,
     acknowledgedAt: iso(r.acknowledged_at),
+    verifiedBy: r.verified_by ?? null,
+    verifiedByName: r.verified_by_name ?? null,
+    verifiedAt: iso(r.verified_at),
+    reviewedBy: r.reviewed_by ?? null,
+    reviewedAt: iso(r.reviewed_at),
     readBackValue: r.read_back_value ?? '',
     escalatedAt: iso(r.escalated_at),
     comment: r.comment ?? '',
     ...(r.patient_name ? { patientName: r.patient_name, mrn: r.mrn, locationLabel: [r.ward_name, r.room_number, r.bed_label].filter(Boolean).join(' / ') || '', orderStatus: r.order_status, accessionNumber: r.accession_number } : {}),
 });
-const RESULT_SELECT = `SELECT lr.*, ru.first_name || ' ' || ru.last_name AS resulted_by_name, au.first_name || ' ' || au.last_name AS acknowledged_by_name
-                       FROM lab_results lr LEFT JOIN users ru ON ru.id = lr.resulted_by LEFT JOIN users au ON au.id = lr.acknowledged_by`;
+const RESULT_SELECT = `SELECT lr.*, ru.first_name || ' ' || ru.last_name AS resulted_by_name, au.first_name || ' ' || au.last_name AS acknowledged_by_name,
+                               vu.first_name || ' ' || vu.last_name AS verified_by_name
+                       FROM lab_results lr LEFT JOIN users ru ON ru.id = lr.resulted_by LEFT JOIN users au ON au.id = lr.acknowledged_by
+                                           LEFT JOIN users vu ON vu.id = lr.verified_by`;
 
 async function loadOrder(db, req, id) {
     const r = await db.query('SELECT * FROM lab_orders WHERE id = $1 AND tenant_id = $2', [id, req.user.tenantId]);
@@ -146,6 +168,26 @@ async function notifyCritical(db, req, order, results) {
     }
 }
 
+// SAF-25 / Phase C: a lab order reaches 'Resulted' once every ordered test has a final/corrected
+// result — matched by stable catalog code when both the ordered test and the result carry one,
+// falling back to the lowercased-name match otherwise. Shared by result entry and by verify (a
+// technician can only ever post 'preliminary', so without this a tech-only order could never leave
+// 'In Progress' — verifying its last preliminary result is what actually finishes it).
+async function recomputeOrderStatus(db, order) {
+    const finalResults = (await db.query(`SELECT DISTINCT test_code, lower(test_name) AS name FROM lab_results WHERE lab_order_id = $1 AND status IN ('final','corrected')`, [order.id])).rows;
+    const finalCodes = new Set(finalResults.map((r) => r.test_code).filter(Boolean));
+    const finalNames = new Set(finalResults.map((r) => r.name));
+    const allDone = order.lab_tests.length > 0 && order.lab_tests.every((t) => {
+        if (t.code && finalCodes.has(t.code)) return true;
+        const name = String(t.name ?? '').toLowerCase();
+        return Boolean(name) && finalNames.has(name);
+    });
+    const next = allDone ? 'Resulted' : 'In Progress';
+    const upd = (await db.query(`UPDATE lab_orders SET order_status = $1, resulted_at = CASE WHEN $1 = 'Resulted' THEN now() ELSE resulted_at END, updated_at = now() WHERE id = $2 RETURNING *`, [next, order.id])).rows[0];
+    await db.query(`UPDATE orders SET status = CASE WHEN $1 = 'Resulted' THEN 'completed' ELSE status END WHERE ref_table = 'lab_orders' AND ref_id = $2`, [next, order.id]);
+    return upd;
+}
+
 /** Next accession number, race-safe via the per-tenant counter row lock. */
 async function nextAccession(db, tenantId) {
     const n = (await db.query(
@@ -203,6 +245,10 @@ const resultBody = z.object({
 labsRouter.post('/lab-orders/:id/results', resulters, h(async (req, res) => {
     const b = parse(z.object({ results: z.array(resultBody).min(1).max(100) }), req.body);
     for (const r of b.results) if (r.valueNum === null && !r.valueText) throw badRequest(`${r.testName}: a numeric or text value is required`);
+    // Phase C §2: a caller without `labs.result.verify` (a technician) can never post a result
+    // straight to 'final' — it lands 'preliminary' regardless of what the body asked for. A caller
+    // who holds `labs.result.verify` (physician, i.e. pathologist) may post directly as final.
+    const canVerify = roleHas(req.user.role, 'labs.result.verify');
     const out = await withTx(async (db) => {
         const o = await loadOrder(db, req, req.params.id);
         if (['Resulted', 'Cancelled'].includes(o.order_status)) throw conflict(`Results cannot be added to a '${o.order_status}' order`);
@@ -210,26 +256,14 @@ labsRouter.post('/lab-orders/:id/results', resulters, h(async (req, res) => {
         const inserted = [];
         for (const r of b.results) {
             const flags = computeFlags({ valueNum: r.valueNum, refLow: r.refLow, refHigh: r.refHigh, abnormalFlag: r.abnormalFlag ?? null, isCritical: r.isCritical ?? undefined, testCode: r.testCode, testName: r.testName });
+            const status = canVerify ? r.status : 'preliminary';
             inserted.push((await db.query(
                 `INSERT INTO lab_results (tenant_id, lab_order_id, patient_id, test_code, test_name, loinc_code, value_num, value_text, unit, ref_low, ref_high, abnormal_flag, is_critical, status, resulted_at, resulted_by, comment)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,COALESCE($15::timestamptz, now()),$16,$17) RETURNING *`,
-                [req.user.tenantId, o.id, o.patient_id, r.testCode ?? null, r.testName, r.loincCode ?? null, r.valueNum, r.valueText ?? null, r.unit ?? null, r.refLow, r.refHigh, flags.abnormalFlag, flags.isCritical, r.status, r.resultedAt ?? null, req.user.id, r.comment ?? null],
+                [req.user.tenantId, o.id, o.patient_id, r.testCode ?? null, r.testName, r.loincCode ?? null, r.valueNum, r.valueText ?? null, r.unit ?? null, r.refLow, r.refHigh, flags.abnormalFlag, flags.isCritical, status, r.resultedAt ?? null, req.user.id, r.comment ?? null],
             )).rows[0]);
         }
-        // SAF-25: matched by stable catalog code when the ordered test and a final result both carry
-        // one — falling back to the lowercased-name match for anything not in the catalog, exactly as
-        // before. Resulted once every ordered test is accounted for this way; otherwise In Progress.
-        const finalResults = (await db.query(`SELECT DISTINCT test_code, lower(test_name) AS name FROM lab_results WHERE lab_order_id = $1 AND status IN ('final','corrected')`, [o.id])).rows;
-        const finalCodes = new Set(finalResults.map((r) => r.test_code).filter(Boolean));
-        const finalNames = new Set(finalResults.map((r) => r.name));
-        const allDone = o.lab_tests.length > 0 && o.lab_tests.every((t) => {
-            if (t.code && finalCodes.has(t.code)) return true;
-            const name = String(t.name ?? '').toLowerCase();
-            return Boolean(name) && finalNames.has(name);
-        });
-        const next = allDone ? 'Resulted' : 'In Progress';
-        const upd = (await db.query(`UPDATE lab_orders SET order_status = $1, resulted_at = CASE WHEN $1 = 'Resulted' THEN now() ELSE resulted_at END, updated_at = now() WHERE id = $2 RETURNING *`, [next, o.id])).rows[0];
-        await db.query(`UPDATE orders SET status = CASE WHEN $1 = 'Resulted' THEN 'completed' ELSE status END WHERE ref_table = 'lab_orders' AND ref_id = $2`, [next, o.id]);
+        const upd = await recomputeOrderStatus(db, o);
         const criticals = inserted.filter((r) => r.is_critical);
         if (criticals.length) await notifyCritical(db, req, o, criticals);
         return { order: upd, inserted };
@@ -244,9 +278,14 @@ labsRouter.get('/lab-orders/:id/results', readers, h(async (req, res) => {
     ok(res, r.rows.map(labResultOut));
 }));
 
-// GET /lab-results/by-patient/:patientId
+// GET /lab-results/by-patient/:patientId — the chart Labs tab (reviewer view). Phase C §2: hidden
+// from this list until verified, unless the caller is a technician/pathologist who can see their own
+// unverified work (same lane as the technician's Lab Orders tab, which reads the per-order endpoint
+// above and is deliberately unfiltered).
 labsRouter.get('/lab-results/by-patient/:patientId', readers, h(async (req, res) => {
-    const r = await query(`${RESULT_SELECT} JOIN lab_orders lo ON lo.id = lr.lab_order_id WHERE lr.tenant_id = $1 AND lr.patient_id = $2 ORDER BY lr.resulted_at DESC, lr.test_name LIMIT 500`, [req.user.tenantId, req.params.patientId]);
+    const canSeePreliminary = roleHas(req.user.role, 'labs.result.enter') || roleHas(req.user.role, 'labs.result.verify');
+    const statusFilter = canSeePreliminary ? '' : ` AND lr.status IN ('final','corrected')`;
+    const r = await query(`${RESULT_SELECT} JOIN lab_orders lo ON lo.id = lr.lab_order_id WHERE lr.tenant_id = $1 AND lr.patient_id = $2${statusFilter} ORDER BY lr.resulted_at DESC, lr.test_name LIMIT 500`, [req.user.tenantId, req.params.patientId]);
     ok(res, r.rows.map(labResultOut));
 }));
 
@@ -325,5 +364,132 @@ labsRouter.post('/lab-results/:rid/acknowledge', acknowledgers, h(async (req, re
         [req.user.id, b.readBackValue, req.params.rid, req.user.tenantId],
     );
     if (!r.rowCount) throw conflict('Result is already acknowledged');
+    ok(res, labResultOut(r.rows[0]));
+}));
+
+// ================================================================= Phase C: attachments, verify, review
+const attachmentOut = (a) => ({
+    id: a.id,
+    _id: a.id,
+    labOrderId: a.lab_order_id,
+    labResultId: a.lab_result_id,
+    documentId: a.document_id,
+    name: a.name,
+    mimeType: a.mime_type,
+    uploadedBy: a.uploaded_by,
+    uploadedAt: iso(a.created_at),
+    downloadUrl: `/lab-orders/${a.lab_order_id}/attachments/${a.id}/download`,
+});
+
+const attachmentBody = z.object({
+    name: z.string().trim().min(1).max(200),
+    mimeType: z.string().trim().max(100).regex(/^[\w.+-]+\/[\w.+-]+$/, 'Invalid mime type').default('application/octet-stream'),
+    contentBase64: z.string().max(2_000_000),
+    labResultId: z.string().optional().nullable(),
+    notes: z.string().trim().max(2000).optional().nullable(),
+});
+
+// POST /lab-orders/:id/attachments — the report file for a lab order (or one specific result),
+// stored as a `patient_documents` row (Phase C §2: attachments are documents, no second file store).
+labsRouter.post('/lab-orders/:id/attachments', uploaders, h(async (req, res) => {
+    const b = parse(attachmentBody, req.body);
+    const out = await withTx(async (db) => {
+        const o = await loadOrder(db, req, req.params.id);
+        if (b.labResultId) {
+            const r = await db.query('SELECT 1 FROM lab_results WHERE id = $1 AND lab_order_id = $2', [b.labResultId, o.id]);
+            if (!r.rowCount) throw notFound('Lab result not found on this order');
+        }
+        const doc = await insertPatientDocument(db, {
+            tenantId: req.user.tenantId, patientId: o.patient_id, name: b.name, documentType: 'lab_report',
+            notes: b.notes, mimeType: b.mimeType, contentBase64: b.contentBase64, createdBy: req.user.id,
+        });
+        const a = (await db.query(
+            `INSERT INTO lab_result_attachments (tenant_id, lab_order_id, lab_result_id, document_id, uploaded_by)
+             VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+            [req.user.tenantId, o.id, b.labResultId ?? null, doc.id, req.user.id],
+        )).rows[0];
+        return { ...a, name: doc.name, mime_type: doc.mime_type };
+    });
+    created(res, attachmentOut(out));
+}));
+
+// GET /lab-orders/:id/attachments
+labsRouter.get('/lab-orders/:id/attachments', readers, h(async (req, res) => {
+    await loadOrder({ query }, req, req.params.id);
+    const r = await query(
+        `SELECT la.*, d.name, d.mime_type FROM lab_result_attachments la JOIN patient_documents d ON d.id = la.document_id
+         WHERE la.tenant_id = $1 AND la.lab_order_id = $2 AND d.deleted_at IS NULL ORDER BY la.created_at DESC`,
+        [req.user.tenantId, req.params.id],
+    );
+    ok(res, r.rows.map(attachmentOut));
+}));
+
+// GET /lab-orders/:id/attachments/:attachmentId/download — gated by `labs.result.view` rather than
+// the generic `documents.view` so a lab technician can retrieve a report they (or a colleague)
+// uploaded without also holding the general document-folder permission.
+labsRouter.get('/lab-orders/:id/attachments/:attachmentId/download', readers, h(async (req, res) => {
+    const r = await query(
+        `SELECT d.name, d.mime_type, d.content FROM lab_result_attachments la JOIN patient_documents d ON d.id = la.document_id
+         WHERE la.id = $1 AND la.lab_order_id = $2 AND la.tenant_id = $3 AND d.deleted_at IS NULL`,
+        [req.params.attachmentId, req.params.id, req.user.tenantId],
+    );
+    if (!r.rowCount) throw notFound('Attachment not found');
+    const d = r.rows[0];
+    res.set({ 'Content-Type': d.mime_type, 'Content-Disposition': `attachment; filename="${d.name.replace(/[^\w.\- ]/g, '_')}"`, 'X-Content-Type-Options': 'nosniff' });
+    res.send(d.content);
+}));
+
+// POST /lab-results/:rid/verify — preliminary -> final, the pathologist/physician sign-off (Phase C
+// §2). Criticals already notify immediately on entry (notifyCritical, above); verification is the
+// separate, non-urgent "this result is now reviewable" signal.
+labsRouter.post('/lab-results/:rid/verify', verifiers, h(async (req, res) => {
+    const out = await withTx(async (db) => {
+        const existing = (await db.query('SELECT * FROM lab_results WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [req.params.rid, req.user.tenantId])).rows[0];
+        if (!existing) throw notFound('Lab result not found');
+        if (existing.status !== 'preliminary') throw conflict(`Result is already '${existing.status}'`);
+        const r = (await db.query(
+            `UPDATE lab_results SET status = 'final', verified_by = $1, verified_at = now() WHERE id = $2 AND status = 'preliminary' RETURNING *`,
+            [req.user.id, req.params.rid],
+        )).rows[0];
+        let order = (await db.query('SELECT * FROM lab_orders WHERE id = $1', [r.lab_order_id])).rows[0];
+        // A technician can only ever post 'preliminary' — verifying the last preliminary result on an
+        // order is what actually moves it to 'Resulted' (recomputeOrderStatus, shared with result entry).
+        order = await recomputeOrderStatus(db, order);
+        const encounter = order.encounter_id
+            ? (await db.query('SELECT attending_physician_id FROM encounters WHERE id = $1', [order.encounter_id])).rows[0]
+            : null;
+        // Ordering clinician + attending only — not the full critical fan-out (assigned nurse, charge
+        // nurse) that `resolveCriticalNotifyTargets` adds for a true critical value.
+        const targets = [order.created_by, encounter?.attending_physician_id].filter(Boolean);
+        if (targets.length) {
+            await notify(db, {
+                tenantId: req.user.tenantId,
+                userIds: targets,
+                type: 'lab', action: 'result_final',
+                message: `${r.test_name} result is final and ready to review`,
+                metadata: { labOrderId: order.id, labResultId: r.id, patientId: order.patient_id, link: `/app/worklist/results` },
+                createdBy: req.user.id,
+            });
+        }
+        return r;
+    });
+    ok(res, labResultOut(out));
+}));
+
+// POST /lab-results/:rid/review — clears a non-critical final from the results inbox (criticals keep
+// using /acknowledge, which requires the read-back confirmation).
+labsRouter.post('/lab-results/:rid/review', reviewers, h(async (req, res) => {
+    assertReviewerRole(req);
+    const existing = await query('SELECT * FROM lab_results WHERE id = $1 AND tenant_id = $2', [req.params.rid, req.user.tenantId]);
+    if (!existing.rowCount) throw notFound('Lab result not found');
+    const row = existing.rows[0];
+    if (!['final', 'corrected'].includes(row.status)) throw conflict('Only a final or corrected result can be marked reviewed');
+    if (row.is_critical) throw conflict('Critical results are cleared by acknowledging them, not reviewing them');
+    if (row.reviewed_at) throw conflict('Result is already reviewed');
+    const r = await query(
+        `UPDATE lab_results SET reviewed_by = $1, reviewed_at = now() WHERE id = $2 AND tenant_id = $3 AND reviewed_at IS NULL RETURNING *`,
+        [req.user.id, req.params.rid, req.user.tenantId],
+    );
+    if (!r.rowCount) throw conflict('Result is already reviewed');
     ok(res, labResultOut(r.rows[0]));
 }));

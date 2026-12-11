@@ -2054,11 +2054,21 @@ test('lab orders: collect → results (abnormal + critical flags, notification) 
     assert.equal((await call('POST', `/lab-results/${k.id}/acknowledge`, { token: md.token, body: { readBackValue: '2.4' } })).status, 409);
     assert.equal((await call('GET', '/lab-results/critical', { token: md.token })).body.data.length, 0);
 
-    // Remaining ordered test resulted → order Resulted; ledger row completed.
+    // Remaining ordered test resulted — still preliminary (Phase C: a lab tech can never post
+    // straight to final) — the order only reaches Resulted once a physician verifies every
+    // preliminary result on it.
     const r2 = await call('POST', `/lab-orders/${order.id}/results`, { token: lt.token, body: { results: [{ testName: 'Magnesium', valueNum: 2.6, unit: 'mg/dL', refLow: 1.7, refHigh: 2.2 }] } });
-    assert.equal(r2.body.data.orderStatus, 'Resulted');
+    assert.equal(r2.body.data.orderStatus, 'In Progress', 'both results are still preliminary');
+    assert.equal(r2.body.data.results[0].status, 'preliminary');
     assert.equal(r2.body.data.results[0].abnormalFlag, 'H');
     assert.equal(r2.body.data.results[0].isCritical, false);
+    assert.equal((await call('POST', `/lab-results/${k.id}/verify`, { token: rn.token })).status, 403, 'nurse cannot verify');
+    assert.equal((await call('POST', `/lab-results/${k.id}/verify`, { token: md.token })).status, 200);
+    const verifiedMg = await call('POST', `/lab-results/${r2.body.data.results[0].id}/verify`, { token: md.token });
+    assert.equal(verifiedMg.status, 200);
+    assert.equal(verifiedMg.body.data.verifiedBy, md.id);
+    const resultedOrder = (await call('GET', `/lab-orders/${order.id}`, { token: tk })).body.data;
+    assert.equal(resultedOrder.orderStatus, 'Resulted', 'every ordered test now has a final result');
     const ledger = await pool.query(`SELECT status FROM orders WHERE ref_table = 'lab_orders' AND ref_id = $1`, [order.id]);
     assert.equal(ledger.rows[0].status, 'completed');
     assert.equal((await call('POST', `/lab-orders/${order.id}/results`, { token: lt.token, body: { results: [{ testName: 'X', valueNum: 1 }] } })).status, 409, 'no results on a Resulted order');
@@ -2070,8 +2080,11 @@ test('lab orders: collect → results (abnormal + critical flags, notification) 
     assert.equal(corr.body.data.status, 'corrected');
     assert.equal(corr.body.data.abnormalFlag, 'L');
     assert.match(corr.body.data.comment, /previous value 2.4 mmol\/L/);
+    // Phase C: the chart Labs tab hides preliminary results from a caller without enter/verify — the
+    // Sodium result (entered but never verified) stays hidden from the admin here; the per-order
+    // technician view a few lines below is deliberately unfiltered.
     const all = (await call('GET', `/lab-results/by-patient/${patient.id}`, { token: tk })).body.data;
-    assert.equal(all.length, 3);
+    assert.equal(all.length, 2, 'K (corrected) and Magnesium (verified) are visible; Sodium is still preliminary');
     assert.equal((await call('GET', `/lab-orders/${order.id}/results`, { token: tk })).body.data.length, 3);
     const listed = (await call('GET', `/lab-orders/by-patient/${patient.id}`, { token: tk })).body.data.orders[0];
     assert.equal(listed.resultCount, 3);

@@ -65,6 +65,7 @@ test('SAF-25: lab test catalog resolves code+specimen, multi-specimen collection
     const t = await newTenant('labcat');
     const rn = await addUser(t, 'labcatrn', 'nurse');
     const lt = await addUser(t, 'labcatlt', 'lab_tech'); // Phase A: result entry is lab_tech work
+    const md = await addUser(t, 'labcatmd', 'physician'); // Phase C: verification is physician work
     const { patient } = await admitPatient(t.token, 'Labcat');
 
     const create = await call('POST', '/lab-orders', {
@@ -117,10 +118,15 @@ test('SAF-25: lab test catalog resolves code+specimen, multi-specimen collection
         token: lt.token,
         body: { results: [{ testName: 'Zinc', valueNum: 90, unit: 'mcg/dL' }] },
     });
-    assert.equal(r3.body.data.orderStatus, 'Resulted', 'every ordered test now has a final result');
+    // Phase C: a lab tech's entries are preliminary, so the order stays In Progress until every one
+    // of them is verified — only then does it reach Resulted.
+    assert.equal(r3.body.data.orderStatus, 'In Progress', 'all three are still preliminary');
+    for (const r of [r1, r2, r3]) {
+        assert.equal((await call('POST', `/lab-results/${r.body.data.results[0].id}/verify`, { token: md.token })).status, 200);
+    }
 
     const final = (await call('GET', `/lab-orders/${order.id}`, { token: rn.token })).body.data;
-    assert.equal(final.orderStatus, 'Resulted');
+    assert.equal(final.orderStatus, 'Resulted', 'every ordered test now has a final result');
 });
 
 test('SAF-26: code-event save-note persists a real signable chart note; generate-note preview does not', async () => {

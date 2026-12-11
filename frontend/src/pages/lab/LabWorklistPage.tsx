@@ -11,6 +11,7 @@ const STATUS_TABS = [
     { key: 'to_collect', label: 'To collect' },
     { key: 'in_progress', label: 'In progress' },
     { key: 'resulted_today', label: 'Resulted today' },
+    { key: 'awaiting_verify', label: 'Awaiting verify' },
     { key: 'all', label: 'All open' },
 ] as const;
 
@@ -73,11 +74,20 @@ export default function LabWorklistPage() {
             hideOnMobile: true,
             render: (r) => (r.criticalOpen > 0 ? <StatusChip value={`${r.criticalOpen} unacknowledged`} tone="danger" /> : <span className="text-emr-muted">—</span>),
         },
+        {
+            key: 'preliminaryOpen',
+            header: 'Awaiting verify',
+            hideOnMobile: true,
+            render: (r) => (r.preliminaryOpen > 0 ? <StatusChip value={`${r.preliminaryOpen} preliminary`} tone="warning" /> : <span className="text-emr-muted">—</span>),
+        },
     ];
 
     const rowActions = (r: LabWorklistRow): WorklistRowAction<LabWorklistRow>[] => {
         const to = chartLabOrders(r);
         if (!to) return [];
+        if (r.preliminaryOpen > 0) {
+            return [{ key: 'verify', label: 'Verify', to, icon: ListChecks, permission: 'labs.result.verify', tone: 'primary' }, { key: 'attach', label: 'Attach report', to, icon: FlaskConical, permission: 'labs.result.upload' }];
+        }
         if (r.status === 'Ordered') return [{ key: 'collect', label: 'Collect', to, icon: FlaskConical, permission: 'labs.collect', tone: 'primary' }];
         if (r.status === 'Collected' || r.status === 'In Progress') {
             return [{ key: 'result', label: 'Enter results', to, icon: ListChecks, permission: 'labs.result.enter', tone: 'primary' }];

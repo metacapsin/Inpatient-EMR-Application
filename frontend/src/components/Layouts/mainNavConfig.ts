@@ -83,6 +83,13 @@ export const CLINICAL_SUB_LINKS: readonly MainNavLink[] = [
         permission: 'discharge.view',
     },
     {
+        to: '/app/worklist/results',
+        label: 'Results Inbox',
+        title: 'Critical results to acknowledge, final results to review',
+        module: 'patients',
+        permission: 'labs.result.view',
+    },
+    {
         to: '/app/quality/infection-dashboard',
         label: 'Infection Analytics',
         title: 'HAI event summary and unit infection quality metrics',

@@ -17,8 +17,15 @@ interface LabRecord {
   isCritical?: boolean;
   acknowledgedAt?: string;
   comment?: string;
+  status?: 'preliminary' | 'final' | 'corrected';
   [key: string]: any;
 }
+
+const STATUS_PILL: Record<string, string> = {
+  preliminary: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
+  final: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200',
+  corrected: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200',
+};
 
 const Labs: React.FC = () => {
   const patientId = usePatientId();
@@ -54,6 +61,7 @@ const Labs: React.FC = () => {
     isCritical: r.isCritical,
     acknowledgedAt: r.acknowledgedAt,
     comment: r.comment,
+    status: r.status,
   });
 
   const updatePaginatedList = useCallback((data: LabRecord[], page: number) => {
@@ -178,6 +186,11 @@ const Labs: React.FC = () => {
                 </div>
 
                 <div className="flex gap-2">
+                  {lab.status ? (
+                    <span className={`inline-flex h-fit rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_PILL[lab.status] ?? ''}`}>
+                      {lab.status === 'preliminary' ? 'Preliminary' : lab.status === 'corrected' ? 'Corrected' : 'Final'}
+                    </span>
+                  ) : null}
                   <span className={`inline-flex h-fit rounded-full px-2 py-0.5 text-xs font-semibold ${flagClass(lab.abnormalFlag ?? 'N', lab.isCritical)}`}>
                     {lab.isCritical ? 'CRITICAL · ' : ''}{flagLabel(lab.abnormalFlag ?? 'N')}
                   </span>
