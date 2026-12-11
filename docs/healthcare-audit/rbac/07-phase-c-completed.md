@@ -1,6 +1,23 @@
 # RBAC Phase C: Completed Work (request → fulfil → review)
 
-Date: 2026-12-11. Implements `06-phase-c-plan.md` C0 through C6 on branch `feature/chart-notes-rbac-phase-b`, directly after Phase B (`05-phase-b-completed.md`, 2026-12-08). One commit per task: C0 `25c1fbf`, C1 `269f626`, C2 `009ef7f`, C3 `87f8929`, C4 `4f5aff3`, C5 `2a9d697`.
+Date: 2026-12-11. Implements `06-phase-c-plan.md` C0 through C6 on branch `feature/chart-notes-rbac-phase-b`, directly after Phase B (`05-phase-b-completed.md`, 2026-12-08). One commit per task: C0 `25c1fbf`, C1 `269f626`, C2 `009ef7f`, C3 `87f8929`, C4 `4f5aff3`, C5 `2a9d697`, C6 `4852f0b`. Followed by a hardening pass (`adffe6b`, same date) — see §Hardening pass below.
+
+## Hardening pass (2026-12-11, after C6)
+
+A full gap-finding review of the Phase C diff (7 independent angles: line-by-line scan, removed-behavior audit, cross-file trace, reuse, simplification, efficiency, altitude) surfaced real bugs, all fixed in commit `adffe6b` before this report's date:
+
+- **Critical alerts could silently reach nobody.** `notify()`'s `is_active` guard (added during the notifications consolidation, C5) combined with a pre-existing gap in `lib/criticalNotify.js` — `resolveCriticalNotifyTargets()`/`resolveChargeNurse()` never checked whether a staffing-resolved nurse or charge nurse was still active. A deactivated-but-still-assigned user would be the sole resolved target, `notify()` would silently drop the insert, and the caller's broadcast fallback never fired because the target list wasn't empty. Fixed by joining `users`/`is_active` into both resolution queries, so an inactive-only resolution now correctly returns null and the existing broadcast fallback takes over. This is the most severe finding — a SAF-06 life-safety path that could go quiet with no error logged. New regression test in `criticalResults.test.js`.
+- **A lab correction could leave an order stuck forever.** `PUT /lab-orders/:id/results/:rid` set `status='corrected'` without calling `recomputeOrderStatus()` — the same fix C1 added for `/results` and `/verify`, just not wired into this third write path. Now it is.
+- **A pharmacist could clear a lab result from the results inbox.** `REVIEW_ROLES` included `'pharmacist'`, contradicting the documented "pharmacist is read-only here" design in `worklists.js`. Removed; added a 403 test.
+- **The Results Inbox's "Mark reviewed" always failed on imaging rows.** Found independently by two review angles. Imaging has no `/review` endpoint in this phase; the button is now hidden for `type: 'imaging'` rows, and the chart link for those rows now points at Radiology instead of Lab Orders.
+- **The order dashboard never showed pharmacy verification status.** `toDashboardRow()` was the one order-row-shaper C4 missed; it now exposes `verificationStatus`/`rejectionReason` like every other order endpoint.
+- **A tenant-isolation gap (hardening, not exploitable today):** the verify endpoint's parent-order lookup had no `tenant_id` filter, unlike every other lookup in the file.
+- **Two UI races from a missing `await`:** the radiology finalize and report-upload busy flags cleared before their requests actually completed, letting a double-click send two requests.
+- **Cleanup:** the three attachment-download routes (lab, imaging, and the original generic one) had copy-pasted header/stream/404 logic, now a shared `sendPatientDocument()` in `lib/documentUpload.js`; `notify()`'s targeted path batched its per-recipient INSERTs into one `INSERT...SELECT unnest()`.
+
+Not fixed (judged lower-value for the time available): hand-duplicated reason/type label enums between backend and frontend (pharmacy reject reasons, record-request types) have no CI drift check the way permission keys do via `sync-permissions.mjs` — a future pass could extend that generator pattern to cover them.
+
+Backend 202/202 after the hardening pass (was 201/201), both lints clean, frontend `tsc`/`vitest`/`vite build` clean.
 
 ## Summary for stakeholders
 
