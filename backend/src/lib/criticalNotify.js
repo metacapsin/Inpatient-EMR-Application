@@ -63,9 +63,14 @@ export async function resolveCriticalNotifyTargets({ tenantId, patientId, orderi
             )
         ).rows[0];
         if (assignment) {
+            // The staffing assignment can outlive the nurse's account (role change, termination) —
+            // without this join a critical alert would resolve to a deactivated user and notify()
+            // would then silently insert nothing, with no role-based fallback (targets is non-empty).
             const nurses = await query(
-                `SELECT nurse_id FROM staffing_nurse_assignments WHERE assignment_id = $1 AND assigned_bed_ids ? $2`,
-                [assignment.id, location.bedId],
+                `SELECT sna.nurse_id FROM staffing_nurse_assignments sna
+                 JOIN users u ON u.id = sna.nurse_id AND u.tenant_id = $3 AND u.is_active
+                 WHERE sna.assignment_id = $1 AND sna.assigned_bed_ids ? $2`,
+                [assignment.id, location.bedId, tenantId],
             );
             for (const n of nurses.rows) targets.add(n.nurse_id);
         }
@@ -82,8 +87,12 @@ export async function resolveCriticalNotifyTargets({ tenantId, patientId, orderi
 export async function resolveChargeNurse({ tenantId, patientId }) {
     const location = await currentBedAndWard(tenantId, patientId);
     if (!location) return null;
+    // Same is_active gap as resolveCriticalNotifyTargets above — a deactivated charge nurse still on
+    // today's staffing assignment must not be returned as the escalation target.
     const r = await query(
-        `SELECT charge_nurse_id FROM staffing_assignments WHERE tenant_id = $1 AND ward_id = $2 AND assignment_date = CURRENT_DATE AND shift = $3`,
+        `SELECT sa.charge_nurse_id FROM staffing_assignments sa
+         JOIN users u ON u.id = sa.charge_nurse_id AND u.tenant_id = $1 AND u.is_active
+         WHERE sa.tenant_id = $1 AND sa.ward_id = $2 AND sa.assignment_date = CURRENT_DATE AND sa.shift = $3`,
         [tenantId, location.wardId, currentShift()],
     );
     return r.rows[0]?.charge_nurse_id ?? null;

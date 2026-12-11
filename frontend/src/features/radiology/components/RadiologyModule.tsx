@@ -147,13 +147,13 @@ export function RadiologyModule({ patientId, encounterIdProp }: RadiologyModuleP
                             onMarkCritical={(id, to) =>
                                 void markCritical(id, { criticalValue: true, criticalValueNotifiedTo: to })
                             }
-                            onUploadReport={(id, body) => void uploadReport(id, body)}
+                            onUploadReport={(id, body) => uploadReport(id, body)}
                         />
                     </div>
                 </TabPanel>
                 <TabPanel header={TAB_HEADERS[1]}>
                     <div className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col overflow-hidden">
-                        <ResultsReportsTab orders={orders} canFinalize={canFinalize} onFinalize={(id) => void finalize(id)} />
+                        <ResultsReportsTab orders={orders} canFinalize={canFinalize} onFinalize={(id) => finalize(id)} />
                     </div>
                 </TabPanel>
                 <TabPanel header={TAB_HEADERS[2]}>

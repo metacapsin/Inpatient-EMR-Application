@@ -24,14 +24,15 @@ export async function notify(db, { tenantId, userIds, roles, broadcastAll = fals
     const meta = JSON.stringify(metadata ?? {});
     const ids = [...new Set((userIds ?? []).filter(Boolean))];
     if (ids.length) {
-        for (const userId of ids) {
-            await db.query(
-                `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata, created_by)
-                 SELECT $1, $2, $3, $4, $5, $6::jsonb, $7
-                 WHERE EXISTS (SELECT 1 FROM users WHERE id = $2 AND tenant_id = $1 AND is_active)`,
-                [tenantId, userId, type, action, message, meta, createdBy],
-            );
-        }
+        // One INSERT for every (deduped) recipient instead of one round trip per id — matters when a
+        // single critical result's target list includes several staff, and a batch of up to 100
+        // results can call notify() once per critical value.
+        await db.query(
+            `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata, created_by)
+             SELECT $1, u.id, $3, $4, $5, $6::jsonb, $7 FROM unnest($2::text[]) AS target(id)
+             JOIN users u ON u.id = target.id AND u.tenant_id = $1 AND u.is_active`,
+            [tenantId, ids, type, action, message, meta, createdBy],
+        );
         return;
     }
     if (roles?.length) {

@@ -14,7 +14,9 @@ const TABS = [
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
-const chartLabOrders = (r: ResultsInboxRow) => (r.patientId ? `/app/facesheet/${encodeURIComponent(r.patientId)}/lab-orders` : null);
+/** Imaging rows (results-inbox 'final' tab unions them in) link to the Radiology chart tab, not Lab
+ *  Orders — they're a different `type` with a different id space (radiology_orders, not lab_results). */
+const chartFor = (r: ResultsInboxRow) => (r.patientId ? `/app/facesheet/${encodeURIComponent(r.patientId)}/${r.type === 'imaging' ? 'radiology' : 'lab-orders'}` : null);
 
 /**
  * Results inbox (RBAC Phase C, C1 hook): physicians, nurses and pharmacists land here from their
@@ -52,12 +54,14 @@ export default function ResultsInboxPage() {
     ];
 
     const rowActions = (r: ResultsInboxRow): WorklistRowAction<ResultsInboxRow>[] => {
-        const to = chartLabOrders(r);
+        const to = chartFor(r);
         const open = to ? ({ key: 'open', label: 'Open chart', to, icon: FileText } as const) : null;
         if (tab === 'critical') return [...(to ? [{ key: 'ack', label: 'Open to acknowledge', to, icon: ClipboardCheck, tone: 'primary' as const }] : [])];
         if (tab === 'final') {
+            // Imaging has no separate "reviewed" step in this phase (worklists.js's imagingFinalRows) —
+            // POST /lab-results/:id/review only exists for lab results, so hide it for imaging rows.
             return [
-                { key: 'review', label: busyId === r.id ? 'Saving…' : 'Mark reviewed', onClick: () => void markReviewed(r), icon: CheckCircle2, tone: 'primary' },
+                ...(r.type === 'lab' ? [{ key: 'review', label: busyId === r.id ? 'Saving…' : 'Mark reviewed', onClick: () => void markReviewed(r), icon: CheckCircle2, tone: 'primary' as const }] : []),
                 ...(open ? [open] : []),
             ];
         }
@@ -76,7 +80,7 @@ export default function ResultsInboxPage() {
             activeStatus={tab}
             onStatusChange={(k) => setTab(k as TabKey)}
             rowActions={rowActions}
-            rowHref={chartLabOrders}
+            rowHref={chartFor}
             emptyText={tab === 'critical' ? 'No unacknowledged critical results.' : 'Nothing in this list right now.'}
             loading={q.isPending || q.isPlaceholderData}
             refreshing={q.isFetching}

@@ -6,7 +6,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { roleHas } from '../lib/permissions.js';
 import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
 import { notify } from '../lib/notifications.js';
-import { insertPatientDocument } from '../lib/documentUpload.js';
+import { insertPatientDocument, sendPatientDocument } from '../lib/documentUpload.js';
 
 /**
  * Lab orders #20 — specimen collection, structured results, critical values, acknowledgement.
@@ -27,8 +27,10 @@ const uploaders = requirePermission('labs.result.upload');
 const verifiers = requirePermission('labs.result.verify');
 // Reviewing (clearing a non-critical final from the results inbox) is a clinical act, not merely a
 // read — restricted to the roles that actually act on lab results, not every `labs.result.view`
-// holder (quality, admin, HIM-adjacent roles would otherwise qualify).
-const REVIEW_ROLES = ['physician', 'nurse', 'charge_nurse', 'pharmacist'];
+// holder (quality, admin, pharmacist, HIM-adjacent roles would otherwise qualify). Pharmacist is
+// deliberately excluded here: the results inbox is read-only for pharmacy (plan §3 C1; see the
+// "pharmacist is read-only here" note on the results-inbox endpoint in worklists.js).
+const REVIEW_ROLES = ['physician', 'nurse', 'charge_nurse'];
 const reviewers = requirePermission('labs.result.view');
 function assertReviewerRole(req) {
     if (!REVIEW_ROLES.includes(req.user.role)) throw forbidden('You do not have permission to perform this action');
@@ -332,6 +334,10 @@ labsRouter.put('/lab-orders/:id/results/:rid', resulters, h(async (req, res) => 
             [valueNum, valueText ?? null, b.unit ?? null, refLow, refHigh, flags.abnormalFlag, flags.isCritical, comment, req.user.id, r.id, clearAck],
         )).rows[0];
         if (upd.is_critical && clearAck) await notifyCritical(db, req, o, [upd]);
+        // A correction can be the result that finally makes every ordered test final/corrected —
+        // without this, an order corrected straight to completion could stay 'In Progress' forever
+        // (the same bug recomputeOrderStatus was written to fix for /results and /verify).
+        await recomputeOrderStatus(db, o);
         return upd;
     });
     ok(res, labResultOut(out));
@@ -425,10 +431,7 @@ labsRouter.get('/lab-orders/:id/attachments/:attachmentId/download', readers, h(
          WHERE la.id = $1 AND la.lab_order_id = $2 AND la.tenant_id = $3 AND d.deleted_at IS NULL`,
         [req.params.attachmentId, req.params.id, req.user.tenantId],
     );
-    if (!r.rowCount) throw notFound('Attachment not found');
-    const d = r.rows[0];
-    res.set({ 'Content-Type': d.mime_type, 'Content-Disposition': `attachment; filename="${d.name.replace(/[^\w.\- ]/g, '_')}"`, 'X-Content-Type-Options': 'nosniff' });
-    res.send(d.content);
+    sendPatientDocument(res, r, 'Attachment not found');
 }));
 
 // POST /lab-results/:rid/verify — preliminary -> final, the pathologist/physician sign-off (Phase C
@@ -443,7 +446,7 @@ labsRouter.post('/lab-results/:rid/verify', verifiers, h(async (req, res) => {
             `UPDATE lab_results SET status = 'final', verified_by = $1, verified_at = now() WHERE id = $2 AND status = 'preliminary' RETURNING *`,
             [req.user.id, req.params.rid],
         )).rows[0];
-        let order = (await db.query('SELECT * FROM lab_orders WHERE id = $1', [r.lab_order_id])).rows[0];
+        let order = (await db.query('SELECT * FROM lab_orders WHERE id = $1 AND tenant_id = $2', [r.lab_order_id, req.user.tenantId])).rows[0];
         // A technician can only ever post 'preliminary' — verifying the last preliminary result on an
         // order is what actually moves it to 'Resulted' (recomputeOrderStatus, shared with result entry).
         order = await recomputeOrderStatus(db, order);

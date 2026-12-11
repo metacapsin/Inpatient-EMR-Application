@@ -86,6 +86,38 @@ async function seedStaffing({ tenantId, wardId, bedId, nurseId, chargeNurseId })
     return a.rows[0].id;
 }
 
+// RBAC Phase C hardening: a staffing-assigned nurse whose account was deactivated must not cause the
+// critical alert to go to nobody. resolveCriticalNotifyTargets() excludes inactive staffing nurses;
+// when that's the only resolvable target, it must return null so the caller broadcasts instead.
+test('critical lab result: a deactivated staffing-assigned nurse falls back to the broadcast, not silence', async () => {
+    const t = await newTenant('inactivenurse');
+    const md = await addUser(t, 'mdinact', 'physician');
+    const lt = await addUser(t, 'mdinact-lt', 'lab_tech');
+    const otherNurse = await addUser(t, 'otherinact', 'nurse');
+    const deactivated = await addUser(t, 'deactinact', 'nurse');
+    const { patient, encounterId, ward, bed } = await admitPatient(t.token, 'Inactive');
+    const order = await call('POST', '/lab-orders', { token: md.token, body: { patientId: patient.id, encounterId, labTests: [{ name: 'BMP' }] } });
+    // No attending on this encounter, and the ordering physician is deactivated right after placing
+    // the order — so the only possible target is the staffing-assigned nurse, who is ALSO
+    // deactivated. Before the fix this left `targets` non-empty (the inactive nurse) and notify()'s
+    // own is_active guard silently dropped the insert, broadcasting to nobody.
+    await pool.query('UPDATE users SET is_active = false WHERE id = $1', [md.id]);
+    await seedStaffing({ tenantId: t.user.tenant.id, wardId: ward.id, bedId: bed.id, nurseId: deactivated.id });
+    await pool.query('UPDATE users SET is_active = false WHERE id = $1', [deactivated.id]);
+
+    await call('POST', `/lab-orders/${order.body.data.id}/collect`, { token: lt.token, body: {} });
+    const res = await call('POST', `/lab-orders/${order.body.data.id}/results`, {
+        token: lt.token,
+        body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+
+    const otherNurseNotes = await pool.query(`SELECT * FROM notifications WHERE user_id = $1 AND action = 'critical_result'`, [otherNurse.id]);
+    assert.equal(otherNurseNotes.rowCount, 1, 'broadcast fallback reaches the other active nurse in the tenant');
+    const deactivatedRows = await pool.query(`SELECT * FROM notifications WHERE user_id = $1 AND action = 'critical_result'`, [deactivated.id]);
+    assert.equal(deactivatedRows.rowCount, 0, 'the deactivated nurse never gets a critical-result row (is_active guard still applies)');
+});
+
 // -------------------------------------------------------------------------------------------- 06
 test('critical lab result: routed to the ordering physician and the assigned nurse, not a tenant-wide broadcast', async () => {
     const t = await newTenant('route');

@@ -5,7 +5,7 @@ import { h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { documentScopeForRole, BILLING_DOCUMENT_TYPE_PATTERNS } from '../lib/permissions.js';
 import { assertLabTransition } from './labs.js';
-import { insertPatientDocument } from '../lib/documentUpload.js';
+import { insertPatientDocument, sendPatientDocument } from '../lib/documentUpload.js';
 import { resolveLabTestCodes } from '../lib/labCatalog.js';
 
 // Patient record lists: documents, allergies, immunizations, history, lab orders, lab results.
@@ -72,14 +72,7 @@ recordsRouter.get('/Patient/getDocumentById/:id', docReaders, h(async (req, res)
 recordsRouter.get('/Patient/downloadDocument/:id', docReaders, h(async (req, res) => {
     const params = [req.params.id, req.user.tenantId];
     const r = await query(`SELECT name, mime_type, content FROM patient_documents WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL${docScopeSql(req, params)}`, params);
-    if (!r.rowCount) throw notFound('Document not found');
-    if (!r.rows[0].content) throw notFound('This document has no stored file');
-    res.set({
-        'Content-Type': r.rows[0].mime_type,
-        'Content-Disposition': `attachment; filename="${r.rows[0].name.replace(/[^\w.\- ]/g, '_')}"`,
-        'X-Content-Type-Options': 'nosniff',
-    });
-    res.send(r.rows[0].content);
+    sendPatientDocument(res, r);
 }));
 
 // File bytes arrive base64-encoded (raw or as a data URL); the JSON body limit (2 MB) caps the file size.

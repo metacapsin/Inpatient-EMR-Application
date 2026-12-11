@@ -737,6 +737,8 @@ function toDashboardRow(o) {
         requiresCosign: o.requiresCosign ?? false,
         cosignedBy: o.cosignedBy ?? null,
         reason: o.reason ?? null,
+        verificationStatus: o.verificationStatus ?? undefined,
+        rejectionReason: o.rejectionReason ?? null,
         canAcknowledge: o.status === 'active' && !o.acknowledgedAt,
         canCancel: !TERMINAL_STATUSES.includes(o.status),
         canHold: o.status === 'active',

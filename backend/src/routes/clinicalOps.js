@@ -5,7 +5,7 @@ import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/ht
 import { requirePermission } from '../middleware/auth.js';
 import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
 import { notify } from '../lib/notifications.js';
-import { insertPatientDocument } from '../lib/documentUpload.js';
+import { insertPatientDocument, sendPatientDocument } from '../lib/documentUpload.js';
 
 // Radiology orders (/api/Radiology/*) and code events (/api/CodeEvent/*).
 export const clinicalOpsRouter = Router();
@@ -135,10 +135,7 @@ clinicalOpsRouter.get('/api/Radiology/order/:orderId/report/download', requirePe
          WHERE ro.id = $1 AND ro.tenant_id = $2 AND d.deleted_at IS NULL`,
         [req.params.orderId, req.user.tenantId],
     );
-    if (!r.rowCount) throw notFound('Report not found');
-    const d = r.rows[0];
-    res.set({ 'Content-Type': d.mime_type, 'Content-Disposition': `attachment; filename="${d.name.replace(/[^\w.\- ]/g, '_')}"`, 'X-Content-Type-Options': 'nosniff' });
-    res.send(d.content);
+    sendPatientDocument(res, r, 'Report not found');
 }));
 
 const CLOSED = ['Final', 'Amended', 'Cancelled'];

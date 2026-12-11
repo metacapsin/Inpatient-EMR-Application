@@ -53,6 +53,7 @@ before(async () => {
     fx.rn = await addUser(t, 'rnLw', 'nurse');
     fx.lab = await addUser(t, 'labLw', 'lab_tech');
     fx.billing = await addUser(t, 'billLw', 'billing');
+    fx.pharm = await addUser(t, 'rxLw', 'pharmacist');
 
     const tk = t.token;
     fx.ward = (await call('POST', '/Wards/CreateWard', { token: tk, body: { name: `W-${suffix}` } })).body.data;
@@ -142,6 +143,7 @@ test('labWorkflow: review clears a non-critical final; criticals are excluded fr
     await call('POST', `/lab-orders/${lab3.body.data.id}/collect`, { token: fx.lab.token, body: {} });
     const posted = await call('POST', `/lab-orders/${lab3.body.data.id}/results`, { token: fx.lab.token, body: { results: [{ testName: 'Glucose', valueNum: 95, unit: 'mg/dL', refLow: 70, refHigh: 110 }] } });
     const rid = posted.body.data.results[0].id;
+    assert.equal((await call('POST', `/lab-results/${rid}/review`, { token: fx.pharm.token })).status, 403, 'pharmacist is read-only on the results inbox (worklists.js §design)');
 
     const tooEarly = await call('POST', `/lab-results/${rid}/review`, { token: fx.md.token });
     assert.equal(tooEarly.status, 409, 'cannot review a preliminary result');

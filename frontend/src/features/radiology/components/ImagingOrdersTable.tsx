@@ -46,7 +46,7 @@ type ImagingOrdersTableProps = {
     onCancel: (orderId: string) => void;
     onSubmitResult: (orderId: string, body: RadiologyResultPayload) => void;
     onMarkCritical: (orderId: string, notifiedTo: string) => void;
-    onUploadReport?: (orderId: string, body: { name: string; mimeType: string; contentBase64: string }) => void;
+    onUploadReport?: (orderId: string, body: { name: string; mimeType: string; contentBase64: string }) => Promise<void>;
 };
 
 export function ImagingOrdersTable({
@@ -76,7 +76,7 @@ export function ImagingOrdersTable({
         setUploadingId(orderId);
         try {
             const { base64, mimeType } = await fileToBase64(file);
-            onUploadReport?.(orderId, { name: file.name, mimeType, contentBase64: base64 });
+            await onUploadReport?.(orderId, { name: file.name, mimeType, contentBase64: base64 });
         } catch {
             toast.error('Could not read that file');
         } finally {

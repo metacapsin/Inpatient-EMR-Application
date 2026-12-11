@@ -1,4 +1,4 @@
-import { badRequest } from './http.js';
+import { badRequest, notFound } from './http.js';
 import { ALLOWED_DOCUMENT_MIME_TYPES, matchesMagicBytes } from './documentSecurity.js';
 
 /**
@@ -43,4 +43,23 @@ export async function insertPatientDocument(db, { tenantId, patientId, name, doc
         [tenantId, patientId, name, documentType || null, notes || null, mime, content, documentDate ?? null, createdBy],
     );
     return r.rows[0];
+}
+
+/**
+ * Streams a `{name, mime_type, content}` document row as a download — the header set, filename
+ * sanitize and 404 handling shared by every attachment-download route (the generic one in
+ * records.js, and the lab/imaging ones gated by `*.result.view` instead of `documents.view` since
+ * lab_tech/radiology_tech don't hold the general document permission). `rowsResult` is a pg query
+ * result; throws `notFound(notFoundMessage)` when it has no rows.
+ */
+export function sendPatientDocument(res, rowsResult, notFoundMessage = 'Document not found') {
+    if (!rowsResult.rowCount) throw notFound(notFoundMessage);
+    const d = rowsResult.rows[0];
+    if (!d.content) throw notFound('This document has no stored file');
+    res.set({
+        'Content-Type': d.mime_type,
+        'Content-Disposition': `attachment; filename="${d.name.replace(/[^\w.\- ]/g, '_')}"`,
+        'X-Content-Type-Options': 'nosniff',
+    });
+    res.send(d.content);
 }

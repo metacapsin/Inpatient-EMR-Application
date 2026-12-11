@@ -42,7 +42,7 @@ type ImagingOrdersTabProps = {
     onCancelOrder: (orderId: string) => void;
     onSubmitResult: (orderId: string, body: RadiologyResultPayload) => void;
     onMarkCritical: (orderId: string, notifiedTo: string) => void;
-    onUploadReport?: (orderId: string, body: { name: string; mimeType: string; contentBase64: string }) => void;
+    onUploadReport?: (orderId: string, body: { name: string; mimeType: string; contentBase64: string }) => Promise<void>;
 };
 
 export function ImagingOrdersTab({

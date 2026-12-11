@@ -15,12 +15,11 @@ function mockDb() {
     };
 }
 
-test('notify: targeted userIds dedupes recipients and issues one insert per unique id', async () => {
+test('notify: targeted userIds dedupes recipients and issues a single batched insert', async () => {
     const db = mockDb();
     await notify(db, { tenantId: 't1', userIds: ['u1', 'u2', 'u1', 'u2', 'u1'], type: 'lab', action: 'result_final', message: 'Test result is final' });
-    assert.equal(db.calls.length, 2, 'only the two unique ids get an insert, not five');
-    const ids = db.calls.map((c) => c.params[1]);
-    assert.deepEqual(new Set(ids), new Set(['u1', 'u2']));
+    assert.equal(db.calls.length, 1, 'one INSERT...SELECT unnest(), not one round trip per recipient');
+    assert.deepEqual(db.calls[0].params[1], ['u1', 'u2'], 'only the two unique ids are passed');
 });
 
 test('notify: strips a patient name and MRN out of the message when passed', async () => {

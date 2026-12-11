@@ -15,7 +15,7 @@ type ResultsReportsTabProps = {
     /** Phase C: `imaging.result.finalize` — sign off on an uploaded report (the radiology tech's
      *  upload action lives on the Imaging Orders tab, which lists studies that don't have a report yet). */
     canFinalize?: boolean;
-    onFinalize?: (orderId: string) => void;
+    onFinalize?: (orderId: string) => Promise<void>;
 };
 
 function hasResultData(order: RadiologyOrder): boolean {
@@ -57,7 +57,7 @@ export function ResultsReportsTab({ orders, canFinalize, onFinalize }: ResultsRe
         if (!selected || !onFinalize) return;
         setFinalizing(true);
         try {
-            onFinalize(resolveOrderId(selected));
+            await onFinalize(resolveOrderId(selected));
         } finally {
             setFinalizing(false);
         }
