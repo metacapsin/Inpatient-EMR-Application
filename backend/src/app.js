@@ -26,6 +26,7 @@ import { revenueRouter } from './routes/revenue.js';
 import { dashboardRouter } from './routes/dashboard.js';
 import { appointmentsRouter } from './routes/appointments.js';
 import { recordsRouter } from './routes/records.js';
+import { recordRequestsRouter } from './routes/recordRequests.js';
 import { staffingRouter } from './routes/staffing.js';
 import { clinicalOpsRouter } from './routes/clinicalOps.js';
 import { ordersRouter } from './routes/orders.js';
@@ -109,7 +110,7 @@ export function createApp() {
     // (its final status, captured on res.finish, will be the gate's 403 — see middleware/audit.js).
     app.use(auditMiddleware);
     app.use(requireModuleGate);
-    for (const r of [facilityRouter, tenantProfileRouter, patientsRouter, adtRouter, admissionChecklistRouter, patientDataRouter, inpatientDocsRouter, consentRouter, medicationRouter, revenueRouter, dashboardRouter, appointmentsRouter, recordsRouter, staffingRouter, clinicalOpsRouter, ordersRouter, bedReservationsRouter, evsRouter, transferRequestsRouter, eligibilityRouter, problemsRouter, clinicalNotesRouter, patientChartNotesRouter, dischargeReadinessRouter, medReconciliationRouter, labsRouter, adtNotificationsRouter, cdsRouter, drugsRouter, patientAccountsRouter, aiRouter, auditEventsRouter, worklistsRouter]) {
+    for (const r of [facilityRouter, tenantProfileRouter, patientsRouter, adtRouter, admissionChecklistRouter, patientDataRouter, inpatientDocsRouter, consentRouter, medicationRouter, revenueRouter, dashboardRouter, appointmentsRouter, recordsRouter, staffingRouter, clinicalOpsRouter, ordersRouter, bedReservationsRouter, evsRouter, transferRequestsRouter, eligibilityRouter, problemsRouter, clinicalNotesRouter, patientChartNotesRouter, dischargeReadinessRouter, medReconciliationRouter, labsRouter, adtNotificationsRouter, cdsRouter, drugsRouter, patientAccountsRouter, aiRouter, auditEventsRouter, worklistsRouter, recordRequestsRouter]) {
         app.use(r);
     }
 

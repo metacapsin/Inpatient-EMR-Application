@@ -58,6 +58,7 @@ export const FaThermometerHalf = asIcon(Real.FaThermometerHalf);
 export const FaTimes = asIcon(Real.FaTimes);
 export const FaTimesCircle = asIcon(Real.FaTimesCircle);
 export const FaTint = asIcon(Real.FaTint);
+export const FaUpload = asIcon(Real.FaUpload);
 export const FaUser = asIcon(Real.FaUser);
 export const FaUserCheck = asIcon(Real.FaUserCheck);
 export const FaUserShield = asIcon(Real.FaUserShield);

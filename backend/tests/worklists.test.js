@@ -473,7 +473,7 @@ test('worklists: him — records clerk sees unsigned > 48 h (both note stores), 
     assert.equal(tileValue(r.body, 'unsigned'), 2, 'one clinical draft + one chart note draft, both > 48 h');
     assert.equal(tileValue(r.body, 'documents'), 1);
     assert.equal(tileValue(r.body, 'consents'), 1, 'only encounter 2 is missing consents now');
-    assert.equal(tileValue(r.body, 'requests'), 0, 'Phase C placeholder');
+    assert.equal(tileValue(r.body, 'requests'), 0, 'no record requests in this fixture');
     const kinds = r.body.data.rows.map((x) => x.kind).sort();
     assert.deepEqual(kinds, ['chart_note', 'clinical_note']);
     const cn = r.body.data.rows.find((x) => x.kind === 'clinical_note');
@@ -606,7 +606,7 @@ test('worklists: tenant isolation — a second tenant sees none of the fixture r
     assert.deepEqual(unit.body.data.rows, []);
     assert.notEqual(unit.body.data.ward?.id, fx.ward.id);
     for (const tab of ['verify', 'alerts', 'medrec', 'discharge']) await zero(`/api/worklists/pharmacy?tab=${tab}`, u.pharm.token);
-    for (const tab of ['unsigned', 'documents', 'consents']) await zero(`/api/worklists/him?tab=${tab}`, u.him.token);
+    for (const tab of ['unsigned', 'documents', 'consents', 'requests']) await zero(`/api/worklists/him?tab=${tab}`, u.him.token);
     for (const tab of ['admissions', 'appointments', 'eligibility', 'consents']) await zero(`/api/worklists/front-desk?tab=${tab}`, u.clerk.token);
     // Unauthenticated callers are refused outright.
     assert.equal((await call('GET', '/api/worklists/lab')).status, 401);

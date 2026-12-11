@@ -1,13 +1,22 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { DialogShell } from '../../components/shared/DialogShell';
 import { toast } from '@/lib/toast';
+import { fileToBase64 } from '@/lib/fileToBase64';
 import { patientDataAPI } from '../../services/api';
 import { ModuleErrorState } from '../../components/facesheet/ModuleErrorState';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
+import { usePermissions } from '../../auth/usePermissions';
 import { format } from 'date-fns';
-import { FaEye, FaDownload,FaTimes  } from 'react-icons/fa';
+import { FaEye, FaDownload, FaTimes, FaUpload, FaFileMedical } from 'react-icons/fa';
 import IconSearch from '../../components/Icon/IconSearch';
+import {
+    createRecordRequest,
+    listRecordRequests,
+    RECORD_REQUEST_TYPE_LABEL,
+    type RecordRequest,
+    type RecordRequestType,
+} from '../../services/recordRequests.service';
 
 interface DocumentRecord {
   _id: string;
@@ -22,6 +31,9 @@ interface DocumentRecord {
 const Documents: React.FC = () => {
   const patientId = usePatientId();
   const { moduleRootClass } = useFacesheetChartLayout();
+  const { can } = usePermissions();
+  const canUpload = can('documents.upload');
+  const canRequest = can('documents.request');
   const [documentsList, setDocumentsList] = useState<DocumentRecord[]>([]);
   const [filteredCardList, setFilteredCardList] = useState<DocumentRecord[]>([]);
   const [paginatedCardList, setPaginatedCardList] = useState<DocumentRecord[]>([]);
@@ -36,6 +48,67 @@ const Documents: React.FC = () => {
   const [previewIsImage, setPreviewIsImage] = useState(true);
   const [showNotesModal, setShowNotesModal] = useState(false);
   const [selectedNotes, setSelectedNotes] = useState<string>('');
+
+  // Phase C: the general-purpose document upload UI (module-inventory #10) and the "request records"
+  // hand-off to HIM (plan §3 C3).
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadName, setUploadName] = useState('');
+  const [uploadNotes, setUploadNotes] = useState('');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadBusy, setUploadBusy] = useState(false);
+
+  const [showRequestModal, setShowRequestModal] = useState(false);
+  const [requestType, setRequestType] = useState<RecordRequestType>('outside_records');
+  const [requestNotes, setRequestNotes] = useState('');
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [myRequests, setMyRequests] = useState<RecordRequest[]>([]);
+
+  const loadRequests = useCallback(async () => {
+    if (!patientId || !canRequest) return;
+    try {
+      setMyRequests((await listRecordRequests({ patientId })).filter((r) => r.status !== 'fulfilled'));
+    } catch {
+      setMyRequests([]);
+    }
+  }, [patientId, canRequest]);
+
+  useEffect(() => {
+    void loadRequests();
+  }, [loadRequests]);
+
+  async function submitUpload() {
+    if (!patientId || !uploadFile || !uploadName.trim()) return toast.error('Choose a file and give it a name');
+    setUploadBusy(true);
+    try {
+      const { base64, mimeType } = await fileToBase64(uploadFile);
+      await patientDataAPI.uploadDocument({ patientId, name: uploadName.trim(), notes: uploadNotes.trim() || undefined, mimeType, contentBase64: base64 });
+      toast.success('Document uploaded');
+      setShowUploadModal(false);
+      setUploadName('');
+      setUploadNotes('');
+      setUploadFile(null);
+      await getPatientDocuments();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Upload failed');
+    } finally {
+      setUploadBusy(false);
+    }
+  }
+
+  async function submitRequest() {
+    if (!patientId) return;
+    setRequestBusy(true);
+    try {
+      const res = await createRecordRequest({ patientId, requestType, notes: requestNotes.trim() || undefined });
+      if (!res.ok) return toast.error(res.message);
+      toast.success('Records request submitted');
+      setShowRequestModal(false);
+      setRequestNotes('');
+      await loadRequests();
+    } finally {
+      setRequestBusy(false);
+    }
+  }
 
   const formatDate = (dateString: string): string => {
     if (!dateString) return '';
@@ -258,8 +331,31 @@ const Documents: React.FC = () => {
 
     </div>
 
+    <div className="flex gap-2">
+      {canUpload ? (
+        <button type="button" className="btn btn-outline-primary" onClick={() => setShowUploadModal(true)}>
+          <FaUpload className="mr-2 h-4 w-4" /> Upload document
+        </button>
+      ) : null}
+      {canRequest ? (
+        <button type="button" className="btn btn-primary" onClick={() => setShowRequestModal(true)}>
+          <FaFileMedical className="mr-2 h-4 w-4" /> Request records
+        </button>
+      ) : null}
+    </div>
+
   </div>
 </div>
+
+      {canRequest && myRequests.length > 0 ? (
+        <div className="mb-5 flex flex-wrap gap-2">
+          {myRequests.map((r) => (
+            <span key={r.id} className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
+              {RECORD_REQUEST_TYPE_LABEL[r.requestType]} — {r.status === 'rejected' ? `Rejected${r.rejectionReason ? ` (${r.rejectionReason})` : ''}` : r.status === 'in_progress' ? 'In progress' : 'Open'}
+            </span>
+          ))}
+        </div>
+      ) : null}
 
         {/* Card View */}
         <div>
@@ -441,6 +537,74 @@ const Documents: React.FC = () => {
               <p className="text-gray-900 dark:text-white whitespace-pre-wrap break-words">
                 {selectedNotes}
               </p>
+            </div>
+          </>
+        )}
+      </DialogShell>
+
+      {/* Upload document modal */}
+      <DialogShell
+        open={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+        title="Upload document"
+        panelClassName="w-full max-w-lg rounded-lg bg-white shadow-xl dark:bg-[#0e1726]"
+      >
+        {({ titleId }) => (
+          <>
+            <div className="flex items-center justify-between p-4 border-b border-white-light dark:border-[#191e3a]">
+              <h5 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-white">Upload document</h5>
+              <button type="button" onClick={() => setShowUploadModal(false)} className="btn btn-sm btn-outline-danger"><FaTimes /></button>
+            </div>
+            <div className="p-6 flex flex-col gap-3">
+              <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Name
+                <input className="form-input mt-1 w-full" value={uploadName} onChange={(e) => setUploadName(e.target.value)} placeholder="e.g. Consent form" />
+              </label>
+              <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Notes (optional)
+                <textarea className="form-textarea mt-1 w-full" rows={3} value={uploadNotes} onChange={(e) => setUploadNotes(e.target.value)} />
+              </label>
+              <label className="btn btn-outline-primary inline-flex cursor-pointer items-center justify-center">
+                {uploadFile ? uploadFile.name : 'Choose file'}
+                <input type="file" className="hidden" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.dcm,.doc,.docx,.xls,.xlsx" onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)} />
+              </label>
+              <button type="button" disabled={uploadBusy} className="btn btn-primary" onClick={() => void submitUpload()}>
+                {uploadBusy ? 'Uploading…' : 'Upload'}
+              </button>
+            </div>
+          </>
+        )}
+      </DialogShell>
+
+      {/* Request records modal */}
+      <DialogShell
+        open={showRequestModal}
+        onClose={() => setShowRequestModal(false)}
+        title="Request records"
+        panelClassName="w-full max-w-lg rounded-lg bg-white shadow-xl dark:bg-[#0e1726]"
+      >
+        {({ titleId }) => (
+          <>
+            <div className="flex items-center justify-between p-4 border-b border-white-light dark:border-[#191e3a]">
+              <h5 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-white">Request records</h5>
+              <button type="button" onClick={() => setShowRequestModal(false)} className="btn btn-sm btn-outline-danger"><FaTimes /></button>
+            </div>
+            <div className="p-6 flex flex-col gap-3">
+              <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Type
+                <select className="form-select mt-1 w-full" value={requestType} onChange={(e) => setRequestType(e.target.value as RecordRequestType)}>
+                  {Object.entries(RECORD_REQUEST_TYPE_LABEL).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Notes (optional)
+                <textarea className="form-textarea mt-1 w-full" rows={3} value={requestNotes} onChange={(e) => setRequestNotes(e.target.value)} placeholder="Facility name, date range, etc." />
+              </label>
+              <button type="button" disabled={requestBusy} className="btn btn-primary" onClick={() => void submitRequest()}>
+                {requestBusy ? 'Submitting…' : 'Submit request'}
+              </button>
             </div>
           </>
         )}

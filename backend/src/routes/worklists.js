@@ -874,15 +874,18 @@ const CONSENT_SATISFIED = `EXISTS (SELECT 1 FROM consents c WHERE c.tenant_id = 
 const MISSING_CONSENT = `e.status <> 'discharged' AND EXISTS (SELECT 1 FROM unnest($2::text[]) req(consent_type) WHERE NOT ${CONSENT_SATISFIED})`;
 const MISSING_CONSENT_LIST = `(SELECT array_agg(req.consent_type ORDER BY req.consent_type) FROM unnest($2::text[]) req(consent_type) WHERE NOT ${CONSENT_SATISFIED})`;
 
+const OPEN_REQUESTS = `rr.status IN ('open', 'in_progress')`;
+
 worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'), h(async (req, res) => {
-    const q = parse(z.object({ tab: z.enum(['unsigned', 'documents', 'consents']).default('unsigned') }), req.query);
+    const q = parse(z.object({ tab: z.enum(['unsigned', 'documents', 'consents', 'requests']).default('unsigned') }), req.query);
     const t = req.user.tenantId;
     const required = [...REQUIRED_DISCHARGE_CONSENTS];
-    const [unsignedClinical, unsignedChart, docsToday, consentsMissing] = await Promise.all([
+    const [unsignedClinical, unsignedChart, docsToday, consentsMissing, openRequests] = await Promise.all([
         count(`SELECT count(*)::int AS n FROM clinical_notes cn WHERE cn.tenant_id = $1 AND ${UNSIGNED_CLINICAL}`, [t]),
         count(`SELECT count(*)::int AS n FROM patient_chart_notes pcn WHERE pcn.tenant_id = $1 AND ${UNSIGNED_CHART}`, [t]),
         count(`SELECT count(*)::int AS n FROM patient_documents pd WHERE pd.tenant_id = $1 AND ${DOCS_TODAY}`, [t]),
         count(`SELECT count(*)::int AS n FROM encounters e WHERE e.tenant_id = $1 AND ${MISSING_CONSENT}`, [t, required]),
+        count(`SELECT count(*)::int AS n FROM record_requests rr WHERE rr.tenant_id = $1 AND ${OPEN_REQUESTS}`, [t]),
     ]);
 
     let rows = [];
@@ -950,7 +953,7 @@ worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'),
             uploadedBy: [x.c_first, x.c_last].filter(Boolean).join(' ') || null,
             createdAt: iso(x.created_at), ageMinutes: ageMinutes(x.created_at),
         }));
-    } else {
+    } else if (q.tab === 'consents') {
         const r = await query(
             `SELECT e.id AS encounter_id, e.patient_id, e.admitted_at, e.status AS encounter_status,
                     p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS},
@@ -967,6 +970,25 @@ worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'),
             encounterStatus: x.encounter_status, missing: x.missing ?? [],
             admittedAt: iso(x.admitted_at), ageMinutes: ageMinutes(x.admitted_at),
         }));
+    } else {
+        const r = await query(
+            `SELECT rr.id, rr.patient_id, rr.encounter_id, rr.request_type, rr.notes, rr.status, rr.created_at,
+                    ru.first_name AS r_first, ru.last_name AS r_last,
+                    p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS}
+             FROM record_requests rr
+             JOIN patients p ON p.id = rr.patient_id
+             LEFT JOIN users ru ON ru.id = rr.requested_by
+             ${activeLocationJoin('rr')}
+             WHERE rr.tenant_id = $1 AND ${OPEN_REQUESTS}
+             ORDER BY rr.created_at ASC LIMIT ${ROW_LIMIT}`,
+            [t],
+        );
+        rows = r.rows.map((x) => ({
+            id: x.id, kind: 'request', ...patientDisplay(req, x),
+            requestType: x.request_type, notes: x.notes ?? null, status: x.status,
+            requestedBy: [x.r_first, x.r_last].filter(Boolean).join(' ') || null,
+            createdAt: iso(x.created_at), ageMinutes: ageMinutes(x.created_at),
+        }));
     }
 
     ok(res, {
@@ -974,7 +996,7 @@ worklistsRouter.get('/api/worklists/him', requirePermission('documents.upload'),
             tile('unsigned', 'Unsigned > 48 h', unsignedClinical + unsignedChart, unsignedClinical + unsignedChart ? 'warning' : undefined),
             tile('documents', 'Documents uploaded today', docsToday, 'info'),
             tile('consents', 'Consents missing', consentsMissing, consentsMissing ? 'danger' : undefined),
-            tile('requests', 'Open record requests', 0, undefined), // Phase C: record_requests table + /api/record-requests
+            tile('requests', 'Open record requests', openRequests, openRequests ? 'warning' : undefined),
         ],
         rows,
     });

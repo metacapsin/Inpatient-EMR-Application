@@ -198,7 +198,7 @@ export interface PharmacyQueueRow extends WorklistRowBase {
 }
 
 export interface HimQueueRow extends WorklistRowBase {
-    kind: 'clinical_note' | 'chart_note' | 'document' | 'consent';
+    kind: 'clinical_note' | 'chart_note' | 'document' | 'consent' | 'request';
     // unsigned documentation
     noteType?: string;
     title?: string | null;
@@ -218,6 +218,11 @@ export interface HimQueueRow extends WorklistRowBase {
     encounterStatus?: string;
     missing?: string[];
     admittedAt?: string | null;
+    // request (Phase C)
+    requestType?: string;
+    notes?: string | null;
+    status?: string;
+    requestedBy?: string | null;
 }
 
 export interface FrontDeskRow extends WorklistRowBase {

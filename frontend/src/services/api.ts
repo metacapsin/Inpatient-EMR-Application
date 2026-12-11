@@ -695,6 +695,8 @@ export const patientDataAPI = {
     api.get(`/Patient/getDocumentById/${id}`),
   downloadDocument: (id: string) =>
     api.get(`/Patient/downloadDocument/${id}`, { responseType: 'blob' }),
+  uploadDocument: (body: { patientId: string; name: string; documentType?: string; notes?: string; mimeType: string; contentBase64: string }) =>
+    api.post('/Patient/uploadDocument', body),
 
   // History
   getAllHistoryCategories: () =>
