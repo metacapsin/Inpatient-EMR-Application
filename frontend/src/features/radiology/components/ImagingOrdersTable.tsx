@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
+import { toast } from '@/lib/toast';
+import { fileToBase64 } from '@/lib/fileToBase64';
 import { TablePagination } from '../../../components/shared/TablePagination';
 import { AppModal } from '../../../components/shared/AppModal';
 import AppButton from '../../../components/ui/AppButton';
@@ -38,10 +40,13 @@ type ImagingOrdersTableProps = {
     canResult?: boolean;
     canCancel?: boolean;
     canMarkCritical?: boolean;
+    /** imaging.result.upload — PUT …/report (Phase C: the technologist's report file). */
+    canUploadReport?: boolean;
     onAcknowledge: (orderId: string) => void;
     onCancel: (orderId: string) => void;
     onSubmitResult: (orderId: string, body: RadiologyResultPayload) => void;
     onMarkCritical: (orderId: string, notifiedTo: string) => void;
+    onUploadReport?: (orderId: string, body: { name: string; mimeType: string; contentBase64: string }) => void;
 };
 
 export function ImagingOrdersTable({
@@ -55,14 +60,29 @@ export function ImagingOrdersTable({
     canResult = false,
     canCancel = false,
     canMarkCritical = false,
+    canUploadReport = false,
     onAcknowledge,
     onCancel,
     onSubmitResult,
     onMarkCritical,
+    onUploadReport,
 }: ImagingOrdersTableProps) {
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
+    const [uploadingId, setUploadingId] = useState<string | null>(null);
+
+    async function uploadReport(orderId: string, file: File) {
+        setUploadingId(orderId);
+        try {
+            const { base64, mimeType } = await fileToBase64(file);
+            onUploadReport?.(orderId, { name: file.name, mimeType, contentBase64: base64 });
+        } catch {
+            toast.error('Could not read that file');
+        } finally {
+            setUploadingId(null);
+        }
+    }
     const [resultOrder, setResultOrder] = useState<RadiologyOrder | null>(null);
     const [impression, setImpression] = useState('');
     const [findings, setFindings] = useState('');
@@ -263,6 +283,22 @@ export function ImagingOrdersTable({
                                                         >
                                                             Result
                                                         </button>
+                                                    ) : null}
+                                                    {canUploadReport && !cancelled && !order.reportDocumentId ? (
+                                                        <label className="cursor-pointer text-[10px] font-semibold text-primary hover:underline">
+                                                            {uploadingId === id ? 'Uploading…' : 'Attach report'}
+                                                            <input
+                                                                type="file"
+                                                                className="hidden"
+                                                                disabled={uploadingId === id}
+                                                                accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.dcm"
+                                                                onChange={(e) => {
+                                                                    const file = e.target.files?.[0];
+                                                                    e.target.value = '';
+                                                                    if (file) void uploadReport(id, file);
+                                                                }}
+                                                            />
+                                                        </label>
                                                     ) : null}
                                                     {canMarkCritical && !cancelled ? (
                                                         <button

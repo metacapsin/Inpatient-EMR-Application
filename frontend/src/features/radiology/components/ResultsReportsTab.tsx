@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
+import { toast } from '@/lib/toast';
+import { FaPaperclip, FaStamp } from 'react-icons/fa';
 import type { RadiologyOrder } from '../types/radiologyOrder.types';
 import { RADIOLOGY_SECTION_CARD_CLASS } from '../constants/radiologyLayout';
 import { formatRadiologyDateTime, resolveOrderId } from '../utils/radiologyMappers';
+import { downloadRadiologyReport } from '../../../services/radiologyOrder.service';
 import { RadiologyEmptyState } from './RadiologyEmptyState';
 
 const FIELD_LABEL = 'text-[10px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400';
@@ -9,6 +12,10 @@ const FIELD_VALUE = 'text-xs font-medium text-gray-900 dark:text-gray-100';
 
 type ResultsReportsTabProps = {
     orders: RadiologyOrder[];
+    /** Phase C: `imaging.result.finalize` — sign off on an uploaded report (the radiology tech's
+     *  upload action lives on the Imaging Orders tab, which lists studies that don't have a report yet). */
+    canFinalize?: boolean;
+    onFinalize?: (orderId: string) => void;
 };
 
 function hasResultData(order: RadiologyOrder): boolean {
@@ -17,13 +24,15 @@ function hasResultData(order: RadiologyOrder): boolean {
             order.performedAt ||
             order.impression?.trim() ||
             order.findings?.trim() ||
-            order.radiologistName?.trim()
+            order.radiologistName?.trim() ||
+            order.reportDocumentId
     );
 }
 
-export function ResultsReportsTab({ orders }: ResultsReportsTabProps) {
+export function ResultsReportsTab({ orders, canFinalize, onFinalize }: ResultsReportsTabProps) {
     const withResults = useMemo(() => orders.filter(hasResultData), [orders]);
     const [selectedId, setSelectedId] = useState('');
+    const [finalizing, setFinalizing] = useState(false);
 
     const selected = useMemo(() => {
         if (!withResults.length) return null;
@@ -43,6 +52,25 @@ export function ResultsReportsTab({ orders }: ResultsReportsTabProps) {
     const contact = selected?.radiologistId?.trim()
         ? `ID: ${selected.radiologistId}`
         : '—';
+
+    async function finalize() {
+        if (!selected || !onFinalize) return;
+        setFinalizing(true);
+        try {
+            onFinalize(resolveOrderId(selected));
+        } finally {
+            setFinalizing(false);
+        }
+    }
+
+    async function downloadReport() {
+        if (!selected) return;
+        try {
+            await downloadRadiologyReport(resolveOrderId(selected));
+        } catch {
+            toast.error('Could not download the report');
+        }
+    }
 
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-2 py-1.5 lg:px-3">
@@ -66,6 +94,24 @@ export function ResultsReportsTab({ orders }: ResultsReportsTabProps) {
 
             {selected ? (
                 <article className={`${RADIOLOGY_SECTION_CARD_CLASS} flex-1 overflow-y-auto p-4 [scrollbar-width:thin]`}>
+                    {selected.reportDocumentId ? (
+                        <div className="mb-3 flex flex-wrap items-center gap-2">
+                            <button type="button" onClick={() => void downloadReport()} className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-1 text-[11px] text-gray-700 hover:underline dark:bg-gray-800 dark:text-gray-200">
+                                <FaPaperclip className="h-3 w-3" /> Report file
+                            </button>
+                            {selected.status === 'Final' || selected.status === 'Amended' ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">
+                                    <FaStamp className="h-3 w-3" /> Finalized
+                                </span>
+                            ) : canFinalize && onFinalize ? (
+                                <button type="button" disabled={finalizing} className="btn btn-sm btn-outline-success py-0.5" onClick={() => void finalize()}>
+                                    <FaStamp className="mr-1 h-3 w-3" /> {finalizing ? 'Finalizing…' : 'Finalize'}
+                                </button>
+                            ) : (
+                                <span className="text-[11px] text-amber-700">Awaiting radiologist sign-off</span>
+                            )}
+                        </div>
+                    ) : null}
                     <dl className="grid grid-cols-12 gap-x-4 gap-y-4">
                         <div className="col-span-12 md:col-span-6">
                             <dt className={FIELD_LABEL}>Study Date/Time Performed</dt>

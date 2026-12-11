@@ -2,11 +2,14 @@ export {
     acknowledgeRadiologyOrder,
     cancelRadiologyOrder,
     createRadiologyOrder,
+    downloadRadiologyReport,
     fetchRadiologyOrderById,
     fetchRadiologyOrdersByEncounter,
+    finalizeRadiologyOrder,
     getLastRadiologyDataSource,
     markRadiologyCritical,
     submitRadiologyResult,
+    uploadRadiologyReport,
 } from '../features/radiology/api/radiologyOrderWithFallback';
 
 export {

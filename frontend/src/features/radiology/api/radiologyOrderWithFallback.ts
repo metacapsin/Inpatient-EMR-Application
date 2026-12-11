@@ -2,10 +2,13 @@ import {
     acknowledgeRadiologyOrder as apiAcknowledge,
     cancelRadiologyOrder as apiCancel,
     createRadiologyOrder as apiCreate,
+    downloadRadiologyReport as apiDownloadReport,
     fetchRadiologyOrderById as apiFetchById,
     fetchRadiologyOrdersByEncounter as apiFetchByEncounter,
+    finalizeRadiologyOrder as apiFinalize,
     markRadiologyCritical as apiMarkCritical,
     submitRadiologyResult as apiSubmitResult,
+    uploadRadiologyReport as apiUploadReport,
 } from './radiologyOrderApi';
 import { USE_RADIOLOGY_MOCK } from '../config/radiologyMock.config';
 import {
@@ -86,3 +89,9 @@ export async function markRadiologyCritical(
 ): Promise<RadiologyOrder> {
     return pick(() => apiMarkCritical(orderId, body), () => mockMarkRadiologyCritical(encounterId, orderId, body));
 }
+
+// Phase C actions (report upload/finalize/download) have no mock equivalent — USE_RADIOLOGY_MOCK is
+// a local-dev convenience predating this feature, not exercised by the test suite.
+export const uploadRadiologyReport = apiUploadReport;
+export const finalizeRadiologyOrder = apiFinalize;
+export const downloadRadiologyReport = apiDownloadReport;

@@ -63,6 +63,8 @@ export interface ResultsInboxRow extends WorklistRowBase {
     acknowledgedAt: string | null;
     reviewedAt: string | null;
     labOrderId: string | null;
+    radiologyOrderId?: string | null;
+    reportDownloadUrl?: string | null;
     accessionNumber: string | null;
     resultedAt: string | null;
 }
@@ -81,6 +83,7 @@ export interface ImagingWorklistRow extends WorklistRowBase {
     orderedAt: string | null;
     performedAt: string | null;
     criticalOpen: boolean;
+    reportDocumentId: string | null;
     pregnancyStatus: string | null;
     contrastAllergy: 'none' | 'unknown' | 'confirmed' | string | null;
 }

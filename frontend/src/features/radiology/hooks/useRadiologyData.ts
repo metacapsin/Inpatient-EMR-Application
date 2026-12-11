@@ -6,11 +6,13 @@ import {
     clearRadiologyOrderDraft,
     createRadiologyOrder,
     fetchRadiologyOrdersByEncounter,
+    finalizeRadiologyOrder,
     getLastRadiologyDataSource,
     getRadiologyOrderDraft,
     markRadiologyCritical,
     saveRadiologyOrderDraft,
     submitRadiologyResult,
+    uploadRadiologyReport,
 } from '../../../services/radiologyOrder.service';
 import type {
     CreateRadiologyOrderPayload,
@@ -219,6 +221,32 @@ export function useRadiologyData({
         [effectiveEncounterId, refresh]
     );
 
+    const uploadReport = useCallback(
+        async (orderId: string, body: { name: string; mimeType: string; contentBase64: string }) => {
+            try {
+                await uploadRadiologyReport(orderId, body);
+                toast.success('Report attached');
+                await refresh();
+            } catch {
+                toast.error('Failed to attach the report');
+            }
+        },
+        [refresh]
+    );
+
+    const finalize = useCallback(
+        async (orderId: string) => {
+            try {
+                await finalizeRadiologyOrder(orderId);
+                toast.success('Report finalized');
+                await refresh();
+            } catch {
+                toast.error('Failed to finalize the report');
+            }
+        },
+        [refresh]
+    );
+
     return {
         effectiveEncounterId,
         orders,
@@ -236,6 +264,8 @@ export function useRadiologyData({
         cancelOrder,
         submitResult,
         markCritical,
+        uploadReport,
+        finalize,
         /** @deprecated use createImagingOrder */
         placeOrder: createImagingOrder,
         /** @deprecated use cancelOrder */

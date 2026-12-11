@@ -33,6 +33,8 @@ type ImagingOrdersTabProps = {
     canCancel?: boolean;
     /** imaging.critical.acknowledge — PUT …/critical. */
     canMarkCritical?: boolean;
+    /** imaging.result.upload — PUT …/report (Phase C: the technologist's report file). */
+    canUploadReport?: boolean;
     onCreateOrder: (payload: CreateRadiologyOrderPayload) => Promise<void>;
     onSaveDraft: (form: RadiologyOrderFormValues) => Promise<void>;
     onCancelForm: () => void;
@@ -40,6 +42,7 @@ type ImagingOrdersTabProps = {
     onCancelOrder: (orderId: string) => void;
     onSubmitResult: (orderId: string, body: RadiologyResultPayload) => void;
     onMarkCritical: (orderId: string, notifiedTo: string) => void;
+    onUploadReport?: (orderId: string, body: { name: string; mimeType: string; contentBase64: string }) => void;
 };
 
 export function ImagingOrdersTab({
@@ -58,6 +61,7 @@ export function ImagingOrdersTab({
     canResult = false,
     canCancel = false,
     canMarkCritical = false,
+    canUploadReport = false,
     onCreateOrder,
     onSaveDraft,
     onCancelForm,
@@ -65,6 +69,7 @@ export function ImagingOrdersTab({
     onCancelOrder,
     onSubmitResult,
     onMarkCritical,
+    onUploadReport,
 }: ImagingOrdersTabProps) {
     const [orderModalOpen, setOrderModalOpen] = useState(false);
     const disabled = !encounterId.trim();
@@ -95,10 +100,12 @@ export function ImagingOrdersTab({
                 canResult={canResult}
                 canCancel={canCancel}
                 canMarkCritical={canMarkCritical}
+                canUploadReport={canUploadReport}
                 onAcknowledge={onAcknowledge}
                 onCancel={onCancelOrder}
                 onSubmitResult={onSubmitResult}
                 onMarkCritical={(id, to) => onMarkCritical(id, to)}
+                onUploadReport={onUploadReport}
             />
 
             {canPlace ? (

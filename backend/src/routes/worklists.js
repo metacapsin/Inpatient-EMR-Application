@@ -146,6 +146,69 @@ const RESULTS_INBOX_WHERE = {
     reviewed: `(lr.reviewed_at IS NOT NULL) OR (lr.is_critical AND lr.acknowledged_at IS NOT NULL)`,
 };
 
+/** Imaging scope mirrors resultsInboxScope but joins directly off `ro.encounter_id` (radiology_orders
+ *  already carries it — no need to go via the patient's active encounter). Phase C C2: the 'final'
+ *  tab unions imaging finals with a report attached. */
+async function imagingResultsScope(req, unitId, params) {
+    if (req.user.role === 'physician') {
+        const a = params.push(req.user.id);
+        const b = params.push(req.user.id);
+        return ` AND (e.attending_physician_id = $${a} OR ro.ordered_by = $${b})`;
+    }
+    if (req.user.role === 'nurse' || req.user.role === 'charge_nurse') {
+        const scope = await nursingScope(req, unitId);
+        if (scope.bedIds) { params.push(scope.bedIds); return ` AND e.bed_id = ANY($${params.length}::text[])`; }
+        if (scope.wardId) { params.push(scope.wardId); return ` AND w.id = $${params.length}`; }
+    }
+    return '';
+}
+const IMAGING_FINAL_WHERE = `ro.status IN ('Final', 'Amended') AND ro.report_document_id IS NOT NULL`;
+
+async function countImagingFinal(req, unitId) {
+    const params = [req.user.tenantId];
+    const scopeWhere = await imagingResultsScope(req, unitId, params);
+    return count(
+        `SELECT count(*)::int AS n FROM radiology_orders ro
+         LEFT JOIN encounters e ON e.id = ro.encounter_id
+         LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+         WHERE ro.tenant_id = $1 AND ${IMAGING_FINAL_WHERE}${scopeWhere}`,
+        params,
+    );
+}
+async function imagingFinalRows(req, unitId) {
+    const params = [req.user.tenantId];
+    const scopeWhere = await imagingResultsScope(req, unitId, params);
+    const r = await query(
+        `SELECT ro.*, p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS}
+         FROM radiology_orders ro
+         JOIN patients p ON p.id = ro.patient_id
+         LEFT JOIN encounters e ON e.id = ro.encounter_id
+         LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+         WHERE ro.tenant_id = $1 AND ${IMAGING_FINAL_WHERE}${scopeWhere}
+         ORDER BY ro.resulted_at DESC
+         LIMIT ${ROW_LIMIT}`,
+        params,
+    );
+    return r.rows.map((x) => ({
+        id: x.id,
+        type: 'imaging',
+        ...patientDisplay(req, x),
+        testName: `${x.modality} ${x.body_region}`.trim(),
+        value: x.impression ?? x.findings ?? '',
+        unit: '',
+        status: x.status === 'Amended' ? 'corrected' : 'final',
+        isCritical: Boolean(x.critical_value),
+        acknowledgedAt: null,
+        reviewedAt: null,
+        labOrderId: null,
+        radiologyOrderId: x.id,
+        reportDownloadUrl: `/api/Radiology/order/${x.id}/report/download`,
+        accessionNumber: null,
+        resultedAt: iso(x.resulted_at),
+        ageMinutes: ageMinutes(x.resulted_at),
+    }));
+}
+
 worklistsRouter.get('/api/worklists/results', requirePermission('labs.result.view'), h(async (req, res) => {
     const q = parse(z.object({ tab: z.enum(['critical', 'final', 'reviewed']).default('critical'), unit: z.string().trim().min(1).optional() }), req.query);
     const t = req.user.tenantId;
@@ -160,7 +223,8 @@ worklistsRouter.get('/api/worklists/results', requirePermission('labs.result.vie
             params,
         );
     };
-    const [critical, final, reviewed] = await Promise.all([countFor('critical'), countFor('final'), countFor('reviewed')]);
+    const [critical, labFinal, reviewed, imgFinal] = await Promise.all([countFor('critical'), countFor('final'), countFor('reviewed'), countImagingFinal(req, q.unit)]);
+    const final = labFinal + imgFinal;
     const params = [t];
     const scopeWhere = await resultsInboxScope(req, q.unit, params);
     const r = await query(
@@ -176,28 +240,32 @@ worklistsRouter.get('/api/worklists/results', requirePermission('labs.result.vie
          LIMIT ${ROW_LIMIT}`,
         params,
     );
+    const labRows = r.rows.map((x) => ({
+        id: x.id,
+        type: 'lab',
+        ...patientDisplay(req, x),
+        testName: x.test_name,
+        value: x.value_num !== null && x.value_num !== undefined ? String(Number(x.value_num)) : x.value_text ?? '',
+        unit: x.unit ?? '',
+        status: x.status,
+        isCritical: x.is_critical,
+        acknowledgedAt: iso(x.acknowledged_at),
+        reviewedAt: iso(x.reviewed_at),
+        labOrderId: x.lab_order_id,
+        accessionNumber: x.accession_number ?? null,
+        resultedAt: iso(x.resulted_at),
+        ageMinutes: ageMinutes(x.resulted_at),
+    }));
+    // Only the 'final' tab unions imaging (plan §3 C2) — imaging has no separate "reviewed" step in
+    // this phase, and its criticals are communicated through the chart, not this inbox's critical tab.
+    const rows = q.tab === 'final' ? [...labRows, ...(await imagingFinalRows(req, q.unit))].sort((a, b) => (b.resultedAt ?? '').localeCompare(a.resultedAt ?? '')).slice(0, ROW_LIMIT) : labRows;
     ok(res, {
         tiles: [
             tile('critical', 'Critical', critical, critical ? 'danger' : undefined),
             tile('final', 'Final, to review', final, final ? 'warning' : undefined),
             tile('reviewed', 'Reviewed', reviewed, 'success'),
         ],
-        rows: r.rows.map((x) => ({
-            id: x.id,
-            type: 'lab',
-            ...patientDisplay(req, x),
-            testName: x.test_name,
-            value: x.value_num !== null && x.value_num !== undefined ? String(Number(x.value_num)) : x.value_text ?? '',
-            unit: x.unit ?? '',
-            status: x.status,
-            isCritical: x.is_critical,
-            acknowledgedAt: iso(x.acknowledged_at),
-            reviewedAt: iso(x.reviewed_at),
-            labOrderId: x.lab_order_id,
-            accessionNumber: x.accession_number ?? null,
-            resultedAt: iso(x.resulted_at),
-            ageMinutes: ageMinutes(x.resulted_at),
-        })),
+        rows,
     });
 }));
 
@@ -225,7 +293,7 @@ worklistsRouter.get('/api/worklists/imaging', requirePermission('imaging.worklis
     const r = await query(
         `SELECT ro.id, ro.patient_id, ro.encounter_id, ro.status, ro.priority, ro.modality, ro.body_region, ro.laterality, ro.contrast,
                 ro.clinical_indication, ro.transport_required, ro.scheduled_for, ro.ordered_by_name, ro.ordered_at, ro.performed_at,
-                ro.critical_value, ro.critical_value_notified_at, ro.pregnancy_status, ro.contrast_allergy,
+                ro.critical_value, ro.critical_value_notified_at, ro.pregnancy_status, ro.contrast_allergy, ro.report_document_id,
                 p.first_name, p.last_name, p.mrn,
                 ${LOCATION_COLUMNS}
          FROM radiology_orders ro
@@ -259,6 +327,7 @@ worklistsRouter.get('/api/worklists/imaging', requirePermission('imaging.worklis
             orderedAt: iso(x.ordered_at),
             performedAt: iso(x.performed_at),
             criticalOpen: Boolean(x.critical_value) && !x.critical_value_notified_at,
+            reportDocumentId: x.report_document_id ?? null,
             // Safety badges (SAF: pregnancy / contrast allergy captured at order entry, module 21).
             pregnancyStatus: x.pregnancy_status ?? null,
             contrastAllergy: x.contrast_allergy ?? null,

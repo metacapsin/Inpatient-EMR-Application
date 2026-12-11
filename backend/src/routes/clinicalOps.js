@@ -4,6 +4,8 @@ import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
+import { notify } from '../lib/notifications.js';
+import { insertPatientDocument } from '../lib/documentUpload.js';
 
 // Radiology orders (/api/Radiology/*) and code events (/api/CodeEvent/*).
 export const clinicalOpsRouter = Router();
@@ -16,6 +18,9 @@ const resulters = requirePermission('imaging.result.finalize');
 const cancellers = requirePermission('orders.cancel');
 const criticalFlaggers = requirePermission('imaging.critical.acknowledge');
 const clinical = requirePermission('codeevent.manage');
+// Phase C: the technician's report upload + the radiologist's finalize.
+const reportUploaders = requirePermission('imaging.result.upload');
+const finalizers = requirePermission('imaging.result.finalize');
 
 const ts = (v) => (v ? v.toISOString() : undefined);
 const optText = (max = 500) => z.string().trim().max(max).optional().nullable();
@@ -66,6 +71,9 @@ const radOut = (o) => ({
     dicomViewerUrl: o.dicom_viewer_url ?? undefined,
     resultedAt: ts(o.resulted_at),
     amendmentReason: o.amendment_reason ?? undefined,
+    reportDocumentId: o.report_document_id ?? undefined,
+    finalizedBy: o.finalized_by ?? undefined,
+    finalizedAt: ts(o.finalized_at),
 });
 
 async function loadRad(req, id, db = { query }) {
@@ -116,6 +124,21 @@ clinicalOpsRouter.get('/api/Radiology/order/:orderId', h(async (req, res) => {
     const r = await query('SELECT * FROM radiology_orders WHERE id = $1 AND tenant_id = $2', [req.params.orderId, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Radiology order not found');
     ok(res, radOut(r.rows[0]));
+}));
+
+// GET /api/Radiology/order/:orderId/report/download — gated by `imaging.result.view` rather than
+// `documents.view` so a radiology tech can retrieve their own upload (same rationale as the lab
+// attachment download route).
+clinicalOpsRouter.get('/api/Radiology/order/:orderId/report/download', requirePermission('imaging.result.view'), h(async (req, res) => {
+    const r = await query(
+        `SELECT d.name, d.mime_type, d.content FROM radiology_orders ro JOIN patient_documents d ON d.id = ro.report_document_id
+         WHERE ro.id = $1 AND ro.tenant_id = $2 AND d.deleted_at IS NULL`,
+        [req.params.orderId, req.user.tenantId],
+    );
+    if (!r.rowCount) throw notFound('Report not found');
+    const d = r.rows[0];
+    res.set({ 'Content-Type': d.mime_type, 'Content-Disposition': `attachment; filename="${d.name.replace(/[^\w.\- ]/g, '_')}"`, 'X-Content-Type-Options': 'nosniff' });
+    res.send(d.content);
 }));
 
 const CLOSED = ['Final', 'Amended', 'Cancelled'];
@@ -228,6 +251,55 @@ clinicalOpsRouter.put('/api/Radiology/order/:orderId/critical', criticalFlaggers
                 );
             }
         }
+        return r;
+    });
+    ok(res, radOut(out));
+}));
+
+// PUT /api/Radiology/order/:orderId/report — Phase C: the technologist's report file (a
+// `patient_documents` row, same pattern as the lab attachment). Moves the order into the
+// "Preliminary" bucket (awaiting a radiologist's read) when it isn't already closed.
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/report', reportUploaders, h(async (req, res) => {
+    const b = parse(z.object({ name: z.string().trim().min(1).max(200), mimeType: z.string().trim().max(100).regex(/^[\w.+-]+\/[\w.+-]+$/, 'Invalid mime type').default('application/octet-stream'), contentBase64: z.string().max(2_000_000) }), req.body);
+    const out = await withTx(async (db) => {
+        const o = await loadRad(req, req.params.orderId, db);
+        if (CLOSED.includes(o.status)) throw conflict(`Order is already ${o.status}`);
+        const doc = await insertPatientDocument(db, {
+            tenantId: req.user.tenantId, patientId: o.patient_id, name: b.name, documentType: 'imaging_report',
+            mimeType: b.mimeType, contentBase64: b.contentBase64, createdBy: req.user.id,
+        });
+        const r = (await db.query(
+            `UPDATE radiology_orders SET report_document_id = $1, performed_at = COALESCE(performed_at, now()),
+                    status = CASE WHEN status IN ('Ordered', 'Scheduled') THEN 'Preliminary' ELSE status END
+             WHERE id = $2 RETURNING *`,
+            [doc.id, o.id],
+        )).rows[0];
+        return r;
+    });
+    ok(res, radOut(out));
+}));
+
+// PUT /api/Radiology/order/:orderId/finalize — Phase C: the radiologist's sign-off on an uploaded
+// report file. Separate from the existing `/result` route (which is for typing impression/findings
+// text directly) — this is for when the attached report document *is* the result.
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/finalize', finalizers, h(async (req, res) => {
+    const out = await withTx(async (db) => {
+        const o = await loadRad(req, req.params.orderId, db);
+        if (CLOSED.includes(o.status)) throw conflict(`Order is already ${o.status}`);
+        if (!o.report_document_id) throw conflict('No report has been uploaded for this order yet');
+        const r = (await db.query(
+            `UPDATE radiology_orders SET status = 'Final', finalized_by = $1, finalized_at = now(), resulted_at = now() WHERE id = $2 RETURNING *`,
+            [req.user.id, o.id],
+        )).rows[0];
+        await db.query(`UPDATE orders SET status = 'completed' WHERE ref_table = 'radiology_orders' AND ref_id = $1`, [o.id]);
+        await notify(db, {
+            tenantId: req.user.tenantId,
+            userIds: [o.ordered_by].filter(Boolean),
+            type: 'radiology', action: 'result_final',
+            message: `${o.modality} ${o.body_region} report is final and ready to review`,
+            metadata: { radiologyOrderId: o.id, patientId: o.patient_id, link: `/app/worklist/results` },
+            createdBy: req.user.id,
+        });
         return r;
     });
     ok(res, radOut(out));

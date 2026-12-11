@@ -76,3 +76,29 @@ export async function markRadiologyCritical(orderId: string, body: RadiologyCrit
     );
     return unwrapOne(data) ?? (data as RadiologyOrder);
 }
+
+/** Phase C: the technologist's report file (`imaging.result.upload`). */
+export async function uploadRadiologyReport(orderId: string, body: { name: string; mimeType: string; contentBase64: string }): Promise<RadiologyOrder> {
+    const { data } = await api.put<ApiEnvelope<RadiologyOrder> | RadiologyOrder>(
+        `/api/Radiology/order/${encodeURIComponent(orderId)}/report`,
+        body
+    );
+    return unwrapOne(data) ?? (data as RadiologyOrder);
+}
+
+/** Phase C: the radiologist's sign-off on an uploaded report (`imaging.result.finalize`). */
+export async function finalizeRadiologyOrder(orderId: string): Promise<RadiologyOrder> {
+    const { data } = await api.put<ApiEnvelope<RadiologyOrder> | RadiologyOrder>(
+        `/api/Radiology/order/${encodeURIComponent(orderId)}/finalize`,
+        {}
+    );
+    return unwrapOne(data) ?? (data as RadiologyOrder);
+}
+
+/** Downloads require the Bearer token, so the plain report download URL 401s via `<a href>`. */
+export async function downloadRadiologyReport(orderId: string): Promise<void> {
+    const { data } = await api.get(`/api/Radiology/order/${encodeURIComponent(orderId)}/report/download`, { responseType: 'blob' });
+    const url = window.URL.createObjectURL(data as Blob);
+    window.open(url, '_blank');
+    setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
+}

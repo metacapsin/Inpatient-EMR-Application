@@ -48,6 +48,10 @@ export interface RadiologyOrder {
     dicomViewerUrl?: string;
     resultedAt?: string;
     amendmentReason?: string;
+    /** Phase C: the technologist's report file + the radiologist's sign-off on it. */
+    reportDocumentId?: string;
+    finalizedBy?: string;
+    finalizedAt?: string;
 }
 
 export type CreateRadiologyOrderPayload = Pick<

@@ -92,6 +92,12 @@ export default function ImagingWorklistPage() {
         if (!to) return [];
         if (r.status === 'Ordered' || r.status === 'Scheduled') return [{ key: 'ack', label: 'Acknowledge', to, icon: ScanLine, permission: 'orders.acknowledge', tone: 'primary' }, { key: 'open', label: 'Open', to }];
         if (r.criticalOpen) return [{ key: 'crit', label: 'Communicate critical', to, icon: AlertTriangle, tone: 'danger' }];
+        if (!r.reportDocumentId && (r.status === 'In Progress' || r.status === 'Patient Arrived')) {
+            return [{ key: 'upload', label: 'Attach report', to, icon: ScanLine, permission: 'imaging.result.upload', tone: 'primary' }];
+        }
+        if (r.reportDocumentId && r.status === 'Preliminary') {
+            return [{ key: 'finalize', label: 'Finalize', to, icon: ScanLine, permission: 'imaging.result.finalize', tone: 'primary' }];
+        }
         return [{ key: 'open', label: 'Open', to, icon: ScanLine }];
     };
 
