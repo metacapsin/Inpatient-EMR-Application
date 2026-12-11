@@ -2,6 +2,7 @@ import { boss, QUEUES } from '../db/queue.js';
 import { query } from '../db/pool.js';
 import { config } from '../config.js';
 import { resolveChargeNurse } from '../lib/criticalNotify.js';
+import { notify } from '../lib/notifications.js';
 
 /**
  * SAF-06: a critical lab result that nobody has acknowledged within
@@ -19,24 +20,17 @@ export async function sweepUnacknowledgedCriticals() {
     let escalated = 0;
     for (const r of due.rows) {
         const chargeNurseId = await resolveChargeNurse({ tenantId: r.tenant_id, patientId: r.patient_id });
-        const p = (await query('SELECT first_name, last_name, mrn FROM patients WHERE id = $1', [r.patient_id])).rows[0];
-        const who = p ? `${p.first_name} ${p.last_name} (${p.mrn})` : 'Patient';
-        const msg = `ESCALATED — unacknowledged ${config.criticalResultEscalationMinutes}+ min: CRITICAL ${r.test_name} for ${who}`;
-        const metadata = JSON.stringify({ labOrderId: r.lab_order_id, labResultId: r.id, patientId: r.patient_id });
-        if (chargeNurseId) {
-            await query(
-                `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata) VALUES ($1,$2,'lab','critical_result_escalated',$3,$4::jsonb)`,
-                [r.tenant_id, chargeNurseId, msg, metadata],
-            );
-        } else {
+        // Phase C5: no patient identity in the message — was `for <name> (<mrn>)`.
+        const msg = `ESCALATED — unacknowledged ${config.criticalResultEscalationMinutes}+ min: CRITICAL ${r.test_name}`;
+        const metadata = { labOrderId: r.lab_order_id, labResultId: r.id, patientId: r.patient_id, link: `/lab-results/critical` };
+        // No `req.user` in a background job — `createdBy` stays null (notify() defaults it).
+        await notify({ query }, {
+            tenantId: r.tenant_id,
             // No charge nurse resolvable for this ward/shift — re-broadcast rather than let it go
             // completely unescalated.
-            await query(
-                `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata)
-                 SELECT $1, id, 'lab', 'critical_result_escalated', $2, $3::jsonb FROM users WHERE tenant_id = $1 AND is_active AND role IN ('physician','nurse','charge_nurse')`,
-                [r.tenant_id, msg, metadata],
-            );
-        }
+            ...(chargeNurseId ? { userIds: [chargeNurseId] } : { roles: ['physician', 'nurse', 'charge_nurse'] }),
+            type: 'lab', action: 'critical_result_escalated', message: msg, metadata,
+        });
         await query('UPDATE lab_results SET escalated_at = now() WHERE id = $1', [r.id]);
         escalated++;
     }

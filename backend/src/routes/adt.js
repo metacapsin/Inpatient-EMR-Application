@@ -7,6 +7,7 @@ import { assertBedFree, fulfillReservations, lockBed, performTransfer, vacateBed
 import { recordAdtEvent } from '../lib/adtNotify.js';
 import { computeDischargeGates } from '../lib/dischargeGates.js';
 import { isValidDispositionCode } from '../lib/dispositionCodes.js';
+import { notify } from '../lib/notifications.js';
 
 /**
  * CMS CoP 42 CFR 482.24(d) notifications: one log row per recipient + a delivery job (see lib/adtNotify.js).
@@ -17,11 +18,10 @@ const enqueueAdtNotification = (req, encounterId, eventType, extra = {}) => reco
 /** Tell every other active staff member in the tenant about a bed-flow event (best effort; never fails the ADT call). */
 async function notifyStaff(req, action, message, metadata) {
     try {
-        await query(
-            `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata, created_by)
-             SELECT $1, id, 'adt', $2, $3, $4::jsonb, $5 FROM users WHERE tenant_id = $1 AND is_active AND id <> $5`,
-            [req.user.tenantId, action, message, JSON.stringify(metadata), req.user.id],
-        );
+        await notify({ query }, {
+            tenantId: req.user.tenantId, broadcastAll: true, excludeUserId: req.user.id,
+            type: 'adt', action, message, metadata, createdBy: req.user.id,
+        });
     } catch (e) {
         console.error('[notify] failed:', e.message);
     }
@@ -105,9 +105,8 @@ adtRouter.post('/api/admissions', admitters, h(async (req, res) => {
         await fulfillReservations(db, b.bedId);
         return e;
     });
-    const patient = (await query(`SELECT mrn, first_name, last_name, dob FROM patients WHERE id = $1 AND tenant_id = $2`, [enc.patient_id, req.user.tenantId])).rows[0];
-    const who = patient ? `${patient.first_name} ${patient.last_name}` : 'Patient';
-    await notifyStaff(req, 'admitted', `${who} was admitted`, { encounterId: enc.id, patientId: enc.patient_id, bedId: enc.bed_id });
+    // Phase C5: no patient identity in the message, matching 'transferred'/'discharged' below — was `${who} was admitted`.
+    await notifyStaff(req, 'admitted', 'A patient was admitted', { encounterId: enc.id, patientId: enc.patient_id, bedId: enc.bed_id });
     await enqueueAdtNotification(req, enc.id, 'A01');
     success(res, 'Patient admitted', { encounter: encounterOut(enc) }, 201);
 }));

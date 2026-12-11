@@ -95,9 +95,11 @@ const notifOut = (n) => ({
     modifiedAt: iso(n.modified_at),
 });
 
+// Phase C5: ?unread=1 for the bell dropdown (newest 10, unread only); omitted keeps the full list.
 dashboardRouter.get('/notifications', h(async (req, res) => {
+    const unreadOnly = req.query.unread === '1' || req.query.unread === 'true';
     const r = await query(
-        `SELECT * FROM notifications WHERE user_id = $1 AND tenant_id = $2 AND is_active ORDER BY created_at DESC LIMIT 100`,
+        `SELECT * FROM notifications WHERE user_id = $1 AND tenant_id = $2 AND is_active${unreadOnly ? ' AND NOT is_read' : ''} ORDER BY created_at DESC LIMIT 100`,
         [req.user.id, req.user.tenantId],
     );
     ok(res, r.rows.map(notifOut));

@@ -232,24 +232,15 @@ clinicalOpsRouter.put('/api/Radiology/order/:orderId/critical', criticalFlaggers
                 orderingUserId: o.ordered_by,
                 attendingUserId: encounter?.attending_physician_id ?? null,
             });
-            const p = (await db.query('SELECT first_name, last_name, mrn FROM patients WHERE id = $1', [o.patient_id])).rows[0];
-            const who = p ? `${p.first_name} ${p.last_name} (${p.mrn})` : 'Patient';
-            const msg = `CRITICAL imaging finding — ${o.modality} ${o.body_region} for ${who} — acknowledgement required`;
-            const metadata = JSON.stringify({ radiologyOrderId: o.id, patientId: o.patient_id });
-            if (targets) {
-                for (const userId of targets) {
-                    await db.query(
-                        `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata, created_by) VALUES ($1,$2,'radiology','critical_result',$3,$4::jsonb,$5)`,
-                        [req.user.tenantId, userId, msg, metadata, req.user.id],
-                    );
-                }
-            } else {
-                await db.query(
-                    `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata, created_by)
-                     SELECT $1, id, 'radiology', 'critical_result', $2, $3::jsonb, $4 FROM users WHERE tenant_id = $1 AND is_active AND role IN ('physician','nurse','charge_nurse')`,
-                    [req.user.tenantId, msg, metadata, req.user.id],
-                );
-            }
+            // Phase C5: no patient identity in the message — was `for <name> (<mrn>)`.
+            const msg = `CRITICAL imaging finding — ${o.modality} ${o.body_region} — acknowledgement required`;
+            const metadata = { radiologyOrderId: o.id, patientId: o.patient_id, link: `/app/imaging/worklist?status=critical` };
+            await notify(db, {
+                tenantId: req.user.tenantId,
+                ...(targets ? { userIds: targets } : { roles: ['physician', 'nurse', 'charge_nurse'] }),
+                type: 'radiology', action: 'critical_result', message: msg, metadata,
+                createdBy: req.user.id,
+            });
         }
         return r;
     });

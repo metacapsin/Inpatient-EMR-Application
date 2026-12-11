@@ -137,8 +137,6 @@ export function computeFlags({ valueNum, refLow, refHigh, abnormalFlag, isCritic
 // to the broadcast only when none of those can be resolved (unstaffed ward, no attending on file,
 // etc.) — missing a critical alert is worse than over-notifying.
 async function notifyCritical(db, req, order, results) {
-    const p = (await db.query('SELECT first_name, last_name, mrn FROM patients WHERE id = $1', [order.patient_id])).rows[0];
-    const who = p ? `${p.first_name} ${p.last_name} (${p.mrn})` : 'Patient';
     const encounter = order.encounter_id
         ? (await db.query('SELECT attending_physician_id FROM encounters WHERE id = $1', [order.encounter_id])).rows[0]
         : null;
@@ -149,22 +147,16 @@ async function notifyCritical(db, req, order, results) {
         attendingUserId: encounter?.attending_physician_id ?? null,
     });
     for (const r of results) {
-        const msg = `CRITICAL ${r.test_name}: ${r.value_num ?? r.value_text ?? ''} ${r.unit ?? ''} for ${who} — acknowledgement required`.replace(/\s+/g, ' ').trim();
-        const metadata = JSON.stringify({ labOrderId: order.id, labResultId: r.id, patientId: order.patient_id });
-        if (targets) {
-            for (const userId of targets) {
-                await db.query(
-                    `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata, created_by) VALUES ($1,$2,'lab','critical_result',$3,$4::jsonb,$5)`,
-                    [req.user.tenantId, userId, msg, metadata, req.user.id],
-                );
-            }
-        } else {
-            await db.query(
-                `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata, created_by)
-                 SELECT $1, id, 'lab', 'critical_result', $2, $3::jsonb, $4 FROM users WHERE tenant_id = $1 AND is_active AND role IN ('physician','nurse')`,
-                [req.user.tenantId, msg, metadata, req.user.id],
-            );
-        }
+        // Phase C5: no patient identity in the message (the link + metadata carry the id; the
+        // signed-in viewer's own chart resolves a display name) — was `for <name> (<mrn>)`.
+        const msg = `CRITICAL ${r.test_name}: ${r.value_num ?? r.value_text ?? ''} ${r.unit ?? ''} — acknowledgement required`.replace(/\s+/g, ' ').trim();
+        const metadata = { labOrderId: order.id, labResultId: r.id, patientId: order.patient_id, link: `/lab-results/critical` };
+        await notify(db, {
+            tenantId: req.user.tenantId,
+            ...(targets ? { userIds: targets } : { roles: ['physician', 'nurse'] }),
+            type: 'lab', action: 'critical_result', message: msg, metadata,
+            createdBy: req.user.id,
+        });
     }
 }
 

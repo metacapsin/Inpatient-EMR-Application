@@ -109,6 +109,11 @@ test('labWorkflow: physician verifies -> final, order moves to Resulted, orderin
     const notes = await pool.query(`SELECT * FROM notifications WHERE user_id = $1 AND type = 'lab' AND action = 'result_final'`, [fx.md.id]);
     assert.equal(notes.rowCount, 1, 'the ordering physician (also the attending) is notified once');
     assert.equal(notes.rows[0].message.includes(fx.patient.lastName ?? 'Flow'), false, 'no patient identity in the message');
+    assert.ok(notes.rows[0].metadata.link, 'a link the bell can navigate to');
+
+    const bell = await call('GET', '/notifications?unread=1', { token: fx.md.token });
+    assert.equal(bell.status, 200);
+    assert.ok(bell.body.data.some((n) => n.action === 'result_final'), 'shows up in the unread bell list');
 });
 
 test('labWorkflow: a result is hidden from a caller without enter/verify until it is final; the tech sees their own preliminary work', async () => {
