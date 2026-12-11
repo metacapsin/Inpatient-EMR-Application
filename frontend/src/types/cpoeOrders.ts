@@ -30,6 +30,23 @@ export type CpoeOrderRow = {
     reason?: string | null;
     replacesOrderId?: string | null;
     orderSetId?: string | null;
+    /** Phase C: pharmacy verification (medication/PRN-STAT orders only). */
+    verificationStatus?: 'pending' | 'verified' | 'rejected';
+    verifiedBy?: string | null;
+    verifiedAt?: string | null;
+    rejectionReason?: string | null;
+};
+
+export const PHARMACY_REJECT_REASONS = ['dose', 'interaction', 'allergy', 'duplicate', 'formulary', 'clarification', 'other'] as const;
+export type PharmacyRejectReason = (typeof PHARMACY_REJECT_REASONS)[number];
+export const PHARMACY_REJECT_REASON_LABEL: Record<PharmacyRejectReason, string> = {
+    dose: 'Dose concern',
+    interaction: 'Interaction',
+    allergy: 'Allergy',
+    duplicate: 'Duplicate therapy',
+    formulary: 'Formulary issue',
+    clarification: 'Needs clarification',
+    other: 'Other',
 };
 
 export type CdsOverrideInput = { reason: string };

@@ -175,6 +175,8 @@ export interface PharmacyQueueRow extends WorklistRowBase {
     cdsOverrides?: number;
     orderedBy?: string | null;
     orderedAt?: string | null;
+    verificationStatus?: 'pending' | 'verified' | 'rejected';
+    rejectionReason?: string | null;
     // alert
     contextType?: string;
     contextId?: string;

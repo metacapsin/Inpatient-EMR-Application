@@ -29,15 +29,27 @@ async function assertPatient(req, patientId) {
 }
 
 // ------------------------------------------------------------ medication list
-const medOut = (m) => ({ id: m.id, _id: m.id, name: m.name, dose: m.dose ?? undefined, route: m.route ?? undefined, frequency: m.frequency ?? undefined, instructions: m.instructions ?? undefined, source: m.source ?? 'inpatient', encounterId: m.encounter_id ?? undefined, nextScheduledTime: iso(m.next_scheduled_time), createdAt: iso(m.created_at) });
+// Phase C: pharmacy verification rides on the orders ledger (orders.ref_table = 'medications'), not
+// on the medications table itself — joined in so the MAR can show the badge without a second call.
+const medOut = (m) => ({
+    id: m.id, _id: m.id, name: m.name, dose: m.dose ?? undefined, route: m.route ?? undefined, frequency: m.frequency ?? undefined,
+    instructions: m.instructions ?? undefined, source: m.source ?? 'inpatient', encounterId: m.encounter_id ?? undefined,
+    nextScheduledTime: iso(m.next_scheduled_time), createdAt: iso(m.created_at),
+    verificationStatus: m.verification_status ?? undefined, rejectionReason: m.rejection_reason ?? undefined,
+});
 
 // ?source=inpatient (default — the MAR list) | home | all
 medicationRouter.get('/api/patients/:patientId/medications', medReaders, h(async (req, res) => {
     const q = parse(z.object({ source: z.enum(['inpatient', 'home', 'all']).default('inpatient') }), req.query);
     const params = [req.user.tenantId, req.params.patientId];
-    let where = 'tenant_id = $1 AND patient_id = $2 AND is_active';
-    if (q.source !== 'all') { params.push(q.source); where += ` AND source = $${params.length}`; }
-    const r = await query(`SELECT * FROM medications WHERE ${where} ORDER BY source, name`, params);
+    let where = 'm.tenant_id = $1 AND m.patient_id = $2 AND m.is_active';
+    if (q.source !== 'all') { params.push(q.source); where += ` AND m.source = $${params.length}`; }
+    const r = await query(
+        `SELECT m.*, o.verification_status, o.rejection_reason FROM medications m
+         LEFT JOIN orders o ON o.ref_table = 'medications' AND o.ref_id = m.id AND o.tenant_id = m.tenant_id
+         WHERE ${where} ORDER BY m.source, m.name`,
+        params,
+    );
     ok(res, r.rows.map(medOut));
 }));
 

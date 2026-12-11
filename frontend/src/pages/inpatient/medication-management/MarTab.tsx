@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { getApiErrorMessage } from '../../../lib/httpError';
 import * as medApi from '../../../services/medicationManagement.service';
 import type { MarRow, PatientMedicationRow } from '../../../types/medicationManagement';
 import { Loader2 } from 'lucide-react';
+
+const VERIFICATION_BADGE: Record<string, string> = {
+    pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
+    verified: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200',
+    rejected: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
+};
+const VERIFICATION_LABEL: Record<string, string> = { pending: 'Pending', verified: 'Verified', rejected: 'Rejected' };
 
 interface MarTabProps {
     patientId: string;
@@ -47,6 +54,8 @@ export function MarTab({ patientId, defaultGivenBy, canAdminister = false }: Mar
     useEffect(() => {
         setGivenBy(defaultGivenBy);
     }, [defaultGivenBy]);
+
+    const medicationById = useMemo(() => new Map(medications.map((m) => [m.id, m])), [medications]);
 
     function openGive(row: MarRow) {
         setGiveTarget(row);
@@ -111,6 +120,7 @@ export function MarTab({ patientId, defaultGivenBy, canAdminister = false }: Mar
                                         <th className="px-3 py-2">Route</th>
                                         <th className="px-3 py-2">Frequency</th>
                                         <th className="px-3 py-2">Next due</th>
+                                        <th className="px-3 py-2">Verification</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -124,6 +134,15 @@ export function MarTab({ patientId, defaultGivenBy, canAdminister = false }: Mar
                                                 {m.nextScheduledTime
                                                     ? new Date(m.nextScheduledTime).toLocaleString()
                                                     : '—'}
+                                            </td>
+                                            <td className="px-3 py-2">
+                                                {m.verificationStatus ? (
+                                                    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${VERIFICATION_BADGE[m.verificationStatus]}`} title={m.rejectionReason ?? undefined}>
+                                                        {VERIFICATION_LABEL[m.verificationStatus]}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-gray-400">—</span>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}
@@ -150,7 +169,10 @@ export function MarTab({ patientId, defaultGivenBy, canAdminister = false }: Mar
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {marRows.map((r) => (
+                                    {marRows.map((r) => {
+                                        const med = medicationById.get(r.medicationId);
+                                        const rejected = med?.verificationStatus === 'rejected';
+                                        return (
                                         <tr key={r.id} className="border-t border-gray-100 dark:border-gray-700">
                                             <td className="px-3 py-2">{r.medicationName}</td>
                                             <td className="px-3 py-2">{new Date(r.scheduledTime).toLocaleString()}</td>
@@ -160,7 +182,11 @@ export function MarTab({ patientId, defaultGivenBy, canAdminister = false }: Mar
                                             </td>
                                             <td className="px-3 py-2">{r.givenBy || '—'}</td>
                                             <td className="px-3 py-2">
-                                                {canAdminister && r.status === 'due' ? (
+                                                {rejected && r.status === 'due' ? (
+                                                    <span className="text-xs font-semibold text-red-700 dark:text-red-300" title={med?.rejectionReason}>
+                                                        Rejected — do not give
+                                                    </span>
+                                                ) : canAdminister && r.status === 'due' ? (
                                                     <button
                                                         type="button"
                                                         className="rounded bg-primary px-2 py-1 text-xs font-medium text-white"
@@ -171,7 +197,8 @@ export function MarTab({ patientId, defaultGivenBy, canAdminister = false }: Mar
                                                 ) : null}
                                             </td>
                                         </tr>
-                                    ))}
+                                        );
+                                    })}
                                 </tbody>
                             </table>
                             {marRows.length === 0 ? (

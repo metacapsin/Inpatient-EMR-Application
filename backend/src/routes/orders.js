@@ -8,6 +8,7 @@ import { checkInteractions, recordCdsAlerts } from '../lib/cds/check.js';
 import { requiresOverride } from '../lib/cds/policy.js';
 import { cdsOverrideSchema } from '../lib/cds/schemas.js';
 import { resolveLabTestCodes } from '../lib/labCatalog.js';
+import { notify } from '../lib/notifications.js';
 
 const TERMINAL_STATUSES = ['completed', 'discontinued', 'cancelled'];
 
@@ -27,6 +28,9 @@ const cancellers = requirePermission('orders.cancel');
 // co-sign that follows is a genuine clinical attestation — admin must not be able to do it on
 // someone else's behalf, same reasoning as clinical-note co-sign (SEC-17 family).
 const cosigners = requirePermission('orders.cosign');
+// Phase C: pharmacy verification — a clinical attestation (SEC-17: admin excluded by the map).
+const verifiers = requirePermission('meds.verify');
+const rejecters = requirePermission('meds.reject');
 
 const optText = (max = 500) => z.string().trim().max(max).optional().nullable();
 const ts = z.string().datetime({ offset: true }).or(z.string().datetime({ local: true }));
@@ -458,6 +462,55 @@ function detailRowToFields(orderType, detailRow) {
     const { id, tenantId, patientId, encounterId, createdAt, orderedBy, ...fields } = d;
     return fields;
 }
+
+const REJECT_REASONS = ['dose', 'interaction', 'allergy', 'duplicate', 'formulary', 'clarification', 'other'];
+
+// POST /api/orders/:id/verify — pharmacy verification (Phase C). Medication/PRN-STAT orders only;
+// `orderTypeScopeForRole` already confines a pharmacist's reads to that scope, this re-checks it on
+// the write too so the gate can't be bypassed by guessing another order's id.
+ordersRouter.post('/api/orders/:id/verify', verifiers, h(async (req, res) => {
+    const out = await withTx(async (db) => {
+        const o = await loadOrderForUpdate(db, req, req.params.id);
+        if (!['medication', 'prn_stat'].includes(o.order_type)) throw badRequest('Only medication/PRN-STAT orders can be verified');
+        if (o.verification_status !== 'pending') throw conflict(`Order verification is already '${o.verification_status}'`);
+        return (await db.query(
+            `UPDATE orders SET verification_status = 'verified', verified_at = now(), verified_by = $1 WHERE id = $2 RETURNING *`,
+            [req.user.id, o.id],
+        )).rows[0];
+    });
+    const [hydrated] = await hydrateDetails(req, [out]);
+    ok(res, hydrated);
+}));
+
+// POST /api/orders/:id/reject — pharmacy rejection with a fixed reason code (+ free text). The
+// order stays active (not discontinued) but the MAR badge shows "rejected, do not give" until a new
+// order replaces it — the prescriber decides whether to replace it, Phase C doesn't force that.
+ordersRouter.post('/api/orders/:id/reject', rejecters, h(async (req, res) => {
+    const b = parse(z.object({ reason: z.enum(REJECT_REASONS), notes: optText(1000) }), req.body);
+    const out = await withTx(async (db) => {
+        const o = await loadOrderForUpdate(db, req, req.params.id);
+        if (!['medication', 'prn_stat'].includes(o.order_type)) throw badRequest('Only medication/PRN-STAT orders can be rejected');
+        if (o.verification_status !== 'pending') throw conflict(`Order verification is already '${o.verification_status}'`);
+        const reasonText = [b.reason, b.notes].filter(Boolean).join(': ');
+        const r = (await db.query(
+            `UPDATE orders SET verification_status = 'rejected', rejection_reason = $1, verified_at = now(), verified_by = $2 WHERE id = $3 RETURNING *`,
+            [reasonText, req.user.id, o.id],
+        )).rows[0];
+        if (o.ordered_by) {
+            await notify(db, {
+                tenantId: req.user.tenantId,
+                userIds: [o.ordered_by],
+                type: 'pharmacy', action: 'order_rejected',
+                message: `Pharmacy rejected an order — ${b.reason}`,
+                metadata: { orderId: o.id, patientId: o.patient_id, reason: b.reason, link: `/app/inpatient/medication-management` },
+                createdBy: req.user.id,
+            });
+        }
+        return r;
+    });
+    const [hydrated] = await hydrateDetails(req, [out]);
+    ok(res, hydrated);
+}));
 
 ordersRouter.post('/api/orders/:id/renew', writers, h(async (req, res) => {
     const out = await withTx(async (db) => {

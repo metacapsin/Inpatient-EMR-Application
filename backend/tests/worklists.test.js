@@ -440,7 +440,7 @@ test('worklists: pharmacy — pharmacist sees orders to verify / overridden aler
     assert.equal(dl.body.data.rows[0].patientName, 'Other Bed');
 
     // Verification stamp is server-owned: once set (Phase C action), the order leaves the queue.
-    await pool.query(`UPDATE orders SET verified_at = now(), verified_by = $1 WHERE id = $2`, [fx.pharm.id, fx.medOrder.id]);
+    assert.equal((await call('POST', `/api/orders/${fx.medOrder.id}/verify`, { token: fx.pharm.token })).status, 200);
     assert.equal(tileValue((await call('GET', '/api/worklists/pharmacy', { token: fx.pharm.token })).body, 'verify'), 1);
 
     // meds.verify is pharmacist-only (SEC-17 keeps it from admin).

@@ -706,13 +706,16 @@ worklistsRouter.get('/api/worklists/unit', requirePermission('beds.manage'), h(a
 // last 24 h, medication reconciliations pending (draft, or admission rec never opened), discharge
 // medication lists awaiting review. Actions link to the chart Medications tab, Medication
 // Management and the discharge workspace.
-const PHARM_VERIFY_WHERE = `o.order_type IN ('medication', 'prn_stat') AND o.status = 'active' AND o.verified_at IS NULL`;
+// Phase C: `verification_status` (migration 039) is now the canonical gate — `verified_at` alone
+// predates the reject path and would also match a rejected order.
+const PHARM_VERIFY_WHERE = `o.order_type IN ('medication', 'prn_stat') AND o.status = 'active' AND o.verification_status = 'pending'`;
+const PHARM_REJECTED_WHERE = `o.order_type IN ('medication', 'prn_stat') AND o.verification_status = 'rejected'`;
 const PHARM_ALERT_WHERE = `ca.outcome = 'overridden' AND ca.created_at >= now() - interval '24 hours'`;
 
 worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'), h(async (req, res) => {
-    const q = parse(z.object({ tab: z.enum(['verify', 'alerts', 'medrec', 'discharge']).default('verify') }), req.query);
+    const q = parse(z.object({ tab: z.enum(['verify', 'alerts', 'medrec', 'discharge', 'rejected']).default('verify') }), req.query);
     const t = req.user.tenantId;
-    const [toVerify, alerts, medrecDraft, medrecMissing, dischargeLists] = await Promise.all([
+    const [toVerify, alerts, medrecDraft, medrecMissing, dischargeLists, rejected] = await Promise.all([
         count(`SELECT count(*)::int AS n FROM orders o WHERE o.tenant_id = $1 AND ${PHARM_VERIFY_WHERE}`, [t]),
         count(`SELECT count(*)::int AS n FROM cds_alerts ca WHERE ca.tenant_id = $1 AND ${PHARM_ALERT_WHERE}`, [t]),
         count(
@@ -723,12 +726,15 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
         ),
         Promise.resolve(0),
         count(`SELECT count(*)::int AS n FROM discharge_medications dm JOIN encounters e ON e.id = dm.encounter_id WHERE dm.tenant_id = $1 AND e.status <> 'discharged'`, [t]),
+        count(`SELECT count(*)::int AS n FROM orders o WHERE o.tenant_id = $1 AND ${PHARM_REJECTED_WHERE}`, [t]),
     ]);
 
     let rows = [];
-    if (q.tab === 'verify') {
+    if (q.tab === 'verify' || q.tab === 'rejected') {
+        const where = q.tab === 'verify' ? PHARM_VERIFY_WHERE : PHARM_REJECTED_WHERE;
         const r = await query(
             `SELECT o.id, o.patient_id, o.encounter_id, o.order_type, o.status, o.ordered_at, o.is_verbal, o.requires_cosign, o.cosigned_at, o.reason,
+                    o.verification_status, o.rejection_reason, o.verified_at,
                     COALESCE(m.name, ps.medication_name) AS med_name, m.dose, m.route, m.frequency, COALESCE(m.priority, ps.urgency_level) AS priority,
                     ou.first_name AS ob_first, ou.last_name AS ob_last,
                     p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS},
@@ -739,7 +745,7 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
              LEFT JOIN prn_stat_orders ps ON o.ref_table = 'prn_stat_orders' AND ps.id = o.ref_id
              LEFT JOIN users ou ON ou.id = o.ordered_by
              ${encounterLocationJoin('o.encounter_id')}
-             WHERE o.tenant_id = $1 AND ${PHARM_VERIFY_WHERE}
+             WHERE o.tenant_id = $1 AND ${where}
              ORDER BY ${PRIORITY_ORDER("COALESCE(m.priority, ps.urgency_level, 'routine')")}, o.ordered_at ASC
              LIMIT ${ROW_LIMIT}`,
             [t],
@@ -757,9 +763,11 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
             isVerbal: Boolean(x.is_verbal),
             awaitingCosign: Boolean(x.requires_cosign) && !x.cosigned_at,
             cdsOverrides: x.overrides ?? 0,
+            verificationStatus: x.verification_status,
+            rejectionReason: x.rejection_reason ?? null,
             orderedBy: [x.ob_first, x.ob_last].filter(Boolean).join(' ') || null,
             orderedAt: iso(x.ordered_at),
-            ageMinutes: ageMinutes(x.ordered_at),
+            ageMinutes: ageMinutes(x.verified_at ?? x.ordered_at),
         }));
     } else if (q.tab === 'alerts') {
         const r = await query(
@@ -851,6 +859,7 @@ worklistsRouter.get('/api/worklists/pharmacy', requirePermission('meds.verify'),
             tile('alerts', 'Interaction alerts overridden (24 h)', alerts, alerts ? 'danger' : undefined),
             tile('medrec', 'Med recs pending', medrecDraft + medrecMissing, medrecDraft + medrecMissing ? 'warning' : undefined),
             tile('discharge', 'Discharge med lists', dischargeLists, 'info'),
+            tile('rejected', 'Rejected', rejected, rejected ? 'danger' : undefined),
         ],
         rows,
     });

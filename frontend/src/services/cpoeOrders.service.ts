@@ -1,5 +1,5 @@
 import api from './api';
-import type { CpoeOrderRow, OrderSet, OrderSetInput, PlaceOrderBody } from '../types/cpoeOrders';
+import type { CpoeOrderRow, OrderSet, OrderSetInput, PharmacyRejectReason, PlaceOrderBody } from '../types/cpoeOrders';
 
 type Envelope<T> = { status: string; message?: string; data?: T };
 
@@ -30,6 +30,19 @@ export async function acknowledgeOrder(orderId: string): Promise<CpoeOrderRow> {
 export async function cosignOrder(orderId: string): Promise<CpoeOrderRow> {
     const { data } = await api.post<Envelope<CpoeOrderRow>>(`/api/orders/${encodeURIComponent(orderId)}/cosign`, {});
     if (!data?.data) throw new Error(data?.message || 'Order was not co-signed');
+    return data.data;
+}
+
+/** Phase C: pharmacy verification (meds.verify / meds.reject — medication/PRN-STAT orders only). */
+export async function verifyOrder(orderId: string): Promise<CpoeOrderRow> {
+    const { data } = await api.post<Envelope<CpoeOrderRow>>(`/api/orders/${encodeURIComponent(orderId)}/verify`, {});
+    if (!data?.data) throw new Error(data?.message || 'Order was not verified');
+    return data.data;
+}
+
+export async function rejectOrder(orderId: string, reason: PharmacyRejectReason, notes?: string): Promise<CpoeOrderRow> {
+    const { data } = await api.post<Envelope<CpoeOrderRow>>(`/api/orders/${encodeURIComponent(orderId)}/reject`, { reason, notes });
+    if (!data?.data) throw new Error(data?.message || 'Order was not rejected');
     return data.data;
 }
 
