@@ -45,6 +45,8 @@ export async function seedOpsDemo(db, tenantId, { password }) {
     const domain = admin.email.split('@')[1];
     const physician = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'physician' ORDER BY created_at LIMIT 1`, [t]);
     const nurse1 = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'nurse' ORDER BY created_at LIMIT 1`, [t]);
+    const labTech = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'lab_tech' ORDER BY created_at LIMIT 1`, [t]);
+    const pharmacist = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'pharmacist' ORDER BY created_at LIMIT 1`, [t]);
     const wards = Object.fromEntries((await db.query('SELECT id, code FROM wards WHERE tenant_id = $1', [t])).rows.map((w) => [w.code, w.id]));
     const patients = (await db.query('SELECT id FROM patients WHERE tenant_id = $1 ORDER BY mrn', [t])).rows.map((p) => p.id);
     const enc = await one(`SELECT id FROM encounters WHERE tenant_id = $1 AND patient_id = $2 AND status <> 'discharged'`, [t, patients[0]]);
@@ -142,5 +144,51 @@ export async function seedOpsDemo(db, tenantId, { password }) {
          VALUES ($1,$2,$3,'X-Ray','Chest','N/A','Pneumonia follow-up','["J18.9"]','Routine',$4,'Sarah Chen')`,
         [t, p0, enc.id, physician.id],
     );
+
+    // --- RBAC Phase C: one row per demo flow, so every portal and the results inbox show
+    // something on first login (plan §3 C6). Guarded on the department roles that produce them
+    // existing — `seedRoleUsers` runs before this on a fresh seed; on a re-seed of an
+    // already-initialized tenant `seedOpsDemo` returns early above and never reaches here.
+    if (labTech) {
+        const prelimOrder = (await one(
+            `INSERT INTO lab_orders (tenant_id, patient_id, encounter_id, lab_tests, order_status, priority, ordering_provider_name, office_notes, accession_number, specimen_type, collected_at, collected_by)
+             VALUES ($1,$2,$3,'[{"name":"Troponin"}]','In Progress','Urgent','Sarah Chen','Chest pain work-up','ACC-DEMO-0001','Blood', now() - interval '20 minutes', $4) RETURNING id`,
+            [t, p0, enc.id, labTech.id],
+        ));
+        await db.query(
+            `INSERT INTO lab_results (tenant_id, lab_order_id, patient_id, test_name, value_num, unit, ref_low, ref_high, abnormal_flag, status, resulted_by)
+             VALUES ($1,$2,$3,'Troponin',0.08,'ng/mL',0,0.04,'H','preliminary',$4)`,
+            [t, prelimOrder.id, p0, labTech.id],
+        );
+    }
+    {
+        const report = await one(
+            `INSERT INTO patient_documents (tenant_id, patient_id, name, document_type, mime_type, content, created_by)
+             VALUES ($1,$2,'CT Head report (demo).txt','imaging_report','text/plain',$3,$4) RETURNING id`,
+            [t, p0, Buffer.from('CT Head — awaiting radiologist read (demo document).\n'), labTech?.id ?? physician.id],
+        );
+        await db.query(
+            `INSERT INTO radiology_orders (tenant_id, patient_id, encounter_id, modality, body_region, laterality, clinical_indication, icd10_codes, priority, ordered_by, ordered_by_name, status, performed_at, report_document_id)
+             VALUES ($1,$2,$3,'CT','Head','N/A','Fall, rule out bleed','["R41.82"]','Urgent',$4,'Sarah Chen','Preliminary', now() - interval '15 minutes', $5)`,
+            [t, p0, enc.id, physician.id, report.id],
+        );
+    }
+    await db.query(
+        `INSERT INTO record_requests (tenant_id, patient_id, encounter_id, requested_by, request_type, notes, status)
+         VALUES ($1,$2,$3,$4,'outside_records','Prior cardiology records from City General','open')`,
+        [t, p0, enc.id, nurse1.id],
+    );
+    if (pharmacist) {
+        const rejMed = await one(
+            `INSERT INTO medications (tenant_id, patient_id, encounter_id, name, dose, route, frequency, next_scheduled_time)
+             VALUES ($1,$2,$3,'Ketorolac','30 mg','IV','Q6H', now() + interval '2 hours') RETURNING id`,
+            [t, p0, enc.id],
+        );
+        await db.query(
+            `INSERT INTO orders (tenant_id, patient_id, encounter_id, order_type, ref_table, ref_id, ordered_by, verification_status, rejection_reason, verified_by, verified_at)
+             VALUES ($1,$2,$3,'medication','medications',$4,$5,'rejected','allergy: NSAID allergy on file',$6, now() - interval '10 minutes')`,
+            [t, p0, enc.id, rejMed.id, physician.id, pharmacist.id],
+        );
+    }
     return true;
 }

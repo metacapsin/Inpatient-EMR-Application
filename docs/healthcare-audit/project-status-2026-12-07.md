@@ -1,6 +1,6 @@
 # Project Status: Completed Modules and What Comes Next
 
-Date: 2026-12-07, refreshed 2026-12-08 after the chart-notes merge and RBAC Phase B. Prepared from the `rbac-phase-a` and `in-patient-notes` branches plus `docs/healthcare-audit/progress-log.md`, `module-inventory.md`, `next-module-plan.md` and the per-module completion reports. This file is the one-page answer to "what is done and what are we building next"; the per-module `01-completed-work.md` files remain the detailed record.
+Date: 2026-12-07, refreshed 2026-12-08 after the chart-notes merge and RBAC Phase B, refreshed again 2026-12-11 after RBAC Phase C. Prepared from the `rbac-phase-a` and `in-patient-notes` branches plus `docs/healthcare-audit/progress-log.md`, `module-inventory.md`, `next-module-plan.md` and the per-module completion reports. This file is the one-page answer to "what is done and what are we building next"; the per-module `01-completed-work.md` files remain the detailed record.
 
 ## 1. Branches and how they relate
 
@@ -59,6 +59,8 @@ Recommended merge direction: `in-patient-notes` → `rbac-phase-a`, then `rbac-p
 
 - **RBAC Phase B (2026-12-08, `rbac/05-phase-b-completed.md`).** Department portals on one shared `DepartmentWorklist` component and one read-only `routes/worklists.js`: lab, imaging, provider, nursing (+ charge-nurse unit overview), pharmacy, medical records, front desk; `ROLE_HOME` points every role at its portal or existing page; Home/logo go there. Migration 036 (`orders.verified_at/by`, read only). Backend suite 166/166; 13 landing screenshots in `rbac/screenshots/`.
 
+- **RBAC Phase C (2026-12-11, `rbac/07-phase-c-completed.md`).** The five hand-offs between departments: lab result verification (technician entries forced preliminary, physician verifies), lab/imaging report attachments + a results inbox, imaging report upload + radiologist finalize, medical-records requests (new `record_requests` table and router, plus the general document-upload UI `module-inventory.md` flagged missing), pharmacy order verify/reject with an MAR badge. The five pre-existing inline notification inserts (critical labs, critical imaging, ADT bed-flow, critical-result escalation) plus the four new producers all now go through one `lib/notifications.js` `notify()` helper; the bell shows relative time, type badges and navigates to a link. Migration 039. Backend suite 171/171 → 201/201.
+
 ### Earlier, pre-audit modules (on `main`, verified by the audit)
 
 Tenant and hospital setup, patient search and list, allergies, bed management and EVS, medication reconciliation, code events, eligibility verification (Stedi 270/271), appointments, visitors and family contacts, FHIR Patient Access API (8 resources), ICD-10-CM problem list, CDS drug-interaction and allergy engine.
@@ -67,33 +69,34 @@ Tenant and hospital setup, patient search and list, allergies, bed management an
 
 | Module | State | Where |
 |---|---|---|
-| RBAC Phase C: request → fulfil → review | Designed, not started. Lab report upload and verify step, results inbox, imaging report upload, medical-records request queue, notification producer | `rbac/02-role-based-ui-plan.md` §4, §6 Phase C |
 | RBAC Phase D: hardening | Designed, not started. Per-tenant permission overrides screen, nurse unit scoping, audit event on every 403, critical-result escalation to charge nurse then attending | `rbac/02-role-based-ui-plan.md` §6 Phase D |
+| RBAC Phase C finishing touches | Two items Phase C left open: `role-based-ui-design.html` and `role-access-test-matrix.xlsx` were not updated, and there are no role-walk screenshots for the new screens | `rbac/07-phase-c-completed.md` §Open items |
 | Medication safety / electronic MAR | Proposal written 2026-11-13, awaiting approval. Deferred to the end of Phase 1 per your direction. Closes SAF-02/03/04/16/17/18/23, BUG-15 | `medication-safety/00-proposal.md` |
 | Nursing documentation | Proposal written 2026-11-13, awaiting approval. Deferred to the end of Phase 1 per your direction. Shift notes, SBAR handoff, risk assessments persisted, server-side flowsheet signatures. Closes SAF-05/09, BUG-03/11, SEC-09 | `nursing-documentation/00-proposal.md` |
 | Dead code and pages | Listed as pending module 14, not started: PreventiveScreening, DailyLog, HealthAlerts, HealthSummary, PatientRiskList, triage, the legacy `api/` folder, Stripe patient checkout | `progress-log.md` pending table |
 
 ## 4. Not started (Phase 2 and 3 from the roadmap)
 
-Pharmacy verification queue, BCMA, pharmacy inventory and formulary; procedures and ICD-10-PCS; physician and nursing dashboards (covered by RBAC Phase B); charge capture and chargemaster; coding (CPT/HCPCS/DRG); claims 837I and remittance 835; patient statements and payments; Stripe tenant billing; quality-measures backend (eCQM/NHSN); reporting (census, LOS, readmissions, occupancy); C-CDA transitions of care; Direct messaging; LIS and PACS interfaces; FHIR US Core conformance and `$export`; duplicate-patient merge; allied-health notes and dietary backends.
+BCMA, pharmacy inventory and formulary (the verify/reject queue itself is done — RBAC Phase C); procedures and ICD-10-PCS; physician and nursing dashboards (covered by RBAC Phase B); charge capture and chargemaster; coding (CPT/HCPCS/DRG); claims 837I and remittance 835; patient statements and payments; Stripe tenant billing; quality-measures backend (eCQM/NHSN); reporting (census, LOS, readmissions, occupancy); C-CDA transitions of care; Direct messaging; LIS and PACS interfaces; FHIR US Core conformance and `$export`; duplicate-patient merge; allied-health notes and dietary backends.
 
 ## 5. Recommended order for what comes next
 
 1. ~~Merge `in-patient-notes`~~ done 2026-12-08 (`notes-merge`).
 2. ~~RBAC Phase B: department portals~~ done 2026-12-08 (`rbac/05-phase-b-completed.md`).
-3. **RBAC Phase C: request → fulfil → review.** Lab upload, verify, results inbox, HIM queue, notifications. This also delivers the missing document upload UI. About 2 weeks.
+3. ~~RBAC Phase C: request → fulfil → review~~ done 2026-12-11 (`rbac/07-phase-c-completed.md`). Design-doc/workbook refresh and role-walk screenshots still open — see §3.
 4. **Dead code and pages cleanup.** Small, reduces surface before the two clinical modules. About 2 days.
 5. **Medication safety / MAR.** Approve the proposal first. About 2 weeks.
 6. **Nursing documentation.** Approve the proposal first. About 1.5 weeks.
 7. **RBAC Phase D: hardening.** About 1 week.
-8. Then Phase 2 items, starting with pharmacy verification (reuses the Phase B worklist) and reporting.
+8. Then Phase 2 items — pharmacy verification is done (Phase C), so this starts with reporting and the remaining Phase 2 backlog (§4).
 
 ## 6. Your open actions
 
-- Cut a PR for `notes-merge` → `main` (it contains `rbac-phase-a`, the chart-notes merge and Phase B); run `npm run db:migrate` on deploy (migrations 034, 035, 036).
-- Seed data: add a staffing assignment for today and an attending physician on the seed encounters so the nursing and provider portals show populated demos (`seedOps.js`).
+- Cut a PR for `feature/chart-notes-rbac-phase-b` → `main` (it now contains `rbac-phase-a`, the chart-notes merge, Phase B and Phase C); run `npm run db:migrate` on deploy (migrations 034 through 039).
+- Seed data: add a staffing assignment for today and an attending physician on the seed encounters so the nursing and provider portals show fully populated demos (`seedOps.js`) — Phase C added one row per new flow (preliminary lab result, imaging study awaiting read, open record request, rejected medication order) but this older gap is still open.
 - New Gemini API key in `backend/.env`; BAA decision for the AI assistant.
 - Enable GitHub Actions on the repository so `ci.yml` runs.
 - Review and approve the medication-safety and nursing-documentation proposals when their turn comes.
 - Confirm the critical-result escalation window (30 minutes) and shift boundaries (07:00 / 15:00 / 23:00), or set `CRITICAL_RESULT_ESCALATION_MINUTES`.
-- Decide on antivirus scanning and object storage for document uploads before Phase C makes uploads a daily workflow.
+- Decide on antivirus scanning and object storage for document uploads — Phase C made uploads a genuine daily workflow (lab/imaging report attachments, records-request fulfilment, the new general document-upload button), so this decision is now overdue rather than upcoming.
+- Have someone update `rbac/role-based-ui-design.html` and `rbac/role-access-test-matrix.xlsx` for the five Phase C flows, and recapture the role-walk screenshots for the new screens (results inbox, HIM requests tab, pharmacy rejected tab).

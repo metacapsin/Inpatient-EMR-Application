@@ -28,7 +28,7 @@ What stands between this codebase and real patients is not missing screens. It i
 | FHIR / SMART interop | Partial | 50-60% |
 | Nursing documentation, vitals, imaging, CDS | Partial / Needs Improvement | 40-60% |
 | Medication orders, MAR, results notification | Needs Improvement | 15-40% |
-| Audit logging, nursing notes, assessments, dashboards, pharmacy verification, procedures | Not Started | 0-10% |
+| Audit logging, nursing notes, assessments, dashboards, procedures | Not Started | 0-10% |
 | Charge capture, coding, claims, statements, C-CDA, Direct, quality backend | Not Started | 0% |
 
 Full table: `module-inventory.md`.
