@@ -95,7 +95,7 @@ export const PERMISSIONS = Object.freeze([
     'imaging.worklist', 'imaging.perform', 'imaging.result.upload', 'imaging.result.finalize',
     'imaging.result.view', 'imaging.critical.acknowledge',
     // Medications
-    'meds.view', 'meds.prescribe', 'meds.sign', 'meds.verify', 'meds.dispense',
+    'meds.view', 'meds.prescribe', 'meds.sign', 'meds.verify', 'meds.reject', 'meds.dispense',
     'mar.view', 'mar.administer', 'medrec.edit', 'medrec.complete',
     // Records
     'documents.view', 'documents.upload', 'documents.request', 'documents.release', 'documents.delete',
@@ -133,6 +133,10 @@ export const ADMIN_EXCLUDED_CLINICAL_KEYS = Object.freeze([
     'medrec.complete',
     'discharge.summary.sign',
     'imaging.critical.acknowledge',
+    // Phase C: pathology/radiology sign-off and pharmacy verification are clinical attestations too.
+    'imaging.result.finalize',
+    'meds.verify',
+    'meds.reject',
 ]);
 
 const VIEW_KEYS = PERMISSIONS.filter((k) => k.endsWith('.view') || k === 'labs.worklist' || k === 'imaging.worklist');
@@ -225,7 +229,7 @@ const ROLE_PERMISSION_LISTS = {
         'patients.view',
         'orders.view',
         'labs.result.view',
-        'meds.view', 'meds.verify', 'meds.dispense', 'mar.view', 'medrec.edit', 'medrec.complete',
+        'meds.view', 'meds.verify', 'meds.reject', 'meds.dispense', 'mar.view', 'medrec.edit', 'medrec.complete',
         'allergies.view', 'problems.view',
         'discharge.view',
         'ai.assistant',

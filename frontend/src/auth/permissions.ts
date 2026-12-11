@@ -118,6 +118,7 @@ export const PERMISSIONS = [
     "meds.prescribe",
     "meds.sign",
     "meds.verify",
+    "meds.reject",
     "meds.dispense",
     "mar.view",
     "mar.administer",
@@ -177,6 +178,9 @@ export const ADMIN_EXCLUDED_CLINICAL_KEYS: readonly Permission[] = [
     "medrec.complete",
     "discharge.summary.sign",
     "imaging.critical.acknowledge",
+    "imaging.result.finalize",
+    "meds.verify",
+    "meds.reject",
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -442,6 +446,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
         "medrec.complete",
         "medrec.edit",
         "meds.dispense",
+        "meds.reject",
         "meds.verify",
         "meds.view",
         "orders.view",

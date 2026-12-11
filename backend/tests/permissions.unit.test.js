@@ -36,7 +36,7 @@ test('permissions: all 13 roles are present, labelled, routed, and have at least
 });
 
 test('permissions: SEC-17 — admin never receives a clinical attestation key', () => {
-    assert.equal(ADMIN_EXCLUDED_CLINICAL_KEYS.length, 11);
+    assert.equal(ADMIN_EXCLUDED_CLINICAL_KEYS.length, 14);
     for (const k of ADMIN_EXCLUDED_CLINICAL_KEYS) {
         assert.ok(PERMISSIONS.includes(k), `${k} missing from registry`);
         assert.equal(roleHas('admin', k), false, `admin must not have ${k}`);
@@ -44,6 +44,20 @@ test('permissions: SEC-17 — admin never receives a clinical attestation key', 
     // ...but admin can see everything and manage users/settings.
     for (const k of PERMISSIONS.filter((x) => x.endsWith('.view') || x.startsWith('settings.'))) {
         assert.ok(roleHas('admin', k), `admin should have ${k}`);
+    }
+});
+
+test('permissions: Phase C — pharmacy verify/reject and imaging finalize are pharmacist/physician-only, never admin', () => {
+    assert.equal(roleHas('pharmacist', 'meds.verify'), true);
+    assert.equal(roleHas('pharmacist', 'meds.reject'), true);
+    assert.equal(roleHas('physician', 'imaging.result.finalize'), true);
+    for (const role of ROLES) {
+        if (role === 'admin') continue;
+        assert.equal(roleHas(role, 'meds.verify'), role === 'pharmacist', `${role} meds.verify`);
+        assert.equal(roleHas(role, 'meds.reject'), role === 'pharmacist', `${role} meds.reject`);
+    }
+    for (const k of ['imaging.result.finalize', 'meds.verify', 'meds.reject']) {
+        assert.equal(roleHas('admin', k), false, `admin must not have ${k}`);
     }
 });
 
