@@ -24,7 +24,7 @@ What stands between this codebase and real patients is not missing screens. It i
 | Patient registration, search, details | Partial | 60-80% |
 | Admission, discharge, ADT notifications | Partial | 55-65% |
 | Labs, problem list, CPOE, consent | Partial | 50-65% |
-| Authentication, RBAC, security | Partial / Needs Improvement | 45-50% |
+| Authentication, RBAC, security | Completed through RBAC Phase D (overrides, unit scoping, denied-access audit) — see `rbac/09-phase-d-completed.md` | 85% |
 | FHIR / SMART interop | Partial | 50-60% |
 | Nursing documentation, vitals, imaging, CDS | Partial / Needs Improvement | 40-60% |
 | Medication orders, MAR, results notification | Needs Improvement | 15-40% |

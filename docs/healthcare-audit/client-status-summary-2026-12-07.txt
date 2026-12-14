@@ -1,0 +1,48 @@
+INPATIENT EMR — CLIENT STATUS SUMMARY
+Prepared 2026-12-07, refreshed 2026-12-14 (after RBAC Phase D and the dead-code cleanup)
+
+WHERE WE ARE
+- The role-based access programme is complete (Phases A–D). Thirteen department roles, one
+  permission registry shared by server and browser, a portal per department, the hand-offs between
+  departments (lab verify, imaging finalise, records requests, pharmacy verify/reject), and now the
+  hardening: per-hospital permission overrides, nurse unit scoping, two-step critical-result
+  escalation, and a denied-access view in the audit trail.
+- Security and audit foundations from Phase 1 are in place: audit log on every request, MFA, lockout,
+  idle timeout, immediate token revocation, TLS to the database, encrypted secrets, soft-deleted
+  documents, upload validation.
+- Clinical core delivered: admission/discharge/beds/housekeeping, registration (USCDI), CPOE with
+  verbal orders and co-sign, vitals/labs/imaging with critical-result routing and read-back,
+  problem list (now the single store for conditions), chart notes with signatures, medication
+  reconciliation, eligibility (270/271), FHIR patient access.
+
+WHAT CHANGED THIS PASS (2026-12-14)
+1. Settings → Roles & Permissions: your administrator can grant or revoke individual permissions per
+   role for your hospital. Changes apply on each user's next request, no re-login. An administrator
+   can never be given a clinical attestation (sign, verify, administer, acknowledge).
+2. Nurses see their assigned beds first, then the wards their nursing department covers; the screen
+   says which scope applied. Charge nurses can look across wards.
+3. A critical lab result nobody acknowledges reaches the charge nurse at 30 minutes and the
+   attending physician at 60 minutes, each exactly once. Both windows are configurable.
+4. Audit Trail → "Denied access": every refused request in the last 24 hours, with the permission
+   that refused it.
+5. Design page, test workbook and 21 screenshots now match the shipped product.
+6. Clean-up: seven pages that called endpoints that never existed, the old Mongo code tree, report
+   stubs, and the Stripe patient checkout (which could grant access from the browser) are gone.
+   Medical conditions recorded under "History" moved to the Diagnoses tab; History keeps surgical,
+   family, social and obstetric history.
+
+QUALITY
+- Automated backend tests: 214 of 215 pass (the one failure is a known local-environment flake).
+- Both lint gates at zero errors; frontend type-check, unit tests and production build clean.
+
+DECISIONS WE TOOK BY DEFAULT (tell us if you want them changed)
+- Attending escalation at 60 minutes.
+- Charge nurses may view other wards (read-only).
+- History "Medical" conditions migrated into the problem list (originals kept, not deleted).
+- No hospital-level permission overrides pre-configured at go-live.
+
+NEXT
+- Merge and deploy (database migrations 040–043 run on deploy).
+- Medication safety / electronic MAR (proposal awaiting your approval), then nursing documentation.
+- Your open actions: Gemini key and BAA decision for the AI assistant; antivirus/object storage for
+  uploads; enable CI on the repository.

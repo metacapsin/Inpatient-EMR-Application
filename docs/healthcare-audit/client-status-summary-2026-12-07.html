@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inpatient EMR — Client Status Summary</title>
+<style>
+  :root { color-scheme: light; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --accent:#9a6b3f; --ok:#166534; --okbg:#dcfce7; --warn:#92400e; --warnbg:#fef3c7; }
+  body { margin:0; font: 15px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#fff; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px 48px; }
+  h1 { font-size: 26px; margin: 0 0 4px; } .sub { color: var(--muted); margin: 0 0 24px; }
+  h2 { font-size: 17px; margin: 28px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  ul { padding-left: 20px; } li { margin: 4px 0; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .ok { background:var(--okbg); color:var(--ok); } .warn { background:var(--warnbg); color:var(--warn); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; } th, td { text-align:left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --ink:#e5e7eb; --muted:#9ca3af; --line:#374151; --okbg:#14532d; --ok:#bbf7d0; --warnbg:#78350f; --warn:#fde68a; } body { background:#111827; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Inpatient EMR — Client Status Summary</h1>
+  <p class="sub">Prepared 7 December 2026 · refreshed 14 December 2026 after RBAC Phase D and the dead-code cleanup</p>
+
+  <h2>Where we are</h2>
+  <table>
+    <tr><th>Area</th><th>Status</th><th>Notes</th></tr>
+    <tr><td>Role-based access (Phases A–D)</td><td><span class="pill ok">Complete</span></td><td>13 department roles, one registry, a portal per department, cross-department hand-offs, per-hospital overrides, nurse unit scoping, two-step escalation, denied-access audit.</td></tr>
+    <tr><td>Security and audit foundations</td><td><span class="pill ok">Complete</span></td><td>Audit log on every request, MFA, lockout, idle timeout, immediate token revocation, DB TLS, encrypted secrets, upload validation.</td></tr>
+    <tr><td>Clinical core</td><td><span class="pill ok">Delivered</span></td><td>ADT and beds, registration (USCDI), CPOE with verbal orders, vitals/labs/imaging with critical routing, problem list, chart notes, med rec, eligibility, FHIR access.</td></tr>
+    <tr><td>Medication safety / MAR</td><td><span class="pill warn">Awaiting approval</span></td><td>Proposal written; next module.</td></tr>
+    <tr><td>Nursing documentation</td><td><span class="pill warn">Awaiting approval</span></td><td>Proposal written; follows medication safety.</td></tr>
+  </table>
+
+  <h2>What changed this pass (14 December)</h2>
+  <ul>
+    <li><b>Roles &amp; Permissions.</b> Your administrator can grant or revoke individual permissions per role; changes apply on each user's next request with no re-login. An administrator can never be given a clinical attestation.</li>
+    <li><b>Unit scoping.</b> Nurses see their assigned beds first, then their department's wards, and the screen says which applied. Charge nurses can look across wards.</li>
+    <li><b>Escalation.</b> An unacknowledged critical lab result reaches the charge nurse at 30 minutes and the attending at 60, each exactly once (both configurable).</li>
+    <li><b>Denied access.</b> The Audit Trail lists every refused request in the last 24 hours with the permission that refused it.</li>
+    <li><b>Artefacts.</b> Design page, test workbook and 21 screenshots match the shipped product.</li>
+    <li><b>Clean-up.</b> Pages calling endpoints that never existed, the old code tree, report stubs and the Stripe patient checkout (which could grant access from the browser) are gone. "History" medical conditions moved to the Diagnoses tab.</li>
+  </ul>
+
+  <h2>Quality</h2>
+  <ul>
+    <li>Automated backend tests: 214 of 215 pass (the one failure is a known local-environment flake).</li>
+    <li>Both lint gates at zero errors; type-check, unit tests and production build clean.</li>
+  </ul>
+
+  <h2>Decisions we took by default</h2>
+  <ul>
+    <li>Attending escalation at 60 minutes.</li>
+    <li>Charge nurses may view other wards (read-only).</li>
+    <li>History "Medical" conditions migrated into the problem list (originals kept, not deleted).</li>
+    <li>No hospital-level permission overrides pre-configured at go-live.</li>
+  </ul>
+
+  <h2>Next</h2>
+  <ul>
+    <li>Merge and deploy (database migrations 040–043 run on deploy).</li>
+    <li>Medication safety / electronic MAR, then nursing documentation — both need your approval of the proposals.</li>
+    <li>Your open actions: Gemini key and BAA decision; antivirus and object storage for uploads; enable CI on the repository.</li>
+  </ul>
+</main>
+</body>
+</html>
