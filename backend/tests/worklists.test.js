@@ -657,3 +657,90 @@ test('worklists: lab in-progress and imaging in-progress / awaiting-read tabs po
     // Payload truncation flag is present and false on small lists.
     assert.equal(r.body.data.truncated, false);
 });
+
+// ----------------------------------------------------- 12. nursing: department → wards (Phase D2)
+// Last in the file: it admits a third patient and adds orders, which the count-based tests above
+// would otherwise see.
+test('worklists: nursing — a nurse with no assignment is scoped to her department\'s wards; ?unit= outside them is refused unless she holds beds.manage; results inbox follows the same scope', async () => {
+    const tk = fx.admin.token;
+    // A second ward with its own admitted patient, outside the department under test.
+    const wardB = (await call('POST', '/Wards/CreateWard', { token: tk, body: { name: `W-B-${suffix}` } })).body.data;
+    const roomB = (await call('POST', '/Rooms/CreateRoom', { token: tk, body: { wardId: wardB.id, roomNumber: '201' } })).body.data;
+    const bedB = (await call('POST', '/Beds/CreateBed', { token: tk, body: { roomId: roomB.id, bedLabel: 'A' } })).body.data;
+    const p3 = (await call('POST', '/Patient/createPatient', { token: tk, body: { firstName: 'WardB', lastName: 'Patient', dOB: '1965-01-02', sex: 'F' } })).body.data;
+    const adm3 = await call('POST', '/api/admissions', { token: tk, body: { patientId: p3.id, bedId: bedB.id, admissionType: 'elective', diagnosis: 'Hip replacement' } });
+    assert.equal(adm3.status, 201, JSON.stringify(adm3.body));
+
+    // Department covering ward A only; a ward from nowhere is rejected.
+    const bad = await call('POST', '/api/departments', { token: tk, body: { name: `Nursing-bad-${suffix}`, type: 'nursing', wardIds: ['not-a-ward'] } });
+    assert.equal(bad.status, 400, JSON.stringify(bad.body));
+    const dept = await call('POST', '/api/departments', { token: tk, body: { name: `Nursing-A-${suffix}`, type: 'nursing', wardIds: [fx.ward.id] } });
+    assert.equal(dept.status, 201, JSON.stringify(dept.body));
+    assert.deepEqual(dept.body.data.wardIds, [fx.ward.id]);
+    assert.ok((await call('GET', '/api/departments', { token: tk })).body.data.some((d) => d.id === dept.body.data.id && d.wardIds[0] === fx.ward.id), 'listing carries wardIds');
+
+    const rnDept = await addUser(fx.tenant, 'rnDeptWl', 'nurse');
+    assert.equal((await call('PUT', `/auth/users/${rnDept.id}`, { token: tk, body: { departmentId: dept.body.data.id } })).status, 200);
+
+    // No staffing assignment → department wards: both ward-A patients, never the ward-B one.
+    const r = await call('GET', '/api/worklists/nursing', { token: rnDept.token });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertPayloadShape(r.body);
+    assert.equal(r.body.data.scope, 'department');
+    assert.deepEqual(r.body.data.wardIds, [fx.ward.id]);
+    assert.equal(r.body.data.department.name, `Nursing-A-${suffix}`);
+    assert.equal(r.body.data.canViewAnyWard, false);
+    assert.deepEqual(r.body.data.wards.map((w) => w.id), [fx.ward.id], 'the unit selector offers only the department\'s wards');
+    assert.deepEqual(r.body.data.rows.map((x) => x.patientId).sort(), [fx.patient.id, fx.patient2.id].sort());
+    assert.equal(tileValue(r.body, 'patients'), 2);
+
+    // Asking for the other ward is refused for a staff nurse; her own ward is fine (scope 'unit').
+    const out = await call('GET', `/api/worklists/nursing?unit=${wardB.id}`, { token: rnDept.token });
+    assert.equal(out.status, 403, JSON.stringify(out.body));
+    assert.equal(out.body.code, 'UNIT_OUT_OF_SCOPE');
+    const own = await call('GET', `/api/worklists/nursing?unit=${fx.ward.id}`, { token: rnDept.token });
+    assert.equal(own.body.data.scope, 'unit');
+    assert.equal(own.body.data.rows.length, 2);
+
+    // The results inbox inherits the chain: the fixture's critical (ward A) is visible, and the
+    // payload says the department scope applied. A critical on ward B stays out.
+    const labB = await call('POST', '/lab-orders', { token: fx.md.token, body: { patientId: p3.id, encounterId: adm3.body.data.encounter.id, labTests: [{ name: 'BMP' }] } });
+    await call('POST', `/lab-orders/${labB.body.data.id}/collect`, { token: fx.lab.token, body: {} });
+    const critB = await call('POST', `/lab-orders/${labB.body.data.id}/results`, { token: fx.lab.token, body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 6.9, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
+    assert.equal(critB.status, 201, JSON.stringify(critB.body));
+    const inbox = await call('GET', '/api/worklists/results?tab=critical', { token: rnDept.token });
+    assert.equal(inbox.status, 200, JSON.stringify(inbox.body));
+    assert.equal(inbox.body.data.scope, 'department');
+    assert.ok(inbox.body.data.rows.every((x) => x.patientId !== p3.id), 'ward-B critical is outside the department');
+    assert.ok(inbox.body.data.rows.some((x) => x.patientId === fx.patient.id), 'ward-A critical is in scope');
+    assert.equal((await call('GET', `/api/worklists/results?tab=critical&unit=${wardB.id}`, { token: rnDept.token })).status, 403);
+
+    // The charge nurse (beds.manage) in the same department may look across wards.
+    assert.equal((await call('PUT', `/auth/users/${fx.charge.id}`, { token: tk, body: { departmentId: dept.body.data.id } })).status, 200);
+    const chargeDept = await call('GET', '/api/worklists/nursing', { token: fx.charge.token });
+    assert.equal(chargeDept.body.data.scope, 'department');
+    assert.equal(chargeDept.body.data.canViewAnyWard, true);
+    assert.ok(chargeDept.body.data.wards.length >= 2, 'every ward is offered to a charge nurse');
+    const chargeB = await call('GET', `/api/worklists/nursing?unit=${wardB.id}`, { token: fx.charge.token });
+    assert.equal(chargeB.status, 200, JSON.stringify(chargeB.body));
+    assert.equal(chargeB.body.data.scope, 'unit');
+    assert.deepEqual(chargeB.body.data.rows.map((x) => x.patientId), [p3.id]);
+
+    // A department with no wards behaves like no department: everything (3 patients now).
+    const floatDept = await call('POST', '/api/departments', { token: tk, body: { name: `Float-${suffix}`, type: 'nursing' } });
+    const rnFloat = await addUser(fx.tenant, 'rnFloatWl', 'nurse');
+    await call('PUT', `/auth/users/${rnFloat.id}`, { token: tk, body: { departmentId: floatDept.body.data.id } });
+    const all = await call('GET', '/api/worklists/nursing', { token: rnFloat.token });
+    assert.equal(all.body.data.scope, 'all');
+    assert.equal(all.body.data.rows.length, 3);
+
+    // Widening the department to ward B (PUT) widens the nurse's list on the next request.
+    const widen = await call('PUT', `/api/departments/${dept.body.data.id}`, { token: tk, body: { wardIds: [fx.ward.id, wardB.id] } });
+    assert.equal(widen.status, 200, JSON.stringify(widen.body));
+    assert.deepEqual(widen.body.data.wardIds, [fx.ward.id, wardB.id]);
+    const wider = await call('GET', '/api/worklists/nursing', { token: rnDept.token });
+    assert.equal(wider.body.data.rows.length, 3);
+    assert.equal((await call('GET', `/api/worklists/nursing?unit=${wardB.id}`, { token: rnDept.token })).status, 200);
+    // Only a facility administrator edits departments.
+    assert.equal((await call('PUT', `/api/departments/${dept.body.data.id}`, { token: rnDept.token, body: { wardIds: [] } })).status, 403);
+});

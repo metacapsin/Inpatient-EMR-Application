@@ -135,10 +135,23 @@ export interface NursingWorklistRow extends WorklistRowBase {
 }
 
 export interface NursingWorklistPayload extends WorklistPayload<NursingWorklistRow> {
-    /** Which scope the server applied: my assigned beds, the requested unit, or every active encounter. */
-    scope: 'assigned' | 'unit' | 'all';
+    /** Which scope the server applied (Phase D2 chain): my assigned beds → my department's wards →
+     *  the requested unit → every active encounter. */
+    scope: 'assigned' | 'department' | 'unit' | 'all';
     shift: 'day' | 'evening' | 'night';
     unitId: string | null;
+    /** Wards the applied scope covers (department or unit), null for assigned/all. */
+    wardIds: string[] | null;
+    department: { id: string; name: string; wardIds: string[] } | null;
+    /** Wards the caller may switch to: the department's wards, or every ward for `beds.manage` holders. */
+    wards: { id: string; name: string; code: string | null }[];
+    canViewAnyWard: boolean;
+}
+
+/** Phase D2: the results inbox reports the scope it applied (nursing chain, physician 'mine', or all). */
+export interface ResultsInboxPayload extends WorklistPayload<ResultsInboxRow> {
+    scope: 'assigned' | 'department' | 'unit' | 'all' | 'mine';
+    department: { id: string; name: string; wardIds: string[] } | null;
 }
 
 export interface UnitBedRow extends WorklistRowBase {

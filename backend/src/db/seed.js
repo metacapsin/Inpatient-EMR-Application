@@ -4,7 +4,7 @@
 import bcrypt from 'bcryptjs';
 import { isProd } from '../config.js';
 import { pool, withTx } from './pool.js';
-import { seedOpsDemo, seedRoleUsers } from './seedOps.js';
+import { seedNursingDepartment, seedOpsDemo, seedRoleUsers } from './seedOps.js';
 import { seedCdsRules } from './seedCds.js';
 
 const NANDA = [
@@ -43,6 +43,8 @@ async function run() {
         const added = await withTx((db) => seedOpsDemo(db, tenantId, { password }));
         const roleUsers = await withTx((db) => seedRoleUsers(db, tenantId, { password, domain: email.split('@')[1] || 'emr.local' }));
         if (roleUsers) console.log(`[seed] added ${roleUsers} department-role demo user(s) (lab@, radiology@, him@, charge@, beds@, evs@, quality@, registration@)`);
+        // RBAC Phase D2: nursing department + today's staffing assignment (idempotent, re-dated daily).
+        if (await withTx((db) => seedNursingDepartment(db, tenantId))) console.log('[seed] added the Inpatient Nursing department (ICU + 3E) for nurse@ / charge@');
         try {
             await seedCdsRules();
             console.log('[seed] CDS stub teaching rules ensured');
@@ -141,6 +143,7 @@ async function run() {
         await db.query(`INSERT INTO io_records (tenant_id,patient_id,encounter_id,record_type,intake_category,fluid_type,volume_ml,recorded_at,recorded_by_name) VALUES ($1,$2,$3,'Intake','IV','Normal Saline',500, now() - interval '2 hours','Seed')`, [t, pid[0], enc1]);
         await db.query(`INSERT INTO io_records (tenant_id,patient_id,encounter_id,record_type,output_category,volume_ml,recorded_at,recorded_by_name) VALUES ($1,$2,$3,'Output','Urine',300, now() - interval '30 minutes','Seed')`, [t, pid[0], enc1]);
         await seedOpsDemo(db, t, { password });
+        await seedNursingDepartment(db, t);
         await seedCdsRules(db);
     });
     console.log(`[seed] done. Log in as ${email} with the SEED_ADMIN_PASSWORD from backend/.env (every other demo user — physician@, nurse@, pharmacist@, billing@, charge@, lab@, radiology@, him@, registration@, beds@, evs@, quality@ — uses the same password).`);

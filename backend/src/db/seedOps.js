@@ -36,6 +36,54 @@ export async function seedRoleUsers(db, tenantId, { password, domain }) {
     return added;
 }
 
+/**
+ * RBAC Phase D2 demo: a nursing department covering the ICU and medical wards, `nurse@` and
+ * `charge@` assigned to it, and today's staffing assignment giving `nurse@` the ICU bed patient 1
+ * occupies — so the nursing worklist demonstrates every step of the scope chain (assigned beds for
+ * nurse@, department wards for charge@, unit switching for the charge nurse). Idempotent: skipped
+ * when the department already exists; the staffing row is re-created for today on every run so the
+ * demo always has an assignment dated today.
+ */
+export async function seedNursingDepartment(db, tenantId) {
+    const t = tenantId;
+    const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+    const wards = Object.fromEntries((await db.query('SELECT id, code FROM wards WHERE tenant_id = $1', [t])).rows.map((w) => [w.code, w.id]));
+    const wardIds = [wards.ICU, wards['3E']].filter(Boolean);
+    if (!wardIds.length) return false;
+    let dept = await one(`SELECT id FROM departments WHERE tenant_id = $1 AND lower(name) = lower($2)`, [t, 'Inpatient Nursing']);
+    let created = false;
+    if (!dept) {
+        dept = await one(`INSERT INTO departments (tenant_id, name, type, ward_ids) VALUES ($1, 'Inpatient Nursing', 'nursing', $2::jsonb) RETURNING id`, [t, JSON.stringify(wardIds)]);
+        created = true;
+    }
+    const nurse = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'nurse' AND department_id IS NULL ORDER BY created_at LIMIT 1`, [t]);
+    const charge = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'charge_nurse' ORDER BY created_at LIMIT 1`, [t]);
+    if (nurse) await db.query('UPDATE users SET department_id = $1 WHERE id = $2 AND department_id IS NULL', [dept.id, nurse.id]);
+    if (charge) await db.query('UPDATE users SET department_id = $1 WHERE id = $2 AND department_id IS NULL', [dept.id, charge.id]);
+    // Today's staffing assignment on the ICU (day shift): charge@ charges it, nurse@ has the bed
+    // patient 1 occupies. UNIQUE (ward_id, assignment_date, shift) makes this idempotent per day.
+    const icuBed = await one(
+        `SELECT e.bed_id FROM encounters e JOIN beds b ON b.id = e.bed_id JOIN rooms r ON r.id = b.room_id
+         WHERE e.tenant_id = $1 AND e.status <> 'discharged' AND r.ward_id = $2 ORDER BY e.admitted_at LIMIT 1`,
+        [t, wards.ICU],
+    );
+    if (wards.ICU && nurse) {
+        const a = await one(
+            `INSERT INTO staffing_assignments (tenant_id, ward_id, assignment_date, shift, charge_nurse_id)
+             VALUES ($1, $2, CURRENT_DATE, 'day', $3)
+             ON CONFLICT (ward_id, assignment_date, shift) DO UPDATE SET charge_nurse_id = COALESCE(staffing_assignments.charge_nurse_id, EXCLUDED.charge_nurse_id)
+             RETURNING id`,
+            [t, wards.ICU, charge?.id ?? null],
+        );
+        await db.query(
+            `INSERT INTO staffing_nurse_assignments (assignment_id, nurse_id, assigned_bed_ids) VALUES ($1, $2, $3::jsonb)
+             ON CONFLICT (assignment_id, nurse_id) DO NOTHING`,
+            [a.id, nurse.id, JSON.stringify(icuBed ? [icuBed.bed_id] : [])],
+        );
+    }
+    return created;
+}
+
 export async function seedOpsDemo(db, tenantId, { password }) {
     if ((await db.query('SELECT 1 FROM service_locations WHERE tenant_id = $1', [tenantId])).rowCount) return false;
     const one = async (sql, params) => (await db.query(sql, params)).rows[0];

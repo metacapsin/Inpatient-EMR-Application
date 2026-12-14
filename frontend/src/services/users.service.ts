@@ -25,6 +25,8 @@ export interface Department {
     id: string;
     name: string;
     type: string;
+    /** Phase D2: the wards this (nursing) department covers — scopes its nurses' worklists. */
+    wardIds: string[];
     createdAt?: string;
 }
 
@@ -95,11 +97,19 @@ export async function listDepartments(): Promise<ServiceResult<Department[]>> {
     }
 }
 
-export async function createDepartment(input: { name: string; type: string }): Promise<ServiceResult<Department>> {
+export async function createDepartment(input: { name: string; type: string; wardIds?: string[] }): Promise<ServiceResult<Department>> {
     try {
         return { ok: true, data: data<Department>(await api.post('/api/departments', input)) };
     } catch (e) {
         return fail(e, 'Could not create the department');
+    }
+}
+
+export async function updateDepartment(id: string, input: { name?: string; type?: string; wardIds?: string[] }): Promise<ServiceResult<Department>> {
+    try {
+        return { ok: true, data: data<Department>(await api.put(`/api/departments/${encodeURIComponent(id)}`, input)) };
+    } catch (e) {
+        return fail(e, 'Could not update the department');
     }
 }
 

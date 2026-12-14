@@ -24,10 +24,13 @@ import {
     generateTemporaryPassword,
     listDepartments,
     listStaffUsers,
+    updateDepartment,
     updateStaffUser,
     type Department,
     type StaffUser,
 } from '../../../services/users.service';
+import { getWards } from '../../../services/rooms.service';
+import type { FacilityWard } from '../../../types/facility';
 
 const INPUT =
     'h-9 w-full rounded-lg border border-emr-border/90 bg-white px-2.5 text-[13px] text-emr-text outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 disabled:opacity-60 dark:border-white/10 dark:bg-[#1c1916] dark:text-gray-100';
@@ -169,7 +172,11 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
     const [revealPassword, setRevealPassword] = useState<{ email: string; password: string } | null>(null);
     const [copied, setCopied] = useState(false);
 
-    const [newDept, setNewDept] = useState<{ open: boolean; name: string; type: string }>({ open: false, name: '', type: 'nursing' });
+    const [newDept, setNewDept] = useState<{ open: boolean; name: string; type: string; wardIds: string[] }>({ open: false, name: '', type: 'nursing', wardIds: [] });
+    // Phase D2: wards for the department ward picker (nursing departments scope their nurses' worklists).
+    const [wards, setWards] = useState<FacilityWard[]>([]);
+    const [deptEdit, setDeptEdit] = useState<{ id: string; wardIds: string[] } | null>(null);
+    const [deptSaving, setDeptSaving] = useState(false);
     const [referenceRole, setReferenceRole] = useState<Role>('nurse');
     // Phase D: the role reference shows this hospital's EFFECTIVE set (registry + overrides) when the
     // caller may read it; otherwise the static registry map.
@@ -186,10 +193,11 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
 
     const load = async () => {
         setLoading(true);
-        const [u, d] = await Promise.all([listStaffUsers(), listDepartments()]);
+        const [u, d, w] = await Promise.all([listStaffUsers(), listDepartments(), getWards().catch(() => [] as FacilityWard[])]);
         if (!u.ok) toast.error(u.message);
         else setUsers(u.data);
         if (d.ok) setDepartments(d.data);
+        setWards(w);
         setLoading(false);
     };
     useEffect(() => {
@@ -292,13 +300,26 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
     async function addDepartment(e: React.FormEvent) {
         e.preventDefault();
         if (!newDept.name.trim()) return toast.error('Department name is required');
-        const r = await createDepartment({ name: newDept.name.trim(), type: newDept.type });
+        const r = await createDepartment({ name: newDept.name.trim(), type: newDept.type, wardIds: newDept.type === 'nursing' ? newDept.wardIds : [] });
         if (!r.ok) return toast.error(r.message);
         toast.success(`${r.data.name} created`);
         setDepartments((d) => [...d, r.data].sort((a, b) => a.name.localeCompare(b.name)));
         setForm((f) => ({ ...f, departmentId: r.data.id }));
-        setNewDept({ open: false, name: '', type: 'nursing' });
+        setNewDept({ open: false, name: '', type: 'nursing', wardIds: [] });
     }
+
+    async function saveDeptWards() {
+        if (!deptEdit) return;
+        setDeptSaving(true);
+        const r = await updateDepartment(deptEdit.id, { wardIds: deptEdit.wardIds });
+        setDeptSaving(false);
+        if (!r.ok) return toast.error(r.message);
+        setDepartments((d) => d.map((x) => (x.id === r.data.id ? r.data : x)));
+        setDeptEdit(null);
+        toast.success(`${r.data.name}: ${r.data.wardIds.length} ward${r.data.wardIds.length === 1 ? '' : 's'} — nurses see the change on their next request`);
+    }
+    const wardName = (id: string) => wards.find((w) => String(w.id) === id)?.name ?? id;
+    const toggleWard = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
     const copyPassword = async () => {
         if (!revealPassword) return;
@@ -423,7 +444,20 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
                                     ))}
                                 </select>
                                 <button type="button" className={settingsGhostButtonClass} onClick={(e) => void addDepartment(e)}>Create</button>
-                                <button type="button" className={settingsGhostButtonClass} onClick={() => setNewDept({ open: false, name: '', type: 'nursing' })}>Cancel</button>
+                                <button type="button" className={settingsGhostButtonClass} onClick={() => setNewDept({ open: false, name: '', type: 'nursing', wardIds: [] })}>Cancel</button>
+                                {newDept.type === 'nursing' && wards.length ? (
+                                    <fieldset className="sm:col-span-4">
+                                        <legend className={settingsFieldLabelClass}>Wards this nursing department covers (scopes its nurses' worklists)</legend>
+                                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                                            {wards.map((w) => (
+                                                <label key={w.id} className="flex items-center gap-1 text-[12px] text-emr-text dark:text-gray-200">
+                                                    <input type="checkbox" className="accent-primary" checked={newDept.wardIds.includes(String(w.id))} onChange={() => setNewDept((d) => ({ ...d, wardIds: toggleWard(d.wardIds, String(w.id)) }))} />
+                                                    {w.name}
+                                                </label>
+                                            ))}
+                                        </div>
+                                    </fieldset>
+                                ) : null}
                             </div>
                         ) : null}
 
@@ -519,6 +553,48 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
                         </table>
                     </div>
                 )}
+
+                {/* Departments (Phase D2: nursing departments carry the wards that scope their nurses) */}
+                {departments.length ? (
+                    <div className="rounded-lg border border-emr-border/80 dark:border-white/10">
+                        <div className="border-b border-emr-border/70 px-3 py-2.5 dark:border-white/10">
+                            <p className={settingsSectionLabelClass}>Departments</p>
+                            <p className="text-[12px] text-emr-muted dark:text-gray-400">A nursing department's wards scope its nurses' worklist and results inbox (assigned beds first, then these wards). Charge nurses may look across wards.</p>
+                        </div>
+                        <ul className="divide-y divide-emr-border/60 dark:divide-white/[0.06]">
+                            {departments.map((d) => (
+                                <li key={d.id} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2 text-[12.5px]">
+                                    <div className="min-w-0">
+                                        <span className="font-medium text-emr-text dark:text-gray-100">{d.name}</span>
+                                        <span className="ml-2 text-emr-muted">{DEPARTMENT_LABELS[d.type] ?? d.type}</span>
+                                        {d.type === 'nursing' ? (
+                                            <p className="text-[11.5px] text-emr-muted dark:text-gray-400">
+                                                Wards: {d.wardIds.length ? d.wardIds.map(wardName).join(', ') : 'none — nurses see every ward until wards are set'}
+                                            </p>
+                                        ) : null}
+                                        {deptEdit?.id === d.id ? (
+                                            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                                {wards.map((w) => (
+                                                    <label key={w.id} className="flex items-center gap-1 text-[12px] text-emr-text dark:text-gray-200">
+                                                        <input type="checkbox" className="accent-primary" checked={deptEdit.wardIds.includes(String(w.id))} onChange={() => setDeptEdit((e) => (e ? { ...e, wardIds: toggleWard(e.wardIds, String(w.id)) } : e))} />
+                                                        {w.name}
+                                                    </label>
+                                                ))}
+                                                <button type="button" className={settingsPrimaryButtonClass} disabled={deptSaving} onClick={() => void saveDeptWards()}>{deptSaving ? 'Saving…' : 'Save wards'}</button>
+                                                <button type="button" className={settingsGhostButtonClass} onClick={() => setDeptEdit(null)}>Cancel</button>
+                                            </div>
+                                        ) : null}
+                                    </div>
+                                    {d.type === 'nursing' && deptEdit?.id !== d.id ? (
+                                        <button type="button" className={settingsGhostButtonClass} onClick={() => setDeptEdit({ id: d.id, wardIds: [...d.wardIds] })}>
+                                            <Pencil className="h-3.5 w-3.5" aria-hidden /> Wards
+                                        </button>
+                                    ) : null}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                ) : null}
 
                 {/* Role reference */}
                 <div className="rounded-lg border border-emr-border/80 dark:border-white/10">

@@ -7,6 +7,7 @@ import type { WorklistColumn, WorklistRowAction } from '../../components/worklis
 import { getNursingWorklist, useWorklist } from '../../services/worklists.service';
 import type { NursingWorklistPayload, NursingWorklistRow } from '../../types/worklists';
 import { UnitOverviewSection } from './UnitOverviewSection';
+import { WorklistScopeSelect } from '../../components/worklist/WorklistScopeSelect';
 
 const SHIFT_LABEL = { day: 'Day shift (07–15)', evening: 'Evening shift (15–23)', night: 'Night shift (23–07)' } as const;
 
@@ -14,9 +15,9 @@ const chart = (r: NursingWorklistRow, tab: string) => (r.patientId ? `/app/faces
 const mar = (r: NursingWorklistRow) => `/app/inpatient/medication-management${r.patientId ? `?patientId=${encodeURIComponent(r.patientId)}` : ''}`;
 
 /**
- * Nursing worklist (RBAC Phase B, portal 4): nurses and charge nurses land here. The server scopes
- * rows to the beds assigned to me on today's staffing assignment, falling back to a unit or every
- * active encounter and saying which applied. Charge nurses (beds.manage) also get the unit overview
+ * Nursing worklist (RBAC Phase B, portal 4; Phase D2 unit scoping): nurses and charge nurses land
+ * here. The server scopes rows to the beds assigned to me on today's staffing assignment, then to my
+ * department's wards, then to a requested unit, then every active encounter — and says which applied. Charge nurses (beds.manage) also get the unit overview
  * section (portal 5). Reads only; MAR, vitals and acknowledgements stay on their own screens.
  */
 export default function NursingWorklistPage() {
@@ -28,12 +29,21 @@ export default function NursingWorklistPage() {
     const rows = q.isPlaceholderData ? [] : q.data?.rows ?? [];
     const scope = q.data?.scope ?? 'all';
     const shift = q.data?.shift ?? 'day';
+    const wards = useMemo(() => q.data?.wards ?? [], [q.data?.wards]);
+    const department = q.data?.department ?? null;
+    const canViewAnyWard = q.data?.canViewAnyWard ?? true;
 
+    // Phase D2: say which step of the scope chain applied (assigned beds → department wards → unit → all).
     const scopeText = useMemo(() => {
-        if (scope === 'assigned') return `Your assigned beds · ${SHIFT_LABEL[shift]}`;
-        if (scope === 'unit') return `Patients on the selected unit · no bed assignment for you today`;
-        return 'All active inpatients · no bed assignment for you today';
-    }, [scope, shift]);
+        const wardName = (id: string) => wards.find((w) => w.id === id)?.name ?? 'selected unit';
+        if (scope === 'assigned') return `Scope: your assigned beds · ${SHIFT_LABEL[shift]}`;
+        if (scope === 'unit') return `Scope: ${wardName(q.data?.unitId ?? '')}${department ? ` · ${department.name}` : ''} · no bed assignment for you today`;
+        if (scope === 'department') {
+            const names = (q.data?.wardIds ?? []).map(wardName).join(', ');
+            return `Scope: ${names || 'your department\'s wards'} (${department?.name ?? 'your department'}) · no bed assignment for you today`;
+        }
+        return 'Scope: all active inpatients · no department wards or bed assignment for you today';
+    }, [scope, shift, wards, department, q.data?.unitId, q.data?.wardIds]);
 
     const columns: WorklistColumn<NursingWorklistRow>[] = [
         { key: 'patient', header: 'Patient', className: 'min-w-[200px]' },
@@ -98,9 +108,26 @@ export default function NursingWorklistPage() {
             onRefresh={() => void q.refetch()}
             dataUpdatedAt={q.dataUpdatedAt}
             headerActions={
-                <Link to="/app/staff-scheduling" className="text-[11px] font-semibold text-primary hover:underline">
-                    Staffing
-                </Link>
+                <div className="flex flex-wrap items-center gap-3">
+                    {/* Unit selector: a department nurse may pick only her department's wards; a charge
+                        nurse (beds.manage) also has the unit overview's selector below, which drives
+                        the same `unit` state, so it is only rendered here for staff nurses. */}
+                    {!can('beds.manage') && wards.length > 1 ? (
+                        <WorklistScopeSelect
+                            value={unit}
+                            onChange={setUnit}
+                            options={wards}
+                            allLabel={department ? `All ${department.name} wards` : 'All wards'}
+                            label="Unit"
+                        />
+                    ) : null}
+                    {!canViewAnyWard && department ? (
+                        <span className="text-[11px] text-emr-muted dark:text-gray-400">Wards outside {department.name} need a charge nurse.</span>
+                    ) : null}
+                    <Link to="/app/staff-scheduling" className="text-[11px] font-semibold text-primary hover:underline">
+                        Staffing
+                    </Link>
+                </div>
             }
         >
             {can('beds.manage') ? <UnitOverviewSection unitId={unit} onUnitChange={setUnit} /> : null}

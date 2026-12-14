@@ -6,7 +6,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import api from './api';
 import { getApiErrorMessage } from '../lib/httpError';
-import type { FrontDeskRow, HimQueueRow, ImagingWorklistRow, LabWorklistRow, NursingWorklistPayload, PharmacyQueueRow, ProviderWorklistRow, ResultsInboxRow, UnitOverviewPayload, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
+import type { FrontDeskRow, HimQueueRow, ImagingWorklistRow, LabWorklistRow, NursingWorklistPayload, PharmacyQueueRow, ProviderWorklistRow, ResultsInboxPayload, ResultsInboxRow, UnitOverviewPayload, WorklistPayload, WorklistPortalLink, WorklistRowBase } from '../types/worklists';
 
 type Envelope<T> = { status: string; message?: string; data?: T };
 
@@ -43,8 +43,9 @@ export async function getImagingWorklist(status?: string): Promise<WorklistPaylo
     return normalize(await get<WorklistPayload<ImagingWorklistRow>>('/api/worklists/imaging', { status }));
 }
 
-export async function getResultsInbox(tab?: string, unit?: string): Promise<WorklistPayload<ResultsInboxRow>> {
-    return normalize(await get<WorklistPayload<ResultsInboxRow>>('/api/worklists/results', { tab, unit }));
+export async function getResultsInbox(tab?: string, unit?: string): Promise<ResultsInboxPayload> {
+    const raw = await get<ResultsInboxPayload>('/api/worklists/results', { tab, unit });
+    return { ...normalize<ResultsInboxRow>(raw), scope: raw?.scope ?? 'all', department: raw?.department ?? null };
 }
 
 export async function getProviderWorklist(tab?: string): Promise<WorklistPayload<ProviderWorklistRow>> {
@@ -53,7 +54,16 @@ export async function getProviderWorklist(tab?: string): Promise<WorklistPayload
 
 export async function getNursingWorklist(unit?: string): Promise<NursingWorklistPayload> {
     const raw = await get<NursingWorklistPayload>('/api/worklists/nursing', { unit });
-    return { ...normalize(raw), scope: raw?.scope ?? 'all', shift: raw?.shift ?? 'day', unitId: raw?.unitId ?? null };
+    return {
+        ...normalize(raw),
+        scope: raw?.scope ?? 'all',
+        shift: raw?.shift ?? 'day',
+        unitId: raw?.unitId ?? null,
+        wardIds: Array.isArray(raw?.wardIds) ? raw.wardIds : null,
+        department: raw?.department ?? null,
+        wards: Array.isArray(raw?.wards) ? raw.wards : [],
+        canViewAnyWard: raw?.canViewAnyWard ?? true,
+    };
 }
 
 export async function getUnitOverview(wardId?: string): Promise<UnitOverviewPayload> {

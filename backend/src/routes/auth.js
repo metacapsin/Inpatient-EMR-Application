@@ -625,9 +625,28 @@ authRouter.put(
     }),
 );
 
-// --- departments (RBAC Phase A; unit scoping itself is Phase D). Read by anyone who manages users
-// or the facility; written by the facility administrator.
-const departmentOut = (d) => ({ id: d.id, _id: d.id, name: d.name, type: d.type, createdAt: d.created_at });
+// --- departments (RBAC Phase A; Phase D adds `wardIds` — the wards a nursing department covers,
+// which scopes its nurses' worklists, see routes/worklists.js nursingScope). Read by anyone who
+// manages users or the facility; written by the facility administrator.
+const departmentOut = (d) => ({ id: d.id, _id: d.id, name: d.name, type: d.type, wardIds: Array.isArray(d.ward_ids) ? d.ward_ids : [], createdAt: d.created_at });
+const DEPARTMENT_TYPES = [
+    'medical_staff', 'nursing', 'pharmacy', 'laboratory', 'radiology', 'medical_records', 'patient_access',
+    'bed_management', 'revenue_cycle', 'environmental_services', 'quality', 'administration', 'allied_health', 'other',
+];
+const departmentBody = z.object({
+    name: z.string().trim().min(1).max(120),
+    type: z.enum(DEPARTMENT_TYPES),
+    wardIds: z.array(z.string().trim().min(1)).max(100).optional(),
+});
+/** Every ward id must belong to the caller's tenant; returns the deduplicated list. */
+async function resolveWardIds(req, wardIds) {
+    if (wardIds === undefined) return undefined;
+    const ids = [...new Set(wardIds)];
+    if (!ids.length) return [];
+    const r = await query('SELECT id FROM wards WHERE tenant_id = $1 AND id = ANY($2::text[])', [req.user.tenantId, ids]);
+    if (r.rowCount !== ids.length) throw badRequest('One or more wards do not belong to this hospital');
+    return ids;
+}
 authRouter.get(
     '/api/departments',
     h(async (req, res) => {
@@ -639,20 +658,37 @@ authRouter.post(
     '/api/departments',
     requirePermission('settings.facility'),
     h(async (req, res) => {
-        const b = parse(
-            z.object({
-                name: z.string().trim().min(1).max(120),
-                type: z.enum([
-                    'medical_staff', 'nursing', 'pharmacy', 'laboratory', 'radiology', 'medical_records', 'patient_access',
-                    'bed_management', 'revenue_cycle', 'environmental_services', 'quality', 'administration', 'allied_health', 'other',
-                ]),
-            }),
-            req.body,
-        );
+        const b = parse(departmentBody, req.body);
         const dup = await query('SELECT 1 FROM departments WHERE tenant_id = $1 AND lower(name) = lower($2)', [req.user.tenantId, b.name]);
         if (dup.rowCount) throw conflict('A department with this name already exists');
-        const r = await query('INSERT INTO departments (tenant_id, name, type) VALUES ($1,$2,$3) RETURNING *', [req.user.tenantId, b.name, b.type]);
+        const wardIds = (await resolveWardIds(req, b.wardIds)) ?? [];
+        const r = await query('INSERT INTO departments (tenant_id, name, type, ward_ids) VALUES ($1,$2,$3,$4::jsonb) RETURNING *', [req.user.tenantId, b.name, b.type, JSON.stringify(wardIds)]);
         created(res, departmentOut(r.rows[0]));
+    }),
+);
+authRouter.put(
+    '/api/departments/:id',
+    requirePermission('settings.facility'),
+    h(async (req, res) => {
+        const b = parse(departmentBody.partial(), req.body);
+        if (b.name) {
+            const dup = await query('SELECT 1 FROM departments WHERE tenant_id = $1 AND lower(name) = lower($2) AND id <> $3', [req.user.tenantId, b.name, req.params.id]);
+            if (dup.rowCount) throw conflict('A department with this name already exists');
+        }
+        const wardIds = await resolveWardIds(req, b.wardIds);
+        const r = await query(
+            `UPDATE departments SET name = COALESCE($1, name), type = COALESCE($2, type),
+                    ward_ids = CASE WHEN $3::jsonb IS NULL THEN ward_ids ELSE $3::jsonb END
+             WHERE id = $4 AND tenant_id = $5 RETURNING *`,
+            [b.name ?? null, b.type ?? null, wardIds === undefined ? null : JSON.stringify(wardIds), req.params.id, req.user.tenantId],
+        );
+        if (!r.rowCount) throw notFound('Department not found');
+        await recordAuditEvent({
+            tenantId: req.user.tenantId, actorType: 'staff', actorId: req.user.id, actorRole: req.user.role,
+            action: 'update', resource: 'department', resourceId: req.params.id,
+            details: { fields: Object.keys(b), wardCount: wardIds?.length ?? null },
+        });
+        ok(res, departmentOut(r.rows[0]));
     }),
 );
 
