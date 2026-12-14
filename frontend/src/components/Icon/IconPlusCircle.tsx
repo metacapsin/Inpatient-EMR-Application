@@ -6,7 +6,7 @@ interface IconPlusCircleProps {
     duotone?: boolean;
 }
 
-const IconPlusCircle: FC<IconPlusCircleProps> = ({ className, fill = false, duotone = true }) => {
+const IconPlusCircle: FC<IconPlusCircleProps> = ({ className, duotone = true }) => {
     return (
         <>
             {!duotone ? (

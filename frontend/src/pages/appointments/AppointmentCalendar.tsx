@@ -7,6 +7,7 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import listPlugin from '@fullcalendar/list';
 import interactionPlugin from '@fullcalendar/interaction';
 import { appointmentAPI } from '../../services/api';
+import { usePermissions } from '../../auth/usePermissions';
 import { format, parseISO, isValid } from 'date-fns';
 import {
   FaCalendar,
@@ -111,6 +112,8 @@ const AppointmentCalendar: React.FC<AppointmentCalendarProps> = ({
   onAddAppointment,
 }) => {
   const navigate = useNavigate();
+  const { can } = usePermissions();
+  const canManage = can('appointments.manage'); // appointment create/update
   const [appointments, setAppointments] = useState<CalendarAppointment[]>([]);
   const [providers, setProviders] = useState<ProviderOption[]>([]);
   const [serviceLocations, setServiceLocations] = useState<LocationOption[]>([]);
@@ -664,11 +667,13 @@ const AppointmentCalendar: React.FC<AppointmentCalendarProps> = ({
                     <FaList className="w-3 h-3" />
                     List View
                   </button>
+                  {canManage ? (
                   <button type="button" onClick={onAddAppointment}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-primary/90 transition">
                     <FaPlus className="w-3 h-3" />
                     New Appointment
                   </button>
+                  ) : null}
                   <button type="button"
                     onClick={() => setSidebarCollapsed((v) => !v)}
                     className="relative inline-flex items-center gap-1.5 rounded-lg border border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-gray-700 dark:text-gray-200 shadow-sm hover:bg-gray-50 dark:hover:bg-white/[0.08] transition">
@@ -690,11 +695,13 @@ const AppointmentCalendar: React.FC<AppointmentCalendarProps> = ({
                   <FaList className="w-3.5 h-3.5" />
                   List View
                 </button>
+                {canManage ? (
                 <button type="button" onClick={onAddAppointment}
                   className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 transition active:scale-[0.98]">
                   <FaPlus className="w-3.5 h-3.5" />
                   New Appointment
                 </button>
+                ) : null}
               </div>
             </div>
 

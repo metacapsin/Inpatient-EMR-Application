@@ -1,12 +1,22 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { toast } from 'react-hot-toast';
-import { patientDataAPI, aiHealthInsightsAPI } from '../../services/api';
+import { DialogShell } from '../../components/shared/DialogShell';
+import { toast } from '@/lib/toast';
+import { fileToBase64 } from '@/lib/fileToBase64';
+import { patientDataAPI } from '../../services/api';
+import { ModuleErrorState } from '../../components/facesheet/ModuleErrorState';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
+import { usePermissions } from '../../auth/usePermissions';
 import { format } from 'date-fns';
-import { FaEye, FaDownload,FaTimes  } from 'react-icons/fa';
-import { FaWandMagicSparkles } from 'react-icons/fa6';
+import { FaEye, FaDownload, FaTimes, FaUpload, FaFileMedical } from 'react-icons/fa';
 import IconSearch from '../../components/Icon/IconSearch';
+import {
+    createRecordRequest,
+    listRecordRequests,
+    RECORD_REQUEST_TYPE_LABEL,
+    type RecordRequest,
+    type RecordRequestType,
+} from '../../services/recordRequests.service';
 
 interface DocumentRecord {
   _id: string;
@@ -21,23 +31,84 @@ interface DocumentRecord {
 const Documents: React.FC = () => {
   const patientId = usePatientId();
   const { moduleRootClass } = useFacesheetChartLayout();
+  const { can } = usePermissions();
+  const canUpload = can('documents.upload');
+  const canRequest = can('documents.request');
   const [documentsList, setDocumentsList] = useState<DocumentRecord[]>([]);
-  const [filteredTableList, setFilteredTableList] = useState<DocumentRecord[]>([]);
   const [filteredCardList, setFilteredCardList] = useState<DocumentRecord[]>([]);
   const [paginatedCardList, setPaginatedCardList] = useState<DocumentRecord[]>([]);
   const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage] = useState(2);
   const [previewDocument, setPreviewDocument] = useState<DocumentRecord | null>(null);
   const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewIsImage, setPreviewIsImage] = useState(true);
-  const [aiExplanation, setAiExplanation] = useState<string | null>(null);
-  const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
-  const [showAiModal, setShowAiModal] = useState(false);
   const [showNotesModal, setShowNotesModal] = useState(false);
   const [selectedNotes, setSelectedNotes] = useState<string>('');
+
+  // Phase C: the general-purpose document upload UI (module-inventory #10) and the "request records"
+  // hand-off to HIM (plan §3 C3).
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadName, setUploadName] = useState('');
+  const [uploadNotes, setUploadNotes] = useState('');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadBusy, setUploadBusy] = useState(false);
+
+  const [showRequestModal, setShowRequestModal] = useState(false);
+  const [requestType, setRequestType] = useState<RecordRequestType>('outside_records');
+  const [requestNotes, setRequestNotes] = useState('');
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [myRequests, setMyRequests] = useState<RecordRequest[]>([]);
+
+  const loadRequests = useCallback(async () => {
+    if (!patientId || !canRequest) return;
+    try {
+      setMyRequests((await listRecordRequests({ patientId })).filter((r) => r.status !== 'fulfilled'));
+    } catch {
+      setMyRequests([]);
+    }
+  }, [patientId, canRequest]);
+
+  useEffect(() => {
+    void loadRequests();
+  }, [loadRequests]);
+
+  async function submitUpload() {
+    if (!patientId || !uploadFile || !uploadName.trim()) return toast.error('Choose a file and give it a name');
+    setUploadBusy(true);
+    try {
+      const { base64, mimeType } = await fileToBase64(uploadFile);
+      await patientDataAPI.uploadDocument({ patientId, name: uploadName.trim(), notes: uploadNotes.trim() || undefined, mimeType, contentBase64: base64 });
+      toast.success('Document uploaded');
+      setShowUploadModal(false);
+      setUploadName('');
+      setUploadNotes('');
+      setUploadFile(null);
+      await getPatientDocuments();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Upload failed');
+    } finally {
+      setUploadBusy(false);
+    }
+  }
+
+  async function submitRequest() {
+    if (!patientId) return;
+    setRequestBusy(true);
+    try {
+      const res = await createRecordRequest({ patientId, requestType, notes: requestNotes.trim() || undefined });
+      if (!res.ok) return toast.error(res.message);
+      toast.success('Records request submitted');
+      setShowRequestModal(false);
+      setRequestNotes('');
+      await loadRequests();
+    } finally {
+      setRequestBusy(false);
+    }
+  }
 
   const formatDate = (dateString: string): string => {
     if (!dateString) return '';
@@ -56,6 +127,7 @@ const Documents: React.FC = () => {
     }
 
     setLoading(true);
+    setLoadError(null);
     try {
       const response = await patientDataAPI.getAllDocument(patientId);
       if (response.data?.data || Array.isArray(response.data)) {
@@ -114,12 +186,11 @@ const Documents: React.FC = () => {
         });
         setDocumentsList(formattedData);
         setPaginatedCardList(formattedData);
-        setFilteredTableList(formattedData);
         setFilteredCardList(formattedData);
         updatePaginatedList(formattedData, 1);
       }
     } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to fetch documents');
+      setLoadError(error.response?.data?.message || 'Failed to fetch documents');
     } finally {
       setLoading(false);
     }
@@ -135,12 +206,10 @@ const Documents: React.FC = () => {
 
   const filterData = () => {
     if (!searchText || searchText.trim() === '') {
-      setFilteredTableList([...documentsList]);
       setPaginatedCardList([...documentsList]);
       setFilteredCardList(documentsList.slice(0, rowsPerPage));
     } else {
       const filtered = documentsList.filter((item) => matchesSearch(item));
-      setFilteredTableList(filtered);
       setPaginatedCardList(filtered);
       updatePaginatedList(filtered, 1);
     }
@@ -217,19 +286,6 @@ const Documents: React.FC = () => {
     setPreviewBlobUrl(null);
   };
 
-  const handleAiExplain = async (documentId: string) => {
-    setAiLoadingId(documentId);
-    try {
-      const response = await aiHealthInsightsAPI.explainPatientDocument(documentId);
-      const explanation = response.data?.data?.explanations?.[0]?.plainLanguageExplanation || 'No explanation available';
-      setAiExplanation(explanation);
-      setShowAiModal(true);
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to get AI explanation');
-    } finally {
-      setAiLoadingId(null);
-    }
-  };
 
   const openNotesModal = (notes: string) => {
     setSelectedNotes(notes);
@@ -264,7 +320,7 @@ const Documents: React.FC = () => {
         <input
           type="text"
           className="form-input pl-10 w-full"
-          placeholder="Search here"
+          aria-label="Search documents" placeholder="Search here"
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
         />
@@ -275,13 +331,38 @@ const Documents: React.FC = () => {
 
     </div>
 
+    <div className="flex gap-2">
+      {canUpload ? (
+        <button type="button" className="btn btn-outline-primary" onClick={() => setShowUploadModal(true)}>
+          <FaUpload className="mr-2 h-4 w-4" /> Upload document
+        </button>
+      ) : null}
+      {canRequest ? (
+        <button type="button" className="btn btn-primary" onClick={() => setShowRequestModal(true)}>
+          <FaFileMedical className="mr-2 h-4 w-4" /> Request records
+        </button>
+      ) : null}
+    </div>
+
   </div>
 </div>
+
+      {canRequest && myRequests.length > 0 ? (
+        <div className="mb-5 flex flex-wrap gap-2">
+          {myRequests.map((r) => (
+            <span key={r.id} className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
+              {RECORD_REQUEST_TYPE_LABEL[r.requestType]} — {r.status === 'rejected' ? `Rejected${r.rejectionReason ? ` (${r.rejectionReason})` : ''}` : r.status === 'in_progress' ? 'In progress' : 'Open'}
+            </span>
+          ))}
+        </div>
+      ) : null}
 
         {/* Card View */}
         <div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {loading ? (
+            {loadError ? (
+              <ModuleErrorState message={loadError} onRetry={() => void getPatientDocuments()} retrying={loading} />
+            ) : loading ? (
               <div className="col-span-full text-center py-4">Loading...</div>
             ) : filteredCardList.length === 0 ? (
               <div className="col-span-full text-center mt-2">
@@ -297,19 +378,6 @@ const Documents: React.FC = () => {
                       {document.documentName || 'Document Record'}
                     </h5>
                     <div className="flex gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleAiExplain(document._id)}
-                        className="btn btn-sm btn-outline-info p-2"
-                        disabled={aiLoadingId === document._id}
-                        aria-label="AI Explain"
-                      >
-                        {aiLoadingId === document._id ? (
-                          <div className="animate-spin rounded-full h-4 w-4 border-2 border-info border-t-transparent" />
-                        ) : (
-                          <FaWandMagicSparkles  className="w-4 h-4" />
-                        )}
-                      </button>
                       {document.fileURL && (
                         <button
                           type="button"
@@ -393,18 +461,16 @@ const Documents: React.FC = () => {
         </div>
 
       {/* Preview modal */}
-      {previewDocument && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
-          onClick={closePreview}
-        >
-          <div
-            className="bg-primary text-white rounded-lg shadow-xl max-w-5xl w-full flex flex-col"
-            style={{ maxHeight: '92vh' }}
-            onClick={(e) => e.stopPropagation()}
-          >
+      <DialogShell
+        open={Boolean(previewDocument)}
+        onClose={closePreview}
+        title={previewDocument?.documentName || 'Document preview'}
+        panelClassName="flex max-h-[92vh] w-full max-w-5xl flex-col rounded-lg bg-primary text-white shadow-xl"
+      >
+        {({ titleId }) => previewDocument && (
+          <>
             <div className="flex items-center justify-between p-4 border-b border-white-light dark:border-[#191e3a] shrink-0">
-              <h5 className="text-lg font-semibold text-gray-900 text-white truncate pr-4">
+              <h5 id={titleId} className="text-lg font-semibold text-white truncate pr-4">
                 {previewDocument.documentName || 'Preview'}
               </h5>
               <button
@@ -441,56 +507,22 @@ const Documents: React.FC = () => {
                 <p className="text-gray-500">Unable to load preview.</p>
               )}
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </DialogShell>
 
-      {/* AI Explanation Modal */}
-      {showAiModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
-          onClick={() => setShowAiModal(false)}
-        >
-          <div
-            className="bg-white dark:bg-[#0e1726] rounded-lg shadow-xl max-w-3xl w-full"
-            style={{ maxHeight: '90vh' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between p-4 border-b border-white-light dark:border-[#191e3a]">
-              <h5 className="text-lg font-semibold text-gray-900 dark:text-white flex items-center">
-                <FaWandMagicSparkles  className="mr-2" />
-                AI Document Explanation
-              </h5>
-              <button
-                type="button"
-                onClick={() => setShowAiModal(false)}
-                className="btn btn-sm btn-outline-danger"
-              >
-                <FaTimes />
-              </button>
-            </div>
-            <div className="p-6 overflow-auto" style={{ maxHeight: 'calc(90vh - 80px)' }}>
-              <div className="prose dark:prose-invert max-w-none whitespace-pre-wrap">
-                {aiExplanation}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Notes Modal */}
-      {showNotesModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
-          onClick={() => setShowNotesModal(false)}
-        >
-          <div
-            className="bg-white dark:bg-[#0e1726] rounded-lg shadow-xl max-w-2xl w-full"
-            style={{ maxHeight: '90vh' }}
-            onClick={(e) => e.stopPropagation()}
-          >
+      <DialogShell
+        open={showNotesModal}
+        onClose={() => setShowNotesModal(false)}
+        title="Notes"
+        panelClassName="w-full max-w-2xl max-h-[90vh] rounded-lg bg-white shadow-xl dark:bg-[#0e1726]"
+      >
+        {({ titleId }) => (
+          <>
             <div className="flex items-center justify-between p-4 border-b border-white-light dark:border-[#191e3a]">
-              <h5 className="text-lg font-semibold text-gray-900 dark:text-white">
+              <h5 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-white">
                 Notes
               </h5>
               <button
@@ -506,9 +538,77 @@ const Documents: React.FC = () => {
                 {selectedNotes}
               </p>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </DialogShell>
+
+      {/* Upload document modal */}
+      <DialogShell
+        open={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+        title="Upload document"
+        panelClassName="w-full max-w-lg rounded-lg bg-white shadow-xl dark:bg-[#0e1726]"
+      >
+        {({ titleId }) => (
+          <>
+            <div className="flex items-center justify-between p-4 border-b border-white-light dark:border-[#191e3a]">
+              <h5 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-white">Upload document</h5>
+              <button type="button" onClick={() => setShowUploadModal(false)} className="btn btn-sm btn-outline-danger"><FaTimes /></button>
+            </div>
+            <div className="p-6 flex flex-col gap-3">
+              <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Name
+                <input className="form-input mt-1 w-full" value={uploadName} onChange={(e) => setUploadName(e.target.value)} placeholder="e.g. Consent form" />
+              </label>
+              <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Notes (optional)
+                <textarea className="form-textarea mt-1 w-full" rows={3} value={uploadNotes} onChange={(e) => setUploadNotes(e.target.value)} />
+              </label>
+              <label className="btn btn-outline-primary inline-flex cursor-pointer items-center justify-center">
+                {uploadFile ? uploadFile.name : 'Choose file'}
+                <input type="file" className="hidden" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.dcm,.doc,.docx,.xls,.xlsx" onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)} />
+              </label>
+              <button type="button" disabled={uploadBusy} className="btn btn-primary" onClick={() => void submitUpload()}>
+                {uploadBusy ? 'Uploading…' : 'Upload'}
+              </button>
+            </div>
+          </>
+        )}
+      </DialogShell>
+
+      {/* Request records modal */}
+      <DialogShell
+        open={showRequestModal}
+        onClose={() => setShowRequestModal(false)}
+        title="Request records"
+        panelClassName="w-full max-w-lg rounded-lg bg-white shadow-xl dark:bg-[#0e1726]"
+      >
+        {({ titleId }) => (
+          <>
+            <div className="flex items-center justify-between p-4 border-b border-white-light dark:border-[#191e3a]">
+              <h5 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-white">Request records</h5>
+              <button type="button" onClick={() => setShowRequestModal(false)} className="btn btn-sm btn-outline-danger"><FaTimes /></button>
+            </div>
+            <div className="p-6 flex flex-col gap-3">
+              <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Type
+                <select className="form-select mt-1 w-full" value={requestType} onChange={(e) => setRequestType(e.target.value as RecordRequestType)}>
+                  {Object.entries(RECORD_REQUEST_TYPE_LABEL).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Notes (optional)
+                <textarea className="form-textarea mt-1 w-full" rows={3} value={requestNotes} onChange={(e) => setRequestNotes(e.target.value)} placeholder="Facility name, date range, etc." />
+              </label>
+              <button type="button" disabled={requestBusy} className="btn btn-primary" onClick={() => void submitRequest()}>
+                {requestBusy ? 'Submitting…' : 'Submit request'}
+              </button>
+            </div>
+          </>
+        )}
+      </DialogShell>
     </div>
   );
 };

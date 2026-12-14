@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { AppModal } from '../../../components/shared/AppModal';
 import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
 import NewDropdown from '../../../components/ui/NewDropdown';
@@ -194,7 +194,6 @@ export function ShiftFormModal({
         <AppModal
             open={open}
             title={shift ? 'Edit shift' : 'Add shift'}
-            description={canManage ? undefined : 'View only — contact an administrator to make changes.'}
             onClose={onClose}
             size="lg"
             footer={

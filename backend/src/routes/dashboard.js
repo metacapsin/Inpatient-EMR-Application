@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { query } from '../db/pool.js';
+import { requirePermission } from '../middleware/auth.js';
 import { h, notFound, ok } from '../lib/http.js';
 
 export const dashboardRouter = Router();
@@ -7,7 +8,8 @@ export const dashboardRouter = Router();
 const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? null);
 
 // Inpatient dashboard: KPIs, bed board and alerts derived from live beds/encounters.
-dashboardRouter.get('/dashboard/ipd', h(async (req, res) => {
+// RBAC Phase A: the operations board carries patient names per bed — an ADT view (matrix §5).
+dashboardRouter.get('/dashboard/ipd', requirePermission('adt.view'), h(async (req, res) => {
     const t = req.user.tenantId;
     const board = await query(
         `SELECT b.id AS bed_id, b.label, b.status AS bed_status, r.room_number, w.name AS ward_name,
@@ -93,9 +95,11 @@ const notifOut = (n) => ({
     modifiedAt: iso(n.modified_at),
 });
 
+// Phase C5: ?unread=1 for the bell dropdown (newest 10, unread only); omitted keeps the full list.
 dashboardRouter.get('/notifications', h(async (req, res) => {
+    const unreadOnly = req.query.unread === '1' || req.query.unread === 'true';
     const r = await query(
-        `SELECT * FROM notifications WHERE user_id = $1 AND tenant_id = $2 AND is_active ORDER BY created_at DESC LIMIT 100`,
+        `SELECT * FROM notifications WHERE user_id = $1 AND tenant_id = $2 AND is_active${unreadOnly ? ' AND NOT is_read' : ''} ORDER BY created_at DESC LIMIT 100`,
         [req.user.id, req.user.tenantId],
     );
     ok(res, r.rows.map(notifOut));

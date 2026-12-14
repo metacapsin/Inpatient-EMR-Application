@@ -17,9 +17,7 @@ const MedicationAIExplanationSidebar: React.FC<MedicationAIExplanationSidebarPro
   loading,
   error,
 }) => {
-  if (!isOpen) return null;
-
-  // Prevent focus on sidebar open
+  // Prevent focus on sidebar open (hook runs unconditionally; the early return follows it)
   React.useEffect(() => {
     if (isOpen) {
       // Remove focus from any active element
@@ -28,6 +26,8 @@ const MedicationAIExplanationSidebar: React.FC<MedicationAIExplanationSidebarPro
       }
     }
   }, [isOpen]);
+
+  if (!isOpen) return null;
 
   return (
     <>
@@ -45,7 +45,10 @@ const MedicationAIExplanationSidebar: React.FC<MedicationAIExplanationSidebarPro
       >
         {/* Header */}
         <div className="flex items-center justify-between p-4 bg-primary text-white shrink-0 border-b border-primary/20">
-          <h5 className="text-lg font-semibold">AI Medication Explanation</h5>
+          <div className="min-w-0">
+            <h5 className="text-lg font-semibold">AI Medication Explanation</h5>
+            <p className="text-xs text-white/80">AI-generated. Verify against the medical record before clinical use.</p>
+          </div>
           <button
             type="button"
             onClick={onClose}

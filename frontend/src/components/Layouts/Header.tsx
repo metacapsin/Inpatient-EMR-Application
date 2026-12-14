@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import IconSparkles from '../Icon/IconSparkles';
-import { IRootState } from '../../store';
+import { IRootState, AppDispatch } from '../../store';
 import { toggleTheme } from '../../store/themeConfigSlice';
-import { logout } from '../../store/authSlice';
+import { logoutUser } from '../../store/authSlice';
 import Dropdown from '../Dropdown';
 import { notificationsAPI } from '../../services/api';
 import IconXCircle from '../Icon/IconXCircle';
@@ -18,37 +18,44 @@ import { Search } from 'lucide-react';
 import { HeaderTopBar } from './HeaderTopBar';
 import { HeaderGlobalSearch } from './HeaderGlobalSearch';
 import { emrHeaderUtilityBtnClass } from '../../styles/emrLayoutClasses';
+import { roleLabel } from '../../auth/permissions';
 import { cn } from '@/lib/utils';
 
 const Header = () => {
     const location = useLocation();
     const navigate = useNavigate();
-    const dispatch = useDispatch();
+    const dispatch = useDispatch<AppDispatch>();
     const user = useSelector((state: IRootState) => state.auth.user);
-    const patientData = useSelector((state: IRootState) => state.auth.patientData);
+    // The AI assistant works on a chart; carry the currently open patient so staff land on the right context.
+    const facesheetPatientId = useSelector((state: IRootState) => state.facesheet.activePatientId);
+    const aiAssistantHref = facesheetPatientId ? `/app/ai-assistant?patientId=${encodeURIComponent(facesheetPatientId)}` : '/app/ai-assistant';
 
-    const patient = patientData?.data ?? patientData;
+    // Staff avatar menu — use logged-in user (not the open chart patient).
+    const staffFullName = [user?.firstName || user?.first_name, user?.lastName || user?.last_name]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
     const displayName =
-        patient?.fullName?.trim() ||
-        (patient?.firstName != null || patient?.lastName != null
-            ? [patient?.firstName, patient?.middleName, patient?.lastName].filter(Boolean).join(' ').trim()
-            : null) ||
-        patient?.displayName ||
-        patient?.name ||
+        (typeof user?.name === 'string' && user.name.trim()) ||
+        staffFullName ||
         user?.username ||
         user?.email ||
         'User';
-    const displayEmail = patient?.emailAddress ?? patient?.email ?? user?.email ?? '';
+    const displayEmail = user?.email || '';
+    const authRole = useSelector((state: IRootState) => state.auth.role);
+    const roleCaption = (user?.roleLabel as string | undefined) || roleLabel(authRole);
     const profilePhoto =
-        patient?.profilePictureUrl ??
-        patient?.profilePhoto ??
-        patient?.photo ??
-        patient?.avatar ??
-        patient?.image ??
+        user?.profilePictureUrl ||
+        user?.profilePhoto ||
+        user?.photo ||
+        user?.avatar ||
+        user?.image ||
         null;
 
     const handleLogout = () => {
-        dispatch(logout());
+        // Revokes the refresh-token cookie server-side (SEC-07) — a plain dispatch(logout())
+        // only ever forgot the session locally, leaving the server-side token valid for 7 more days.
+        dispatch(logoutUser());
         navigate('/login');
     };
 
@@ -62,7 +69,7 @@ const Header = () => {
             }
             const ul = selector.closest('ul.sub-menu');
             if (ul) {
-                let ele = ul.closest('li.menu')?.querySelectorAll('.nav-link');
+                const ele = ul.closest('li.menu')?.querySelectorAll('.nav-link');
                 if (ele) {
                     const link = ele[0];
                     setTimeout(() => {
@@ -163,11 +170,37 @@ const Header = () => {
             case 'appointment':
                 return 'bg-primary text-white border-primary';
             case 'lab-order':
+            case 'lab':
                 return 'bg-info text-white border-info';
+            case 'radiology':
+                return 'bg-success text-white border-success';
+            case 'pharmacy':
+                return 'bg-secondary text-white border-secondary';
+            case 'records':
+                return 'bg-warning text-white border-warning';
+            case 'adt':
+                return 'bg-dark text-white border-dark';
             case 'holiday':
                 return 'bg-warning text-white border-warning';
             default:
                 return 'bg-dark text-white border-dark';
+        }
+    };
+
+    /** "3m ago" / "2h ago" / "5d ago"; falls back to the absolute date past a week. */
+    const formatRelativeTime = (notification: Notification) => {
+        try {
+            const then = new Date(notification.createdAt).getTime();
+            const minutes = Math.max(0, Math.round((Date.now() - then) / 60000));
+            if (minutes < 1) return 'just now';
+            if (minutes < 60) return `${minutes}m ago`;
+            const hours = Math.round(minutes / 60);
+            if (hours < 24) return `${hours}h ago`;
+            const days = Math.round(hours / 24);
+            if (days < 7) return `${days}d ago`;
+            return formatStartDateTime(notification);
+        } catch {
+            return '';
         }
     };
 
@@ -178,6 +211,14 @@ const Header = () => {
         } catch (error) {
             console.error('Error marking notification as read:', error);
         }
+    };
+
+    /** Phase C5: clicking a notification (outside its buttons) marks it read and, when the producer
+     *  set a `link` in metadata, navigates there. */
+    const openNotification = (notification: Notification) => {
+        const link = typeof notification.metadata?.link === 'string' ? notification.metadata.link : null;
+        void markNotificationAsRead(notification._id);
+        if (link) navigate(link);
     };
 
     const removeNotification = async (notificationId: string) => {
@@ -328,7 +369,7 @@ const Header = () => {
                                                                 className="mx-1 my-0.5 flex cursor-pointer flex-col rounded-md border-b border-white-light/30 bg-primary/5 px-2.5 py-2.5 transition-all duration-300 ease-in-out hover:-translate-y-0.5 hover:scale-[1.01] hover:bg-white-light/40 hover:shadow-lg hover:shadow-primary/10 dark:border-white/5 dark:bg-primary/10 dark:hover:bg-dark/40 dark:hover:shadow-primary/20 sm:px-3 sm:py-3 md:px-5"
                                                                 onClick={(e) => {
                                                                     if (!(e.target as HTMLElement).closest('button')) {
-                                                                        markNotificationAsRead(notification._id);
+                                                                        openNotification(notification);
                                                                     }
                                                                 }}
                                                             >
@@ -348,7 +389,7 @@ const Header = () => {
                                                                     <div className="flex shrink-0 flex-col items-end gap-1.5 sm:gap-2">
                                                                         <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
                                                                         <span className="whitespace-nowrap rounded-md bg-white-light/50 px-1 py-0.5 text-[9px] font-medium text-dark/70 dark:bg-dark/50 dark:text-white-dark/80 sm:px-1.5 md:px-2 sm:py-1 md:text-xs">
-                                                                            {formatStartDateTime(notification)}
+                                                                            {formatRelativeTime(notification)}
                                                                         </span>
                                                                         <button
                                                                             type="button"
@@ -414,7 +455,7 @@ const Header = () => {
                             </Dropdown>
                         </div>
                         <NavLink
-                            to="/app/ai-assistant"
+                            to={aiAssistantHref}
                             className={emrHeaderUtilityBtnClass}
                             title="AI Assistant"
                             aria-label="AI Assistant"
@@ -459,6 +500,11 @@ const Header = () => {
                                                 <p className="truncate text-sm text-black/60 dark:text-dark-light/60">
                                                     {displayEmail || '—'}
                                                 </p>
+                                                {roleCaption ? (
+                                                    <span className="mt-1 inline-flex rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary">
+                                                        {roleCaption}
+                                                    </span>
+                                                ) : null}
                                             </div>
                                         </div>
                                     </li>

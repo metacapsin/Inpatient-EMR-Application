@@ -13,7 +13,11 @@ type ApiEnvelope<T> = { data?: T; status?: string; message?: string };
 function unwrapOne(raw: unknown): CodeEventRecord | null {
     if (!raw || typeof raw !== 'object') return null;
     const o = raw as Record<string, unknown>;
-    if (o.data && typeof o.data === 'object') return o.data as CodeEventRecord;
+    // Envelope `{ status, data }` — empty patient lookup returns data: null (not 404).
+    if ('data' in o) {
+        if (o.data == null) return null;
+        if (typeof o.data === 'object') return o.data as CodeEventRecord;
+    }
     return raw as CodeEventRecord;
 }
 
@@ -106,4 +110,18 @@ export async function apiGenerateCodeEventNote(eventId: string): Promise<{ noteT
         return inner ?? { noteText: '' };
     }
     return (data as { noteText: string }) ?? { noteText: '' };
+}
+
+/** SAF-26: actually files the generated text as a real clinical_notes row (type 'code_event') —
+ * generate-note above is preview-only and was previously the only option, so nothing was ever saved. */
+export async function apiSaveCodeEventNote(eventId: string): Promise<{ noteId: string; noteText: string }> {
+    const { data } = await api.post<ApiEnvelope<{ noteId: string; noteText: string }> | { noteId: string; noteText: string }>(
+        `/api/CodeEvent/${encodeURIComponent(eventId)}/save-note`,
+        {}
+    );
+    if (data && typeof data === 'object' && 'data' in data) {
+        const inner = (data as ApiEnvelope<{ noteId: string; noteText: string }>).data;
+        if (inner) return inner;
+    }
+    return data as { noteId: string; noteText: string };
 }

@@ -4,7 +4,9 @@ import { useCarePlan } from '../state/CarePlanContext';
 import { searchNandaCatalog } from '../mock/nandaCatalog';
 
 export function CarePlanSuggestionsBanner() {
-    const { suggestions, addDiagnosisFromNanda, plan } = useCarePlan();
+    const { suggestions, addDiagnosisFromNanda, plan, canEdit } = useCarePlan();
+    // The banner exists only to add suggested diagnoses — a write — so it is omitted without careplan.write.
+    if (!canEdit) return null;
     if (!suggestions.length) return null;
 
     const existingCodes = new Set((plan?.diagnoses || []).map((d) => d.nandaCode));

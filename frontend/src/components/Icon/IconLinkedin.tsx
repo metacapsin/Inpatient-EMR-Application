@@ -6,7 +6,7 @@ interface IconLinkedinProps {
     duotone?: boolean;
 }
 
-const IconLinkedin: FC<IconLinkedinProps> = ({ className, fill = false, duotone = true }) => {
+const IconLinkedin: FC<IconLinkedinProps> = ({ className, fill = false }) => {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"

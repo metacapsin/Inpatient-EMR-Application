@@ -2,12 +2,25 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
+import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
+import { notify } from '../lib/notifications.js';
+import { insertPatientDocument, sendPatientDocument } from '../lib/documentUpload.js';
 
 // Radiology orders (/api/Radiology/*) and code events (/api/CodeEvent/*).
 export const clinicalOpsRouter = Router();
-const orderer = requireRole('physician');
-const clinical = requireRole('physician', 'nurse');
+// RBAC Phase A: radiology orders follow the CPOE keys (place / acknowledge / cancel); entering the
+// read is imaging.result.finalize (radiologist = physician); flagging a critical finding is the
+// imaging.critical.acknowledge attestation; code events are codeevent.manage (physician, nurses).
+const orderer = requirePermission('orders.radiology.place');
+const acknowledgers = requirePermission('orders.acknowledge');
+const resulters = requirePermission('imaging.result.finalize');
+const cancellers = requirePermission('orders.cancel');
+const criticalFlaggers = requirePermission('imaging.critical.acknowledge');
+const clinical = requirePermission('codeevent.manage');
+// Phase C: the technician's report upload + the radiologist's finalize.
+const reportUploaders = requirePermission('imaging.result.upload');
+const finalizers = requirePermission('imaging.result.finalize');
 
 const ts = (v) => (v ? v.toISOString() : undefined);
 const optText = (max = 500) => z.string().trim().max(max).optional().nullable();
@@ -36,6 +49,8 @@ const radOut = (o) => ({
     icd10Codes: o.icd10_codes,
     priority: o.priority,
     specialInstructions: o.special_instructions ?? undefined,
+    pregnancyStatus: o.pregnancy_status ?? undefined,
+    contrastAllergy: o.contrast_allergy ?? undefined,
     transportRequired: o.transport_required,
     scheduledFor: ts(o.scheduled_for) ?? null,
     orderedBy: o.ordered_by ?? '',
@@ -56,6 +71,9 @@ const radOut = (o) => ({
     dicomViewerUrl: o.dicom_viewer_url ?? undefined,
     resultedAt: ts(o.resulted_at),
     amendmentReason: o.amendment_reason ?? undefined,
+    reportDocumentId: o.report_document_id ?? undefined,
+    finalizedBy: o.finalized_by ?? undefined,
+    finalizedAt: ts(o.finalized_at),
 });
 
 async function loadRad(req, id, db = { query }) {
@@ -77,6 +95,10 @@ clinicalOpsRouter.post('/api/Radiology/order', orderer, h(async (req, res) => {
             icd10Codes: z.array(z.string().trim().min(1).max(12)).max(20).default([]),
             priority: z.enum(['Routine', 'Urgent', 'STAT']).default('Routine'),
             specialInstructions: optText(1000),
+            // Imaging safety: structured fields instead of flattened into specialInstructions — the
+            // UI already collects pregnancy status as a dropdown, it just never reached a real column.
+            pregnancyStatus: z.enum(['Not applicable', 'Unknown', 'No', 'Yes']).optional().nullable(),
+            contrastAllergy: z.enum(['none', 'unknown', 'confirmed']).optional().nullable(),
             transportRequired: z.boolean().default(false),
             scheduledFor: isoTs.optional().nullable(),
         }),
@@ -85,10 +107,10 @@ clinicalOpsRouter.post('/api/Radiology/order', orderer, h(async (req, res) => {
     await assertEncounter(req, b.encounterId, b.patientId);
     const r = await query(
         `INSERT INTO radiology_orders (tenant_id, patient_id, encounter_id, modality, body_region, laterality, contrast, clinical_indication, icd10_codes,
-                                       priority, special_instructions, transport_required, scheduled_for, ordered_by, ordered_by_name)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+                                       priority, special_instructions, pregnancy_status, contrast_allergy, transport_required, scheduled_for, ordered_by, ordered_by_name)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
         [req.user.tenantId, b.patientId, b.encounterId, b.modality, b.bodyRegion, b.laterality || null, b.contrast || null, b.clinicalIndication, JSON.stringify(b.icd10Codes),
-         b.priority, b.specialInstructions || null, b.transportRequired, b.scheduledFor ?? null, req.user.id, req.user.name || req.user.email],
+         b.priority, b.specialInstructions || null, b.pregnancyStatus || null, b.contrastAllergy || null, b.transportRequired, b.scheduledFor ?? null, req.user.id, req.user.name || req.user.email],
     );
     created(res, radOut(r.rows[0]));
 }));
@@ -104,9 +126,21 @@ clinicalOpsRouter.get('/api/Radiology/order/:orderId', h(async (req, res) => {
     ok(res, radOut(r.rows[0]));
 }));
 
+// GET /api/Radiology/order/:orderId/report/download — gated by `imaging.result.view` rather than
+// `documents.view` so a radiology tech can retrieve their own upload (same rationale as the lab
+// attachment download route).
+clinicalOpsRouter.get('/api/Radiology/order/:orderId/report/download', requirePermission('imaging.result.view'), h(async (req, res) => {
+    const r = await query(
+        `SELECT d.name, d.mime_type, d.content FROM radiology_orders ro JOIN patient_documents d ON d.id = ro.report_document_id
+         WHERE ro.id = $1 AND ro.tenant_id = $2 AND d.deleted_at IS NULL`,
+        [req.params.orderId, req.user.tenantId],
+    );
+    sendPatientDocument(res, r, 'Report not found');
+}));
+
 const CLOSED = ['Final', 'Amended', 'Cancelled'];
 
-clinicalOpsRouter.put('/api/Radiology/order/:orderId/acknowledge', clinical, h(async (req, res) => {
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/acknowledge', acknowledgers, h(async (req, res) => {
     const out = await withTx(async (db) => {
         const o = await loadRad(req, req.params.orderId, db);
         if (CLOSED.includes(o.status)) throw conflict(`Order is already ${o.status}`);
@@ -120,7 +154,7 @@ clinicalOpsRouter.put('/api/Radiology/order/:orderId/acknowledge', clinical, h(a
     ok(res, radOut(out));
 }));
 
-clinicalOpsRouter.put('/api/Radiology/order/:orderId/result', orderer, h(async (req, res) => {
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/result', resulters, h(async (req, res) => {
     const b = parse(
         z.object({
             impression: optText(4000),
@@ -150,27 +184,33 @@ clinicalOpsRouter.put('/api/Radiology/order/:orderId/result', orderer, h(async (
             [b.impression ?? null, b.findings ?? null, b.radiologistName || req.user.name || null, b.radiologistId || req.user.id, b.performedAt ?? null, b.dicomStudyUid ?? null,
              b.dicomViewerUrl ?? null, b.resultedAt ?? null, amending ? 'Amended' : 'Final', b.amendmentReason ?? null, o.id],
         );
+        // SAF-19: a Final/Amended radiology result never closed its CPOE ledger row, leaving the
+        // order dashboard showing it as perpetually active.
+        await db.query(`UPDATE orders SET status = 'completed' WHERE ref_table = 'radiology_orders' AND ref_id = $1`, [o.id]);
         return r.rows[0];
     });
     ok(res, radOut(out));
 }));
 
-clinicalOpsRouter.put('/api/Radiology/order/:orderId/cancel', orderer, h(async (req, res) => {
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/cancel', cancellers, h(async (req, res) => {
     const out = await withTx(async (db) => {
         const o = await loadRad(req, req.params.orderId, db);
         if (CLOSED.includes(o.status)) throw conflict(`Order is already ${o.status}`);
-        return (await db.query(`UPDATE radiology_orders SET status = 'Cancelled', amendment_reason = 'Order cancelled' WHERE id = $1 RETURNING *`, [o.id])).rows[0];
+        const r = (await db.query(`UPDATE radiology_orders SET status = 'Cancelled', amendment_reason = 'Order cancelled' WHERE id = $1 RETURNING *`, [o.id])).rows[0];
+        // SAF-19: same ledger-closure gap as the result route above.
+        await db.query(`UPDATE orders SET status = 'cancelled' WHERE ref_table = 'radiology_orders' AND ref_id = $1`, [o.id]);
+        return r;
     });
     ok(res, radOut(out));
 }));
 
-clinicalOpsRouter.put('/api/Radiology/order/:orderId/critical', clinical, h(async (req, res) => {
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/critical', criticalFlaggers, h(async (req, res) => {
     const b = parse(z.object({ criticalValue: z.boolean(), criticalValueNotifiedTo: optText(200) }), req.body);
     if (b.criticalValue && !b.criticalValueNotifiedTo) throw badRequest('criticalValueNotifiedTo is required when flagging a critical value');
     const out = await withTx(async (db) => {
         const o = await loadRad(req, req.params.orderId, db);
         if (o.status === 'Cancelled') throw conflict('Order is cancelled');
-        return (
+        const r = (
             await db.query(
                 `UPDATE radiology_orders SET critical_value = $1, critical_value_notified_to = $2, critical_value_notified_at = CASE WHEN $1 THEN now() ELSE NULL END,
                         status = CASE WHEN status = 'Ordered' THEN 'Preliminary' ELSE status END
@@ -178,6 +218,77 @@ clinicalOpsRouter.put('/api/Radiology/order/:orderId/critical', clinical, h(asyn
                 [b.criticalValue, b.criticalValue ? b.criticalValueNotifiedTo : null, o.id],
             )
         ).rows[0];
+        // SAF-06: imaging criticals previously only recorded a free-text "who was told" string with
+        // no actual in-app notification created — nothing showed up for anyone in the system. Now it
+        // creates a real notification, routed the same way as a critical lab result.
+        if (b.criticalValue) {
+            const encounter = (await db.query('SELECT attending_physician_id FROM encounters WHERE id = $1', [o.encounter_id])).rows[0];
+            const targets = await resolveCriticalNotifyTargets({
+                tenantId: req.user.tenantId,
+                patientId: o.patient_id,
+                orderingUserId: o.ordered_by,
+                attendingUserId: encounter?.attending_physician_id ?? null,
+            });
+            // Phase C5: no patient identity in the message — was `for <name> (<mrn>)`.
+            const msg = `CRITICAL imaging finding — ${o.modality} ${o.body_region} — acknowledgement required`;
+            const metadata = { radiologyOrderId: o.id, patientId: o.patient_id, link: `/app/imaging/worklist?status=critical` };
+            await notify(db, {
+                tenantId: req.user.tenantId,
+                ...(targets ? { userIds: targets } : { roles: ['physician', 'nurse', 'charge_nurse'] }),
+                type: 'radiology', action: 'critical_result', message: msg, metadata,
+                createdBy: req.user.id,
+            });
+        }
+        return r;
+    });
+    ok(res, radOut(out));
+}));
+
+// PUT /api/Radiology/order/:orderId/report — Phase C: the technologist's report file (a
+// `patient_documents` row, same pattern as the lab attachment). Moves the order into the
+// "Preliminary" bucket (awaiting a radiologist's read) when it isn't already closed.
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/report', reportUploaders, h(async (req, res) => {
+    const b = parse(z.object({ name: z.string().trim().min(1).max(200), mimeType: z.string().trim().max(100).regex(/^[\w.+-]+\/[\w.+-]+$/, 'Invalid mime type').default('application/octet-stream'), contentBase64: z.string().max(2_000_000) }), req.body);
+    const out = await withTx(async (db) => {
+        const o = await loadRad(req, req.params.orderId, db);
+        if (CLOSED.includes(o.status)) throw conflict(`Order is already ${o.status}`);
+        const doc = await insertPatientDocument(db, {
+            tenantId: req.user.tenantId, patientId: o.patient_id, name: b.name, documentType: 'imaging_report',
+            mimeType: b.mimeType, contentBase64: b.contentBase64, createdBy: req.user.id,
+        });
+        const r = (await db.query(
+            `UPDATE radiology_orders SET report_document_id = $1, performed_at = COALESCE(performed_at, now()),
+                    status = CASE WHEN status IN ('Ordered', 'Scheduled') THEN 'Preliminary' ELSE status END
+             WHERE id = $2 RETURNING *`,
+            [doc.id, o.id],
+        )).rows[0];
+        return r;
+    });
+    ok(res, radOut(out));
+}));
+
+// PUT /api/Radiology/order/:orderId/finalize — Phase C: the radiologist's sign-off on an uploaded
+// report file. Separate from the existing `/result` route (which is for typing impression/findings
+// text directly) — this is for when the attached report document *is* the result.
+clinicalOpsRouter.put('/api/Radiology/order/:orderId/finalize', finalizers, h(async (req, res) => {
+    const out = await withTx(async (db) => {
+        const o = await loadRad(req, req.params.orderId, db);
+        if (CLOSED.includes(o.status)) throw conflict(`Order is already ${o.status}`);
+        if (!o.report_document_id) throw conflict('No report has been uploaded for this order yet');
+        const r = (await db.query(
+            `UPDATE radiology_orders SET status = 'Final', finalized_by = $1, finalized_at = now(), resulted_at = now() WHERE id = $2 RETURNING *`,
+            [req.user.id, o.id],
+        )).rows[0];
+        await db.query(`UPDATE orders SET status = 'completed' WHERE ref_table = 'radiology_orders' AND ref_id = $1`, [o.id]);
+        await notify(db, {
+            tenantId: req.user.tenantId,
+            userIds: [o.ordered_by].filter(Boolean),
+            type: 'radiology', action: 'result_final',
+            message: `${o.modality} ${o.body_region} report is final and ready to review`,
+            metadata: { radiologyOrderId: o.id, patientId: o.patient_id, link: `/app/worklist/results` },
+            createdBy: req.user.id,
+        });
+        return r;
     });
     ok(res, radOut(out));
 }));
@@ -258,18 +369,20 @@ clinicalOpsRouter.post('/api/CodeEvent/activate', clinical, h(async (req, res) =
     created(res, ceOut(await loadCe({ query }, req, id)));
 }));
 
-// `all` (and the frontend's default placeholder `unit-1`) means every unit of the tenant.
+// `all` means every unit of the tenant. (SAF-26: used to also special-case the literal string
+// 'unit-1' — a frontend placeholder default, not a real unit id — removed now that the frontend
+// sends 'all' directly instead of that magic value.)
 clinicalOpsRouter.get('/api/CodeEvent/active/:unitId', h(async (req, res) => {
     const u = req.params.unitId;
-    const all = u === 'all' || u === 'unit-1';
+    const all = u === 'all';
     const r = await query(`${CE_SELECT} WHERE ce.tenant_id = $1 AND ce.status = 'active' ${all ? '' : 'AND ce.unit_id = $2'} ORDER BY ce.called_at DESC`, all ? [req.user.tenantId] : [req.user.tenantId, u]);
     ok(res, r.rows.map(ceOut).map(({ id, patientId, patientName, patientMrn, eventType, location, status, calledAt, teamLeadName }) => ({ id, patientId, patientName, patientMrn, eventType, location, status, calledAt, teamLeadName })));
 }));
 
 clinicalOpsRouter.get('/api/CodeEvent/patient/:patientId', h(async (req, res) => {
-    // The active event if there is one, otherwise the most recent.
+    // Active event if any, else most recent. No row = null (not 404) — facesheet polls this often.
     const r = await query(`${CE_SELECT} WHERE ce.tenant_id = $1 AND ce.patient_id = $2 ORDER BY (ce.status = 'active') DESC, ce.called_at DESC LIMIT 1`, [req.user.tenantId, req.params.patientId]);
-    if (!r.rowCount) throw notFound('No code event for this patient');
+    if (!r.rowCount) return ok(res, null);
     ok(res, ceOut(r.rows[0]));
 }));
 
@@ -350,8 +463,7 @@ clinicalOpsRouter.put('/api/CodeEvent/:id/close', clinical, h(async (req, res) =
     ok(res, ceOut(out));
 }));
 
-clinicalOpsRouter.get('/api/CodeEvent/:id/generate-note', h(async (req, res) => {
-    const e = ceOut(await loadCe({ query }, req, req.params.id));
+function buildCodeEventNoteText(e) {
     const lines = [
         `CODE EVENT DOCUMENTATION — ${e.eventType}`,
         `Patient: ${e.patientName} · MRN ${e.patientMrn ?? '—'}`,
@@ -370,5 +482,29 @@ clinicalOpsRouter.get('/api/CodeEvent/:id/generate-note', h(async (req, res) => 
             : 'Event still active.',
         e.debriefNotes ? `\nDebrief:\n${e.debriefNotes}` : '',
     ];
-    ok(res, { noteText: lines.join('\n').replace(/\n{3,}/g, '\n\n') });
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+// Preview only — a GET must not have a side effect. Use POST .../save-note to actually persist it.
+clinicalOpsRouter.get('/api/CodeEvent/:id/generate-note', h(async (req, res) => {
+    const e = ceOut(await loadCe({ query }, req, req.params.id));
+    ok(res, { noteText: buildCodeEventNoteText(e) });
+}));
+
+// SAF-26: this used to be the only way to get the generated text, and it was never saved anywhere —
+// the real clinical_notes persistence path existed (clinicalNotes.js) and was simply never called
+// from here. Creates a real, signable 'code_event' note instead of a one-off string the UI discarded
+// the moment the page was closed.
+clinicalOpsRouter.post('/api/CodeEvent/:id/save-note', clinical, h(async (req, res) => {
+    const e = ceOut(await loadCe({ query }, req, req.params.id));
+    if (!e.encounterId) throw badRequest('Code event has no encounter to file the note against');
+    const noteText = buildCodeEventNoteText(e);
+    const title = `Code event — ${e.eventType} (${new Date(e.calledAt).toISOString().slice(0, 10)})`;
+    const version = [{ version: 1, content: { note: noteText }, richText: noteText, title, checksum: null, editedBy: req.user.id, editedAt: new Date().toISOString() }];
+    const r = await query(
+        `INSERT INTO clinical_notes (tenant_id, patient_id, encounter_id, note_type, title, content, rich_text, version_history, linked_order_ids, created_by)
+         VALUES ($1,$2,$3,'code_event',$4,$5,$6,$7,'[]'::jsonb,$8) RETURNING id`,
+        [req.user.tenantId, e.patientId, e.encounterId, title, JSON.stringify({ note: noteText }), noteText, JSON.stringify(version), req.user.id],
+    );
+    created(res, { noteId: r.rows[0].id, noteText });
 }));

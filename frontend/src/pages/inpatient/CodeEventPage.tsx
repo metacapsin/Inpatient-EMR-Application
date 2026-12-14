@@ -1,5 +1,6 @@
 import { useParams, useNavigate } from 'react-router-dom';
-import { toast } from 'react-hot-toast';
+import { MockFlagBanner } from '../../components/shared/MockFlagBanner';
+import { toast } from '@/lib/toast';
 import { useCodeEvent } from '../../features/code-event/hooks/useCodeEvent';
 import { CodeEventLiveHeader } from '../../features/code-event/components/CodeEventLiveHeader';
 import { CodeEventTimelinePanel } from '../../features/code-event/components/CodeEventTimelinePanel';
@@ -8,11 +9,14 @@ import { CodeTeamMembersPanel } from '../../features/code-event/components/CodeT
 import { CodeCloseEventPanel } from '../../features/code-event/components/CodeCloseEventPanel';
 import { CodeEventEmptyState } from '../../features/code-event/components/CodeEventEmptyState';
 import AppButton from '../../components/ui/AppButton';
+import { usePermissions } from '../../auth/usePermissions';
 
 export default function CodeEventPage() {
     const { eventId } = useParams<{ eventId: string }>();
     const navigate = useNavigate();
-    const { event, loading, error, appendTimelineEntry, saveTeam, closeEvent, generateNote } = useCodeEvent(eventId);
+    const { event, loading, error, appendTimelineEntry, saveTeam, closeEvent, generateNote, saveNote } = useCodeEvent(eventId);
+    const { can } = usePermissions();
+    const canManage = can('codeevent.manage');
 
     if (loading && !event) {
         return (
@@ -38,10 +42,12 @@ export default function CodeEventPage() {
         );
     }
 
-    const readOnly = event.status === 'closed';
+    // Timeline / team / close / save-note all write to /api/CodeEvent — read-only without codeevent.manage.
+    const readOnly = event.status === 'closed' || !canManage;
 
     return (
         <div className="flex min-h-0 flex-1 flex-col">
+            <MockFlagBanner flag="codeEvent" feature="Code events" />
             <CodeEventLiveHeader event={event} />
 
             <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-3 overflow-y-auto p-3 sm:gap-4 sm:p-4">
@@ -77,7 +83,8 @@ export default function CodeEventPage() {
                         <CodeCloseEventPanel
                             calledAt={event.calledAt}
                             readOnly={readOnly}
-                            closed={readOnly}
+                            closed={event.status === 'closed'}
+                            canManage={canManage}
                             initial={{
                                 endTime: event.endTime ?? undefined,
                                 outcome: event.outcome ?? undefined,
@@ -88,6 +95,7 @@ export default function CodeEventPage() {
                                 await closeEvent(payload);
                             }}
                             onGenerateNote={generateNote}
+                            onSaveNote={saveNote}
                         />
                     </div>
                 </div>

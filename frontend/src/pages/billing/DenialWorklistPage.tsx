@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { MockFlagBanner } from '../../components/shared/MockFlagBanner';
 import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { Loader2, Receipt } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { IRootState } from '../../store';
+import { usePermissions } from '../../auth/usePermissions';
 import { tenantIdFromUser } from '../../features/consent/utils/consentLinks';
 import { DenialWorklistTable } from '../../features/denial-management/components/DenialWorklistTable';
 import { DenialAppealPanel } from '../../features/denial-management/components/DenialAppealPanel';
@@ -17,7 +19,6 @@ import type {
 } from '../../features/denial-management/types/denial.types';
 import {
     billingCdiPath,
-    billingPriorAuthPath,
     fetchDenialAnalytics,
     fetchDenialWorklist,
     submitDenialAppeal,
@@ -26,6 +27,8 @@ import {
 
 export default function DenialWorklistPage() {
     const authUser = useSelector((s: IRootState) => s.auth.user);
+    const { can } = usePermissions();
+    const canManageDenials = can('billing.denials'); // appeal / status update / write-off
     const tenantId = tenantIdFromUser(authUser);
     const submittedByName =
         [authUser?.firstName, authUser?.lastName].filter(Boolean).join(' ') || 'Billing User (mock)';
@@ -103,6 +106,7 @@ export default function DenialWorklistPage() {
 
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-3 sm:gap-4 p-2 sm:p-0">
+            <MockFlagBanner flag="cdiDenial" feature="Denial management" />
             <div className="shrink-0 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex items-start gap-3">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -143,6 +147,7 @@ export default function DenialWorklistPage() {
                     <DenialWorklistTable 
                         rows={rows}
                         busy={busy}
+                        canManage={canManageDenials}
                         onView={(row) => openPanel(row, 'view')}
                         onAppeal={(row) => openPanel(row, 'appeal')}
                         onUpdateStatus={(row) => {

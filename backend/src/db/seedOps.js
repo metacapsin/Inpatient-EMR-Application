@@ -2,6 +2,40 @@
 // Idempotent: does nothing when the tenant already has service locations. Called by seed.js (fresh seed and re-runs).
 import bcrypt from 'bcryptjs';
 
+/**
+ * One demo login per department role (RBAC Phase A, A7). Password convention: every demo user shares
+ * SEED_ADMIN_PASSWORD from backend/.env (same as the original physician/nurse/pharmacist/billing
+ * users); the local part of the email is the department (lab@, radiology@, him@, charge@, beds@,
+ * evs@, quality@, registration@) on the admin's domain. Idempotent: existing emails are skipped, so
+ * re-running `npm run db:seed` on an already-seeded database adds the roles introduced later.
+ */
+export const ROLE_DEMO_USERS = [
+    ['charge', 'charge_nurse', 'Maria', 'Okafor'],
+    ['lab', 'lab_tech', 'Dev', 'Raman'],
+    ['radiology', 'radiology_tech', 'Lena', 'Fischer'],
+    ['him', 'him', 'Grace', 'Mwangi'],
+    ['registration', 'staff', 'Tom', 'Alvarez'],
+    ['beds', 'bed_manager', 'Nadia', 'Hussain'],
+    ['evs', 'evs', 'Luis', 'Ortega'],
+    ['quality', 'quality', 'Hana', 'Sato'],
+];
+
+export async function seedRoleUsers(db, tenantId, { password, domain }) {
+    const hash = await bcrypt.hash(password, 10);
+    let added = 0;
+    for (const [local, role, first, last] of ROLE_DEMO_USERS) {
+        const email = `${local}@${domain}`;
+        const exists = await db.query('SELECT 1 FROM users WHERE lower(email) = lower($1)', [email]);
+        if (exists.rowCount) continue;
+        await db.query(
+            'INSERT INTO users (tenant_id,email,username,password_hash,first_name,last_name,role) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+            [tenantId, email, local, hash, first, last, role],
+        );
+        added += 1;
+    }
+    return added;
+}
+
 export async function seedOpsDemo(db, tenantId, { password }) {
     if ((await db.query('SELECT 1 FROM service_locations WHERE tenant_id = $1', [tenantId])).rowCount) return false;
     const one = async (sql, params) => (await db.query(sql, params)).rows[0];
@@ -11,6 +45,8 @@ export async function seedOpsDemo(db, tenantId, { password }) {
     const domain = admin.email.split('@')[1];
     const physician = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'physician' ORDER BY created_at LIMIT 1`, [t]);
     const nurse1 = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'nurse' ORDER BY created_at LIMIT 1`, [t]);
+    const labTech = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'lab_tech' ORDER BY created_at LIMIT 1`, [t]);
+    const pharmacist = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'pharmacist' ORDER BY created_at LIMIT 1`, [t]);
     const wards = Object.fromEntries((await db.query('SELECT id, code FROM wards WHERE tenant_id = $1', [t])).rows.map((w) => [w.code, w.id]));
     const patients = (await db.query('SELECT id FROM patients WHERE tenant_id = $1 ORDER BY mrn', [t])).rows.map((p) => p.id);
     const enc = await one(`SELECT id FROM encounters WHERE tenant_id = $1 AND patient_id = $2 AND status <> 'discharged'`, [t, patients[0]]);
@@ -68,12 +104,6 @@ export async function seedOpsDemo(db, tenantId, { password }) {
         [t, p0, enc.id],
     );
     await db.query(
-        `INSERT INTO lab_documents (tenant_id, patient_id, name, lab_name, value, unit, reference_range, lab_date) VALUES
-         ($1,$2,'WBC','Hospital Lab','13.2','10^3/uL','4.0-11.0', CURRENT_DATE - 1), ($1,$2,'Hemoglobin','Hospital Lab','11.8','g/dL','12.0-15.5', CURRENT_DATE - 1),
-         ($1,$2,'Creatinine','Hospital Lab','0.9','mg/dL','0.6-1.2', CURRENT_DATE - 1)`,
-        [t, p0],
-    );
-    await db.query(
         `INSERT INTO patient_documents (tenant_id, patient_id, name, document_type, notes, mime_type, content) VALUES ($1,$2,'Admission summary.txt','Clinical summary','Seed document','text/plain',$3)`,
         [t, p0, Buffer.from('Admission summary (demo document).\nCommunity-acquired pneumonia, admitted to ICU.\n')],
     );
@@ -114,5 +144,51 @@ export async function seedOpsDemo(db, tenantId, { password }) {
          VALUES ($1,$2,$3,'X-Ray','Chest','N/A','Pneumonia follow-up','["J18.9"]','Routine',$4,'Sarah Chen')`,
         [t, p0, enc.id, physician.id],
     );
+
+    // --- RBAC Phase C: one row per demo flow, so every portal and the results inbox show
+    // something on first login (plan §3 C6). Guarded on the department roles that produce them
+    // existing — `seedRoleUsers` runs before this on a fresh seed; on a re-seed of an
+    // already-initialized tenant `seedOpsDemo` returns early above and never reaches here.
+    if (labTech) {
+        const prelimOrder = (await one(
+            `INSERT INTO lab_orders (tenant_id, patient_id, encounter_id, lab_tests, order_status, priority, ordering_provider_name, office_notes, accession_number, specimen_type, collected_at, collected_by)
+             VALUES ($1,$2,$3,'[{"name":"Troponin"}]','In Progress','Urgent','Sarah Chen','Chest pain work-up','ACC-DEMO-0001','Blood', now() - interval '20 minutes', $4) RETURNING id`,
+            [t, p0, enc.id, labTech.id],
+        ));
+        await db.query(
+            `INSERT INTO lab_results (tenant_id, lab_order_id, patient_id, test_name, value_num, unit, ref_low, ref_high, abnormal_flag, status, resulted_by)
+             VALUES ($1,$2,$3,'Troponin',0.08,'ng/mL',0,0.04,'H','preliminary',$4)`,
+            [t, prelimOrder.id, p0, labTech.id],
+        );
+    }
+    {
+        const report = await one(
+            `INSERT INTO patient_documents (tenant_id, patient_id, name, document_type, mime_type, content, created_by)
+             VALUES ($1,$2,'CT Head report (demo).txt','imaging_report','text/plain',$3,$4) RETURNING id`,
+            [t, p0, Buffer.from('CT Head — awaiting radiologist read (demo document).\n'), labTech?.id ?? physician.id],
+        );
+        await db.query(
+            `INSERT INTO radiology_orders (tenant_id, patient_id, encounter_id, modality, body_region, laterality, clinical_indication, icd10_codes, priority, ordered_by, ordered_by_name, status, performed_at, report_document_id)
+             VALUES ($1,$2,$3,'CT','Head','N/A','Fall, rule out bleed','["R41.82"]','Urgent',$4,'Sarah Chen','Preliminary', now() - interval '15 minutes', $5)`,
+            [t, p0, enc.id, physician.id, report.id],
+        );
+    }
+    await db.query(
+        `INSERT INTO record_requests (tenant_id, patient_id, encounter_id, requested_by, request_type, notes, status)
+         VALUES ($1,$2,$3,$4,'outside_records','Prior cardiology records from City General','open')`,
+        [t, p0, enc.id, nurse1.id],
+    );
+    if (pharmacist) {
+        const rejMed = await one(
+            `INSERT INTO medications (tenant_id, patient_id, encounter_id, name, dose, route, frequency, next_scheduled_time)
+             VALUES ($1,$2,$3,'Ketorolac','30 mg','IV','Q6H', now() + interval '2 hours') RETURNING id`,
+            [t, p0, enc.id],
+        );
+        await db.query(
+            `INSERT INTO orders (tenant_id, patient_id, encounter_id, order_type, ref_table, ref_id, ordered_by, verification_status, rejection_reason, verified_by, verified_at)
+             VALUES ($1,$2,$3,'medication','medications',$4,$5,'rejected','allergy: NSAID allergy on file',$6, now() - interval '10 minutes')`,
+            [t, p0, enc.id, rejMed.id, physician.id, pharmacist.id],
+        );
+    }
     return true;
 }

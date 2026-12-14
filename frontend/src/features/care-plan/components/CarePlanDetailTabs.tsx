@@ -42,6 +42,7 @@ export function CarePlanDetailTabs() {
         setGoalStatusOptimistic,
         historySnapshots,
         plan,
+        canEdit,
     } = useCarePlan();
 
     if (!selectedDiagnosis) {
@@ -66,6 +67,7 @@ export function CarePlanDetailTabs() {
                     <h2 className="text-base font-bold text-gray-900 dark:text-white">{selectedDiagnosis.nandaLabel}</h2>
                     <p className="font-mono text-xs text-gray-500 dark:text-gray-400">{selectedDiagnosis.nandaCode}</p>
                 </div>
+                {canEdit ? (
                 <div className="flex min-w-[12rem] flex-wrap gap-2 sm:min-w-[16rem]">
                     <CarePlanDropdown
                         fieldId={`${baseId}-dx-priority`}
@@ -82,8 +84,15 @@ export function CarePlanDetailTabs() {
                         onChange={(v) => updateSelectedDiagnosis({ status: String(v) as typeof selectedDiagnosis.status })}
                     />
                 </div>
+                ) : (
+                    <div className="flex flex-wrap gap-2 text-[11px]">
+                        <span className="rounded-full bg-gray-100 px-2 py-0.5 font-semibold text-gray-700 dark:bg-white/10 dark:text-gray-200">Priority: {selectedDiagnosis.priority}</span>
+                        <span className="rounded-full bg-gray-100 px-2 py-0.5 font-semibold text-gray-700 dark:bg-white/10 dark:text-gray-200">Status: {selectedDiagnosis.status}</span>
+                    </div>
+                )}
             </div>
 
+            {canEdit ? (
             <div className="mb-4 grid gap-3 sm:grid-cols-2">
                 <CarePlanTextarea
                     fieldId={`${baseId}-related`}
@@ -98,19 +107,35 @@ export function CarePlanDetailTabs() {
                     onChange={(v) => updateSelectedDiagnosis({ evidencedBy: v })}
                 />
             </div>
+            ) : (
+                <div className="mb-4 grid gap-3 text-xs sm:grid-cols-2">
+                    <p><span className="font-semibold text-gray-700 dark:text-gray-300">Related to:</span> {selectedDiagnosis.relatedTo || '—'}</p>
+                    <p><span className="font-semibold text-gray-700 dark:text-gray-300">Evidenced by:</span> {selectedDiagnosis.evidencedBy || '—'}</p>
+                </div>
+            )}
 
             <CarePlanTabStrip tab={tab} onTabChange={setTab} />
 
             {tab === 'goals' ? (
                 <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+                    {canEdit ? (
                     <div className="mb-2 flex justify-end">
                         <AppButton type="button" onClick={addGoal}>
                             <Plus className="h-3.5 w-3.5" aria-hidden />
                             Add goal
                         </AppButton>
                     </div>
+                    ) : null}
                     <div className="space-y-3">
-                        {selectedDiagnosis.goals.map((g) => (
+                        {!canEdit && selectedDiagnosis.goals.length === 0 ? (
+                            <p className="text-xs text-gray-500 dark:text-gray-400">No goals recorded.</p>
+                        ) : null}
+                        {!canEdit ? selectedDiagnosis.goals.map((g) => (
+                            <div key={g.id} className={CARE_PLAN_SECTION_CARD_CLASS}>
+                                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{g.statement || '—'}</p>
+                                <p className="mt-1 text-[10px] text-gray-500 dark:text-gray-400">Target {g.targetDate || '—'} · {g.status}</p>
+                            </div>
+                        )) : selectedDiagnosis.goals.map((g) => (
                             <div key={g.id} className={CARE_PLAN_SECTION_CARD_CLASS}>
                                 <CarePlanTextarea
                                     fieldId={`${baseId}-goal-${g.id}`}
@@ -157,14 +182,24 @@ export function CarePlanDetailTabs() {
 
             {tab === 'interventions' ? (
                 <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+                    {canEdit ? (
                     <div className="mb-2 flex justify-end">
                         <AppButton type="button" onClick={addIntervention}>
                             <Plus className="h-3.5 w-3.5" aria-hidden />
                             Add intervention
                         </AppButton>
                     </div>
+                    ) : null}
                     <div className="space-y-3">
-                        {selectedDiagnosis.interventions.map((i) => (
+                        {!canEdit && selectedDiagnosis.interventions.length === 0 ? (
+                            <p className="text-xs text-gray-500 dark:text-gray-400">No interventions recorded.</p>
+                        ) : null}
+                        {!canEdit ? selectedDiagnosis.interventions.map((i) => (
+                            <div key={i.id} className={CARE_PLAN_SECTION_CARD_CLASS}>
+                                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{i.text || '—'}</p>
+                                <p className="mt-1 text-[10px] text-gray-500 dark:text-gray-400">{i.frequency} · {i.responsibleDiscipline} · {i.status}</p>
+                            </div>
+                        )) : selectedDiagnosis.interventions.map((i) => (
                             <div key={i.id} className={CARE_PLAN_SECTION_CARD_CLASS}>
                                 <CarePlanTextarea
                                     fieldId={`${baseId}-int-${i.id}`}
@@ -230,6 +265,9 @@ export function CarePlanDetailTabs() {
                                 Target {g.targetDate} · {g.status}
                             </p>
                             <div className="mt-2">
+                                {!canEdit ? (
+                                    <p className="whitespace-pre-wrap text-xs text-gray-700 dark:text-gray-300">{g.evaluationNote || 'No evaluation note.'}</p>
+                                ) : (
                                 <CarePlanTextarea
                                     fieldId={`${baseId}-eval-${g.id}`}
                                     label="Evaluation note"
@@ -238,6 +276,7 @@ export function CarePlanDetailTabs() {
                                     placeholder="Daily evaluation — patient response, barriers, revisions…"
                                     onChange={(v) => updateGoal(g.id, { evaluationNote: v })}
                                 />
+                                )}
                             </div>
                         </div>
                     ))}

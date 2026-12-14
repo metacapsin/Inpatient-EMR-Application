@@ -6,7 +6,6 @@ import type {
     Pharmacy,
     PharmacyInput,
     PrescriptionStatus,
-    DischargeMedLine,
     DischargeMedPayload,
     MarRow,
     PatientMedicationRow,
@@ -20,7 +19,7 @@ import type {
 } from '../types/medicationManagement';
 
 /** Every medication route is backend-wired; the in-memory mock is opt-in only (VITE_MEDICATION_API_MOCK=true). */
-function useMock(): boolean {
+function mockEnabled(): boolean {
     return import.meta.env.VITE_MEDICATION_API_MOCK === 'true';
 }
 
@@ -148,7 +147,7 @@ async function mockDelay(): Promise<void> {
 
 export async function getPatientMedications(patientId: string): Promise<PatientMedicationRow[]> {
     if (!patientId.trim()) return [];
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         seedMockPatient(patientId);
         return [...(mockMedications.get(patientId) || [])];
@@ -161,7 +160,7 @@ export async function getPatientMedications(patientId: string): Promise<PatientM
 
 export async function getMar(patientId: string): Promise<MarRow[]> {
     if (!patientId.trim()) return [];
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         seedMockPatient(patientId);
         return [...(mockMar.get(patientId) || [])];
@@ -173,7 +172,7 @@ export async function getMar(patientId: string): Promise<MarRow[]> {
 }
 
 export async function postMar(body: PostMarRequest): Promise<MarRow[]> {
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         const pid = body.patientId;
         seedMockPatient(pid);
@@ -223,7 +222,7 @@ export async function postMar(body: PostMarRequest): Promise<MarRow[]> {
 
 export async function getPrnStat(patientId: string): Promise<PrnStatRecord[]> {
     if (!patientId.trim()) return [];
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         seedMockPatient(patientId);
         return [...(mockPrnStat.get(patientId) || [])];
@@ -235,7 +234,7 @@ export async function getPrnStat(patientId: string): Promise<PrnStatRecord[]> {
 }
 
 export async function postPrnStat(body: PostPrnStatRequest): Promise<PrnStatRecord> {
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         seedMockPatient(body.patientId);
         const rec: PrnStatRecord = {
@@ -254,7 +253,7 @@ export async function postPrnStat(body: PostPrnStatRequest): Promise<PrnStatReco
 
 export async function getPrescriptions(patientId: string, status: PrescriptionStatus | 'open' | 'all' = 'open'): Promise<PrescriptionRow[]> {
     if (!patientId.trim()) return [];
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         seedMockPatient(patientId);
         return JSON.parse(JSON.stringify(mockPrescriptions.get(patientId) || [])) as PrescriptionRow[];
@@ -315,7 +314,7 @@ export async function deactivatePharmacy(id: string): Promise<ServiceResult<null
 }
 
 export async function postDispense(body: PostDispenseRequest): Promise<{ ok: boolean }> {
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         return { ok: true };
     }
@@ -327,7 +326,7 @@ export async function getDischargeMeds(patientId: string): Promise<DischargeMedP
     if (!patientId.trim()) {
         return { patientId: '', medications: [] };
     }
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         seedMockPatient(patientId);
         const d = mockDischarge.get(patientId);
@@ -338,7 +337,7 @@ export async function getDischargeMeds(patientId: string): Promise<DischargeMedP
 }
 
 export async function postDischarge(body: PostDischargeRequest): Promise<DischargeMedPayload> {
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         const payload: DischargeMedPayload = {
             patientId: body.patientId,
@@ -363,7 +362,7 @@ export async function getDischargeMedsForEncounter(
     if (!eid) {
         return { patientId: fallbackPatientId?.trim() ?? '', encounterId: '', medications: [] };
     }
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         const hit = mockDischargeByEncounter.get(eid);
         if (hit) return { ...hit, medications: [...hit.medications] };
@@ -406,7 +405,7 @@ export async function postDischargeMedsForEncounter(
     if (!eid) {
         throw new Error('An active encounter is required to save discharge medications.');
     }
-    if (useMock()) {
+    if (mockEnabled()) {
         await mockDelay();
         const pid = body.patientId?.trim() ?? '';
         if (pid) seedMockPatient(pid);

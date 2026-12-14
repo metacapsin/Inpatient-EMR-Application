@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
+
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { User, BookOpen, Calendar, CheckCircle2, ChevronRight, ChevronLeft, Shield, FileText } from 'lucide-react';
-import { setToken, setUser, setRole, setPatientData, logout } from '@/store/authSlice';
+import { setToken, logout } from '@/store/authSlice';
 import { cn } from '@/lib/utils';
 import {
   Accordion,
@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/accordion";
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import api, { patientAPI, commonAPI, settingsAPI } from '@/services/api';
 import { persistAuthPair } from '@/services/auth-tokens';
 import { HealthIntakeForm } from '@/components/auth/HealthIntakeForm';
@@ -229,10 +229,6 @@ interface FormData {
     { label: 'CPA', value: 'CPA' },
   ];
 
-  const yesNoOptions = [
-    { label: 'Yes', value: 'yes' },
-    { label: 'No', value: 'no' },
-  ];
 
   const genderOptions = [
     { label: 'Male', value: 'male' },
@@ -244,40 +240,9 @@ interface FormData {
     { label: 'Other', value: 'other' },
   ];
 
-  const guarantorOptions = [
-    { label: 'Self', value: 'self' },
-    { label: 'Spouse', value: 'spouse' },
-  ];
 
-  const insuranceTypesList = [
-    { label: 'HMO (Health Maintenance Organization)', value: 'HMO (Health Maintenance Organization)' },
-    { label: 'PPO (Preferred Provider Organization)', value: 'PPO (Preferred Provider Organization)' },
-    { label: 'EPO (Exclusive Provider Organization)', value: 'EPO (Exclusive Provider Organization)' },
-    { label: 'POS (Point of Service Plan)', value: 'POS (Point of Service Plan)' },
-    { label: 'HDHP (High Deductible Health Plan)', value: 'HDHP (High Deductible Health Plan)' },
-    { label: 'Commercial', value: 'Commercial' },
-    { label: 'Medicare', value: 'Medicare' },
-    { label: 'Medicare Advantage (Part C)', value: 'Medicare Advantage (Part C)' },
-    { label: 'Medicaid / Medi-Cal', value: 'Medicaid / Medi-Cal' },
-    { label: 'Tricare', value: 'Tricare' },
-    { label: 'CHIP (Children’s Health Insurance Program)', value: 'CHIP (Children’s Health Insurance Program)' },
-    { label: 'Workers’ Compensation', value: 'Workers’ Compensation' },
-    { label: 'Self-Funded / Self-Insured Plan', value: 'Self-Funded / Self-Insured Plan' },
-    { label: 'Catastrophic Health Insurance', value: 'Catastrophic Health Insurance' },
-    { label: 'Indemnity / Fee-for-Service', value: 'Indemnity / Fee-for-Service' },
-    { label: 'Supplemental Insurance', value: 'Supplemental Insurance' },
-  ];
 
-  const insurancePlansList = [
-    { label: 'Individual', value: 'INDIVIDUAL' },
-    { label: 'Group', value: 'GROUP' },
-    { label: 'Family', value: 'FAMILY' },
-  ];
 
-  const insuranceStatusOptions = [
-    { label: 'Active', value: 'Active' },
-    { label: 'Inactive', value: 'Inactive' },
-  ];
 // Yup Validation Schema with Regex Patterns
 const validationSchema = Yup.object().shape({
   // Personal Information
@@ -710,10 +675,6 @@ const formatPhoneNumber = (phone: string): string => {
 };
 
 // Helper function to construct full name
-const getFullName = (firstName: string, middleName: string, lastName: string): string => {
-  const parts = [firstName, middleName, lastName].filter(Boolean);
-  return parts.join(' ');
-};
 
 // Helper function to map form values to API payload
 const transformFormDataToPayload = (values: FormData): any => {

@@ -7,7 +7,7 @@ import { CarePlanAddDiagnosisDialog } from './CarePlanAddDiagnosisDialog';
 import { CARE_PLAN_SIDEBAR_CLASS } from '../constants/carePlanLayout';
 
 export function CarePlanDiagnosisList() {
-    const { plan, selectedDiagnosisId, setSelectedDiagnosisId } = useCarePlan();
+    const { plan, selectedDiagnosisId, setSelectedDiagnosisId, canEdit } = useCarePlan();
     const [addOpen, setAddOpen] = useState(false);
     const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
@@ -20,10 +20,12 @@ export function CarePlanDiagnosisList() {
                     <h2 className="text-xs font-bold uppercase tracking-wide text-gray-700 dark:text-gray-300">Diagnoses</h2>
                     <p className="text-[10px] text-gray-500 dark:text-gray-400">{diagnoses.length} on care plan</p>
                 </div>
-                <AppButton type="button" className="!h-8 !px-2.5 !text-[11px]" onClick={() => setAddOpen(true)}>
-                    <Plus className="h-3.5 w-3.5" aria-hidden />
-                    Add
-                </AppButton>
+                {canEdit ? (
+                    <AppButton type="button" className="!h-8 !px-2.5 !text-[11px]" onClick={() => setAddOpen(true)}>
+                        <Plus className="h-3.5 w-3.5" aria-hidden />
+                        Add
+                    </AppButton>
+                ) : null}
             </div>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 [scrollbar-width:thin]">
                 {diagnoses.length === 0 ? (
@@ -45,7 +47,7 @@ export function CarePlanDiagnosisList() {
                     ))
                 )}
             </div>
-            <CarePlanAddDiagnosisDialog visible={addOpen} onHide={() => setAddOpen(false)} />
+            {canEdit ? <CarePlanAddDiagnosisDialog visible={addOpen} onHide={() => setAddOpen(false)} /> : null}
         </aside>
     );
 }

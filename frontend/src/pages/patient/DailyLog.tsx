@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { format } from 'date-fns';
-import { FaBook, FaPlus, FaMoon, FaSmile, FaRunning, FaTint, FaUtensils } from 'react-icons/fa6';
+import { FaBook, FaPlus, FaMoon, FaSmile, FaRunning, FaTint } from 'react-icons/fa6';
 import IconSearch from '../../components/Icon/IconSearch';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';

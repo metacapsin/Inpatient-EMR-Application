@@ -27,6 +27,13 @@ export interface LabResultRow {
     acknowledgedBy: string | null;
     acknowledgedByName: string | null;
     acknowledgedAt: string | null;
+    verifiedBy?: string | null;
+    verifiedByName?: string | null;
+    verifiedAt?: string | null;
+    reviewedBy?: string | null;
+    reviewedAt?: string | null;
+    readBackValue: string;
+    escalatedAt: string | null;
     comment: string;
     /** Only on the critical worklist */
     patientName?: string;
@@ -86,9 +93,9 @@ export async function listCriticalResults(): Promise<LabResultRow[]> {
     return list(unwrap(data));
 }
 
-export async function acknowledgeResult(resultId: string): Promise<ServiceResult<LabResultRow>> {
+export async function acknowledgeResult(resultId: string, readBackValue: string): Promise<ServiceResult<LabResultRow>> {
     try {
-        const { data } = await api.post(`/lab-results/${encodeURIComponent(resultId)}/acknowledge`, {});
+        const { data } = await api.post(`/lab-results/${encodeURIComponent(resultId)}/acknowledge`, { readBackValue });
         return { ok: true, data: unwrap(data) };
     } catch (e) {
         return { ok: false, message: getApiErrorMessage(e, 'Could not acknowledge result') };
@@ -101,6 +108,63 @@ export async function updateLabOrderStatus(orderId: string, orderStatus: 'Collec
         return { ok: true, data: unwrap(data) };
     } catch (e) {
         return { ok: false, message: getApiErrorMessage(e, 'Could not update lab order') };
+    }
+}
+
+export interface LabAttachment {
+    id: string;
+    labOrderId: string;
+    labResultId: string | null;
+    documentId: string;
+    name: string;
+    mimeType: string;
+    uploadedBy: string | null;
+    uploadedAt: string;
+    downloadUrl: string;
+}
+
+export async function verifyResult(resultId: string): Promise<ServiceResult<LabResultRow>> {
+    try {
+        const { data } = await api.post(`/lab-results/${encodeURIComponent(resultId)}/verify`);
+        return { ok: true, data: unwrap(data) };
+    } catch (e) {
+        return { ok: false, message: getApiErrorMessage(e, 'Could not verify result') };
+    }
+}
+
+export async function reviewResult(resultId: string): Promise<ServiceResult<LabResultRow>> {
+    try {
+        const { data } = await api.post(`/lab-results/${encodeURIComponent(resultId)}/review`);
+        return { ok: true, data: unwrap(data) };
+    } catch (e) {
+        return { ok: false, message: getApiErrorMessage(e, 'Could not mark result reviewed') };
+    }
+}
+
+export async function listLabAttachments(orderId: string): Promise<LabAttachment[]> {
+    const { data } = await api.get(`/lab-orders/${encodeURIComponent(orderId)}/attachments`);
+    const raw = unwrap<LabAttachment[]>(data);
+    return Array.isArray(raw) ? raw : [];
+}
+
+/** Attachment downloads require the Bearer token, so a plain `<a href>` to `downloadUrl` 401s — fetch
+ * it through the authenticated client and hand the caller a blob URL to open. */
+export async function downloadLabAttachment(attachment: LabAttachment): Promise<void> {
+    const { data } = await api.get(attachment.downloadUrl, { responseType: 'blob' });
+    const url = window.URL.createObjectURL(data as Blob);
+    window.open(url, '_blank');
+    setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
+}
+
+export async function uploadLabAttachment(
+    orderId: string,
+    body: { name: string; mimeType: string; contentBase64: string; labResultId?: string },
+): Promise<ServiceResult<LabAttachment>> {
+    try {
+        const { data } = await api.post(`/lab-orders/${encodeURIComponent(orderId)}/attachments`, body);
+        return { ok: true, data: unwrap(data) };
+    } catch (e) {
+        return { ok: false, message: getApiErrorMessage(e, 'Could not upload the report') };
     }
 }
 

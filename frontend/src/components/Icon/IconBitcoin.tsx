@@ -6,7 +6,7 @@ interface IconBitcoinProps {
     duotone?: boolean;
 }
 
-const IconBitcoin: FC<IconBitcoinProps> = ({ className, fill = false, duotone = true }) => {
+const IconBitcoin: FC<IconBitcoinProps> = ({ className }) => {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"

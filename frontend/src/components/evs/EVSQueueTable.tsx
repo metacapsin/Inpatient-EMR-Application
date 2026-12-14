@@ -20,6 +20,8 @@ interface EVSQueueTableProps {
     nowTick: number;
     actionPendingId: string | null;
     onAction: (action: EvsQueueActionId, item: EvsQueueItem) => void;
+    /** Permission gate — actions the signed-in role may not perform are omitted (not disabled). */
+    canAction?: (action: EvsQueueActionId) => boolean;
 }
 
 function QueueTimeCell({ dirtyAt, status, nowTick }: { dirtyAt?: string; status: string; nowTick: number }) {
@@ -41,7 +43,7 @@ function QueueTimeCell({ dirtyAt, status, nowTick }: { dirtyAt?: string; status:
     );
 }
 
-export function EVSQueueTable({ items, loading, nowTick, actionPendingId, onAction }: EVSQueueTableProps) {
+export function EVSQueueTable({ items, loading, nowTick, actionPendingId, onAction, canAction }: EVSQueueTableProps) {
     const sorted = useMemo(
         () =>
             [...items].sort((a, b) => {
@@ -86,7 +88,7 @@ export function EVSQueueTable({ items, loading, nowTick, actionPendingId, onActi
                                         ? queueWaitMinutes(item.dirtyAt, nowTick)
                                         : 0;
                                 const rowOverdue = isQueueOverdue(waitMin) && item.evsStatus !== EVS_STATUS.CLEAN;
-                                const actions = getActionsForStatus(item.evsStatus, itemHasAssignee(item));
+                                const actions = getActionsForStatus(item.evsStatus, itemHasAssignee(item)).filter((a) => (canAction ? canAction(a.id) : true));
                                 const busy = actionPendingId === item.id;
 
                                 return (

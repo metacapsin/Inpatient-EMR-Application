@@ -2,6 +2,7 @@ import { ArrowRightLeft, DoorOpen, UserPlus } from 'lucide-react';
 import type { EncounterHeaderAdtModalState } from './encounterHeaderTypes';
 import { CodeHeaderButton } from '../../features/code-event/components/CodeHeaderButton';
 import type { CodeActivateContext } from '../../features/code-event/components/CodeActivateModal';
+import { usePermissions } from '../../auth/usePermissions';
 
 export interface EncounterActionButtonsProps {
     admitted: boolean;
@@ -27,6 +28,11 @@ export function EncounterActionButtons({
     onStartDischarge,
     codeEventContext,
 }: EncounterActionButtonsProps) {
+    // RBAC Phase A: the quick actions mirror the server gates (adt.admit / adt.transfer /
+    // adt.discharge / codeevent.manage) so a lab tech or billing officer is not offered a button
+    // the server would 403.
+    const { can } = usePermissions();
+    const showCode = Boolean(codeEventContext?.patientId) && can('codeevent.manage');
     const transferDisabled =
         !admitted || dischargeInitiated || (transferBlockedNoBeds && !bedsFetchError);
 
@@ -39,7 +45,8 @@ export function EncounterActionButtons({
     if (!admitted) {
         return (
             <div className="flex shrink-0 items-center gap-2">
-                {codeEventContext?.patientId ? <CodeHeaderButton context={codeEventContext} size="sm" /> : null}
+                {showCode ? <CodeHeaderButton context={codeEventContext!} size="sm" /> : null}
+                {can('adt.admit') ? (
                 <button
                     type="button"
                     onClick={() => onOpenAdt({ intent: 'admit' })}
@@ -48,13 +55,15 @@ export function EncounterActionButtons({
                     <UserPlus className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     Admit
                 </button>
+                ) : null}
             </div>
         );
     }
 
     return (
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-            {codeEventContext?.patientId ? <CodeHeaderButton context={codeEventContext} size="sm" /> : null}
+            {showCode ? <CodeHeaderButton context={codeEventContext!} size="sm" /> : null}
+            {can('adt.transfer') ? (
             <button
                 type="button"
                 title={transferTitle}
@@ -65,6 +74,8 @@ export function EncounterActionButtons({
                 <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 Transfer
             </button>
+            ) : null}
+            {can('adt.discharge') ? (
             <button
                 type="button"
                 title={
@@ -81,6 +92,7 @@ export function EncounterActionButtons({
                 <DoorOpen className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 {dischargeInitiated ? 'Continue discharge' : 'Start discharge'}
             </button>
+            ) : null}
         </div>
     );
 }

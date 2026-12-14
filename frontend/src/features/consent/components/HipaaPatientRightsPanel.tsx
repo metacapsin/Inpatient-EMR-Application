@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, Plus } from 'lucide-react';
 import AppButton from '../../../components/ui/AppButton';
+import { usePermissions } from '../../../auth/usePermissions';
 import { cn } from '../../../lib/utils';
 import type {
     DisclosureRow,
@@ -304,7 +305,9 @@ function RepresentativeForm({
 }
 
 export function HipaaPatientRightsPanel({ records, loading, onCreate, patientId, tenantId }: Props) {
-    const [openSection, setOpenSection] = useState<string | null>('access');
+    const { can } = usePermissions();
+    const canCapture = can('consents.capture');
+    const [openSection, setOpenSection] = useState<string | null>(canCapture ? 'access' : 'accounting');
     const toggle = (id: string) => setOpenSection((s) => (s === id ? null : id));
 
     const disclosureRows: DisclosureRow[] =
@@ -359,7 +362,9 @@ export function HipaaPatientRightsPanel({ records, loading, onCreate, patientId,
                 </p>
             </div>
             <div className={cn(loading && 'pointer-events-none opacity-60')}>
-                {sections.map((s) => (
+                {sections
+                    .filter((s) => canCapture || s.id === 'accounting')
+                    .map((s) => (
                     <div key={s.id} className="border-b border-gray-100 last:border-0 dark:border-white/5">
                         <button
                             type="button"

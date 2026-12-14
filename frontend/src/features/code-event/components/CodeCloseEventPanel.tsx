@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import type { CodeEventOutcome, CodePostEventDisposition, CloseCodeEventPayload } from '../../../types/codeEvent';
 import { CODE_EVENT_DISPOSITIONS, CODE_EVENT_OUTCOMES } from '../constants/codeEventOptions';
 import { CODE_EVENT_SECTION_CARD_CLASS } from '../constants/codeEventLayout';
@@ -13,18 +13,23 @@ type Props = {
     calledAt: string;
     onClose: (payload: CloseCodeEventPayload) => Promise<void>;
     onGenerateNote: () => Promise<string>;
+    /** SAF-26: actually files the note in the chart — generate-note above is preview-only. */
+    onSaveNote: () => Promise<{ noteId: string; noteText: string } | null>;
     readOnly?: boolean;
     closed?: boolean;
+    /** codeevent.manage — when false the outcome fields render as text and close / save-note are omitted. */
+    canManage?: boolean;
     initial?: Partial<CloseCodeEventPayload>;
 };
 
-export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, readOnly, closed, initial }: Props) {
+export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, onSaveNote, readOnly, closed, canManage = true, initial }: Props) {
     const [endTime, setEndTime] = useState(initial?.endTime ?? new Date().toISOString());
     const [outcome, setOutcome] = useState<CodeEventOutcome>(initial?.outcome ?? 'ROSC');
     const [disposition, setDisposition] = useState<CodePostEventDisposition>(initial?.postEventDisposition ?? 'ICU');
     const [debrief, setDebrief] = useState(initial?.debriefNotes ?? '');
     const [busy, setBusy] = useState(false);
     const [notePreview, setNotePreview] = useState('');
+    const [noteSaved, setNoteSaved] = useState(false);
 
     const totalMinutes = useMemo(() => durationMinutesBetween(calledAt, endTime), [calledAt, endTime]);
 
@@ -56,9 +61,26 @@ export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, readOnl
         try {
             const text = await onGenerateNote();
             setNotePreview(text);
+            setNoteSaved(false);
             toast.success('Clinical note generated');
         } catch {
             toast.error('Could not generate note');
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleSaveNote() {
+        setBusy(true);
+        try {
+            const result = await onSaveNote();
+            if (result) {
+                setNotePreview(result.noteText);
+                setNoteSaved(true);
+                toast.success('Note saved to the chart');
+            }
+        } catch {
+            toast.error('Could not save note');
         } finally {
             setBusy(false);
         }
@@ -69,6 +91,15 @@ export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, readOnl
             <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Outcome &amp; close event</h2>
             <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">End documentation · debrief · disposition</p>
 
+            {!canManage ? (
+                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                    <div><dt className="text-[11px] font-medium text-gray-600 dark:text-gray-400">End time</dt><dd>{endTime ? new Date(endTime).toLocaleString() : '—'}</dd></div>
+                    <div><dt className="text-[11px] font-medium text-gray-600 dark:text-gray-400">Total duration</dt><dd>{totalMinutes} min</dd></div>
+                    <div><dt className="text-[11px] font-medium text-gray-600 dark:text-gray-400">Outcome</dt><dd>{outcome || '—'}</dd></div>
+                    <div><dt className="text-[11px] font-medium text-gray-600 dark:text-gray-400">Post-event disposition</dt><dd>{disposition || '—'}</dd></div>
+                    <div className="sm:col-span-2"><dt className="text-[11px] font-medium text-gray-600 dark:text-gray-400">Debrief notes</dt><dd className="whitespace-pre-wrap">{debrief || '—'}</dd></div>
+                </dl>
+            ) : (
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <div>
                     <label className="mb-0.5 block text-[11px] font-medium text-gray-600 dark:text-gray-400">End time</label>
@@ -125,8 +156,9 @@ export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, readOnl
                     />
                 </div>
             </div>
+            )}
 
-            {!readOnly && !closed ? (
+            {canManage && !readOnly && !closed ? (
                 <div className="mt-4 flex flex-wrap gap-2">
                     <AppButton type="button" className="!bg-white dark:!bg-gray-900" disabled={busy} onClick={() => void handleGenerateNote()}>
                         Generate clinical note
@@ -142,9 +174,18 @@ export function CodeCloseEventPanel({ calledAt, onClose, onGenerateNote, readOnl
             )}
 
             {notePreview ? (
-                <pre className="mt-4 max-h-48 overflow-auto rounded-lg border border-gray-200 bg-gray-50 p-3 text-[11px] leading-relaxed text-gray-800 dark:border-white/10 dark:bg-black/20 dark:text-gray-200">
-                    {notePreview}
-                </pre>
+                <>
+                    <pre className="mt-4 max-h-48 overflow-auto rounded-lg border border-gray-200 bg-gray-50 p-3 text-[11px] leading-relaxed text-gray-800 dark:border-white/10 dark:bg-black/20 dark:text-gray-200">
+                        {notePreview}
+                    </pre>
+                    {noteSaved ? (
+                        <p className="mt-2 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Saved to the chart.</p>
+                    ) : canManage ? (
+                        <AppButton type="button" className="mt-2 !bg-white dark:!bg-gray-900" disabled={busy} onClick={() => void handleSaveNote()}>
+                            Save as note
+                        </AppButton>
+                    ) : null}
+                </>
             ) : null}
         </section>
     );

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
+import { toast } from '@/lib/toast';
+import { fileToBase64 } from '@/lib/fileToBase64';
 import { TablePagination } from '../../../components/shared/TablePagination';
 import { AppModal } from '../../../components/shared/AppModal';
 import AppButton from '../../../components/ui/AppButton';
@@ -33,10 +35,18 @@ type ImagingOrdersTableProps = {
     orderedById: string;
     onNewOrder: () => void;
     newOrderDisabled?: boolean;
+    canPlace?: boolean;
+    canAcknowledge?: boolean;
+    canResult?: boolean;
+    canCancel?: boolean;
+    canMarkCritical?: boolean;
+    /** imaging.result.upload — PUT …/report (Phase C: the technologist's report file). */
+    canUploadReport?: boolean;
     onAcknowledge: (orderId: string) => void;
     onCancel: (orderId: string) => void;
     onSubmitResult: (orderId: string, body: RadiologyResultPayload) => void;
     onMarkCritical: (orderId: string, notifiedTo: string) => void;
+    onUploadReport?: (orderId: string, body: { name: string; mimeType: string; contentBase64: string }) => Promise<void>;
 };
 
 export function ImagingOrdersTable({
@@ -45,14 +55,34 @@ export function ImagingOrdersTable({
     orderedById,
     onNewOrder,
     newOrderDisabled = false,
+    canPlace = false,
+    canAcknowledge = false,
+    canResult = false,
+    canCancel = false,
+    canMarkCritical = false,
+    canUploadReport = false,
     onAcknowledge,
     onCancel,
     onSubmitResult,
     onMarkCritical,
+    onUploadReport,
 }: ImagingOrdersTableProps) {
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
+    const [uploadingId, setUploadingId] = useState<string | null>(null);
+
+    async function uploadReport(orderId: string, file: File) {
+        setUploadingId(orderId);
+        try {
+            const { base64, mimeType } = await fileToBase64(file);
+            await onUploadReport?.(orderId, { name: file.name, mimeType, contentBase64: base64 });
+        } catch {
+            toast.error('Could not read that file');
+        } finally {
+            setUploadingId(null);
+        }
+    }
     const [resultOrder, setResultOrder] = useState<RadiologyOrder | null>(null);
     const [impression, setImpression] = useState('');
     const [findings, setFindings] = useState('');
@@ -152,16 +182,18 @@ export function ImagingOrdersTable({
                                 aria-label="Search imaging orders"
                             />
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                            <AppButton
-                                type="button"
-                                className="!h-8 !px-3 !py-0 !text-xs font-semibold"
-                                disabled={newOrderDisabled || loading}
-                                onClick={onNewOrder}
-                            >
-                                New imaging order
-                            </AppButton>
-                        </div>
+                        {canPlace ? (
+                            <div className="flex shrink-0 items-center gap-2">
+                                <AppButton
+                                    type="button"
+                                    className="!h-8 !px-3 !py-0 !text-xs font-semibold"
+                                    disabled={newOrderDisabled || loading}
+                                    onClick={onNewOrder}
+                                >
+                                    New imaging order
+                                </AppButton>
+                            </div>
+                        ) : null}
                     </div>
                 </div>
 
@@ -175,6 +207,7 @@ export function ImagingOrdersTable({
                                 <th className={TH_CLASS}>Priority</th>
                                 <th className={TH_CLASS}>Status</th>
                                 <th className={TH_CLASS}>Radiologist</th>
+                                <th className={TH_CLASS}>Contrast Allergy</th>
                                 <th className={TH_CLASS}>Critical</th>
                                 <th className={TH_CLASS}>Actions</th>
                             </tr>
@@ -182,13 +215,13 @@ export function ImagingOrdersTable({
                         <tbody>
                             {loading ? (
                                 <tr>
-                                    <td colSpan={8} className="px-3 py-8 text-center text-xs text-gray-500">
+                                    <td colSpan={9} className="px-3 py-8 text-center text-xs text-gray-500">
                                         <Loader2 className="mx-auto h-6 w-6 animate-spin" aria-hidden />
                                     </td>
                                 </tr>
                             ) : pageRows.length === 0 ? (
                                 <tr>
-                                    <td colSpan={8} className="px-3 py-6 text-center text-xs text-gray-500">
+                                    <td colSpan={9} className="px-3 py-6 text-center text-xs text-gray-500">
                                         No imaging orders for this encounter.
                                     </td>
                                 </tr>
@@ -210,6 +243,19 @@ export function ImagingOrdersTable({
                                             </td>
                                             <td className={TD_CLASS}>{order.radiologistName?.trim() || '—'}</td>
                                             <td className={TD_CLASS}>
+                                                {order.contrastAllergy === 'confirmed' ? (
+                                                    <span className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase text-red-800 dark:bg-red-950/50 dark:text-red-200">
+                                                        Confirmed
+                                                    </span>
+                                                ) : order.contrastAllergy === 'unknown' ? (
+                                                    <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                                                        Unknown
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-gray-400">—</span>
+                                                )}
+                                            </td>
+                                            <td className={TD_CLASS}>
                                                 {order.criticalValue ? (
                                                     <span className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase text-red-800 dark:bg-red-950/50 dark:text-red-200">
                                                         Yes
@@ -220,7 +266,7 @@ export function ImagingOrdersTable({
                                             </td>
                                             <td className={TD_CLASS}>
                                                 <div className="flex flex-wrap gap-1">
-                                                    {!cancelled && !order.acknowledgedAt ? (
+                                                    {canAcknowledge && !cancelled && !order.acknowledgedAt ? (
                                                         <button
                                                             type="button"
                                                             className="text-[10px] font-semibold text-primary hover:underline"
@@ -229,7 +275,7 @@ export function ImagingOrdersTable({
                                                             Ack
                                                         </button>
                                                     ) : null}
-                                                    {!cancelled ? (
+                                                    {canResult && !cancelled ? (
                                                         <button
                                                             type="button"
                                                             className="text-[10px] font-semibold text-primary hover:underline"
@@ -238,7 +284,23 @@ export function ImagingOrdersTable({
                                                             Result
                                                         </button>
                                                     ) : null}
-                                                    {!cancelled ? (
+                                                    {canUploadReport && !cancelled && !order.reportDocumentId ? (
+                                                        <label className="cursor-pointer text-[10px] font-semibold text-primary hover:underline">
+                                                            {uploadingId === id ? 'Uploading…' : 'Attach report'}
+                                                            <input
+                                                                type="file"
+                                                                className="hidden"
+                                                                disabled={uploadingId === id}
+                                                                accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.dcm"
+                                                                onChange={(e) => {
+                                                                    const file = e.target.files?.[0];
+                                                                    e.target.value = '';
+                                                                    if (file) void uploadReport(id, file);
+                                                                }}
+                                                            />
+                                                        </label>
+                                                    ) : null}
+                                                    {canMarkCritical && !cancelled ? (
                                                         <button
                                                             type="button"
                                                             className="text-[10px] font-semibold text-amber-700 hover:underline dark:text-amber-300"
@@ -247,7 +309,7 @@ export function ImagingOrdersTable({
                                                             Critical
                                                         </button>
                                                     ) : null}
-                                                    {!cancelled && order.orderedBy === orderedById ? (
+                                                    {canCancel && !cancelled && order.orderedBy === orderedById ? (
                                                         <button
                                                             type="button"
                                                             className="text-[10px] font-semibold text-red-600 hover:underline dark:text-red-400"

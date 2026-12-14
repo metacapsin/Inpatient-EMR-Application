@@ -2,10 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { ApiError, conflict, h, notFound, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { assertBedFree, fulfillReservations, lockBed, performTransfer, vacateBed } from '../lib/bedManagement.js';
 import { recordAdtEvent } from '../lib/adtNotify.js';
 import { computeDischargeGates } from '../lib/dischargeGates.js';
+import { isValidDispositionCode } from '../lib/dispositionCodes.js';
+import { notify } from '../lib/notifications.js';
 
 /**
  * CMS CoP 42 CFR 482.24(d) notifications: one log row per recipient + a delivery job (see lib/adtNotify.js).
@@ -16,18 +18,23 @@ const enqueueAdtNotification = (req, encounterId, eventType, extra = {}) => reco
 /** Tell every other active staff member in the tenant about a bed-flow event (best effort; never fails the ADT call). */
 async function notifyStaff(req, action, message, metadata) {
     try {
-        await query(
-            `INSERT INTO notifications (tenant_id, user_id, type, action, message, metadata, created_by)
-             SELECT $1, id, 'adt', $2, $3, $4::jsonb, $5 FROM users WHERE tenant_id = $1 AND is_active AND id <> $5`,
-            [req.user.tenantId, action, message, JSON.stringify(metadata), req.user.id],
-        );
+        await notify({ query }, {
+            tenantId: req.user.tenantId, broadcastAll: true, excludeUserId: req.user.id,
+            type: 'adt', action, message, metadata, createdBy: req.user.id,
+        });
     } catch (e) {
         console.error('[notify] failed:', e.message);
     }
 }
 
 export const adtRouter = Router();
-const clinical = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: one key per ADT movement (matrix §5). Registration and admin admit; charge nurses,
+// bed managers and admin transfer; physicians, nurses and admin initiate a discharge (confirm is
+// additionally physician-only inside the handler); AMA/death records are physician attestations.
+const viewers = requirePermission('adt.view');
+const admitters = requirePermission('adt.admit');
+const transferrers = requirePermission('adt.transfer');
+const dischargers = requirePermission('adt.discharge');
 
 const encounterOut = (e) => ({
     id: e.id,
@@ -49,8 +56,18 @@ const encounterOut = (e) => ({
 
 const success = (res, message, data, code = 200) => res.status(code).json({ status: 'success', message, data });
 
+// GET /api/physicians — minimal active-physician list for pickers (attending, pronouncing physician on
+// a death record, etc.). Open to any clinical role, unlike the admin-only /tenants/users directory.
+adtRouter.get('/api/physicians', viewers, h(async (req, res) => {
+    const r = await query(
+        `SELECT id, first_name || ' ' || last_name AS name FROM users WHERE tenant_id = $1 AND is_active AND role = 'physician' ORDER BY last_name, first_name`,
+        [req.user.tenantId],
+    );
+    success(res, '', r.rows.map((u) => ({ id: u.id, name: u.name })));
+}));
+
 // POST /api/admissions
-adtRouter.post('/api/admissions', clinical, h(async (req, res) => {
+adtRouter.post('/api/admissions', admitters, h(async (req, res) => {
     const b = parse(
         z.object({
             patientId: z.string().min(1),
@@ -68,6 +85,12 @@ adtRouter.post('/api/admissions', clinical, h(async (req, res) => {
         if (!patient.is_active) throw conflict('Patient record is inactive');
         const already = await db.query(`SELECT id FROM encounters WHERE patient_id = $1 AND status <> 'discharged'`, [b.patientId]);
         if (already.rowCount) throw conflict('Patient already has an active admission');
+        // SAF-21: attending_physician_id was previously unvalidated free text — confirm it's an active
+        // physician in this tenant before it's attributed as the attending of record.
+        if (b.attendingPhysicianId) {
+            const att = await db.query(`SELECT 1 FROM users WHERE id = $1 AND tenant_id = $2 AND is_active AND role = 'physician'`, [b.attendingPhysicianId, req.user.tenantId]);
+            if (!att.rowCount) throw notFound('Attending physician not found');
+        }
         const bed = await lockBed(db, b.bedId, req.user.tenantId);
         // A bed on 'hold' is only assignable to the patient it was reserved for.
         await assertBedFree(db, bed, { patientId: b.patientId });
@@ -82,15 +105,16 @@ adtRouter.post('/api/admissions', clinical, h(async (req, res) => {
         await fulfillReservations(db, b.bedId);
         return e;
     });
-    const patient = (await query(`SELECT mrn, first_name, last_name, dob FROM patients WHERE id = $1 AND tenant_id = $2`, [enc.patient_id, req.user.tenantId])).rows[0];
-    const who = patient ? `${patient.first_name} ${patient.last_name}` : 'Patient';
-    await notifyStaff(req, 'admitted', `${who} was admitted`, { encounterId: enc.id, patientId: enc.patient_id, bedId: enc.bed_id });
+    // Phase C5: no patient identity in the message, matching 'transferred'/'discharged' below — was `${who} was admitted`.
+    await notifyStaff(req, 'admitted', 'A patient was admitted', { encounterId: enc.id, patientId: enc.patient_id, bedId: enc.bed_id });
     await enqueueAdtNotification(req, enc.id, 'A01');
     success(res, 'Patient admitted', { encounter: encounterOut(enc) }, 201);
 }));
 
 // GET /api/admissions/active?patientId=&bedId=
-adtRouter.get('/api/admissions/active', h(async (req, res) => {
+// RBAC Phase A: active encounters carry patient identity; patients.view is the floor (chart pages for
+// pharmacy, lab, radiology, HIM and quality all resolve the current encounter through this list).
+adtRouter.get('/api/admissions/active', requirePermission('patients.view'), h(async (req, res) => {
     const params = [req.user.tenantId];
     let sql = `SELECT e.*, p.first_name || ' ' || p.last_name AS patient_name
                FROM encounters e JOIN patients p ON p.id = e.patient_id
@@ -102,7 +126,7 @@ adtRouter.get('/api/admissions/active', h(async (req, res) => {
 }));
 
 // POST /api/transfers — the vacated bed goes to 'dirty' and into the EVS queue (see lib/bedManagement.js).
-adtRouter.post('/api/transfers', clinical, h(async (req, res) => {
+adtRouter.post('/api/transfers', transferrers, h(async (req, res) => {
     const b = parse(
         z.object({
             encounterId: z.string().min(1),
@@ -122,17 +146,31 @@ adtRouter.post('/api/transfers', clinical, h(async (req, res) => {
 }));
 
 async function initiate(req, res, b) {
+    // Bucket B / the UI never actually sent a disposition through this call (it's chosen on the
+    // discharge summary instead), which meant encounters.disposition — the field HL7 PV1-36 and the
+    // AMA/deceased gates below actually read — stayed null forever in practice. Fall back to whatever
+    // was saved on the (already-required-to-be-signed-before-confirm) discharge summary.
+    let disposition = b.disposition ?? null;
+    if (!disposition) {
+        const summary = (await query('SELECT disposition FROM discharge_summaries WHERE encounter_id = $1', [b.encounterId])).rows[0];
+        disposition = summary?.disposition ?? null;
+    }
     const r = await query(
         `UPDATE encounters SET status = 'discharge_initiated', discharge_initiated_at = COALESCE(discharge_initiated_at, now()),
                 disposition = COALESCE($1, disposition), discharge_summary = COALESCE($2, discharge_summary)
          WHERE id = $3 AND tenant_id = $4 AND status <> 'discharged' RETURNING *`,
-        [b.disposition ?? null, b.dischargeSummary ?? null, b.encounterId, req.user.tenantId],
+        [disposition, b.dischargeSummary ?? null, b.encounterId, req.user.tenantId],
     );
     if (!r.rowCount) throw notFound('Active encounter not found');
     success(res, 'Discharge initiated', { encounterId: r.rows[0].id, dischargeInitiatedAt: r.rows[0].discharge_initiated_at.toISOString() });
 }
 
 async function confirm(req, res, b) {
+    // SAF-12: finalizing a discharge is a physician decision — nurse/staff can still initiate
+    // (start the paperwork), but only a physician can confirm it.
+    if (req.user.role !== 'physician') {
+        throw new ApiError(403, 'Discharge confirmation requires a physician — an administrator or non-physician account cannot perform it.');
+    }
     const out = await withTx(async (db) => {
         const e = (await db.query('SELECT * FROM encounters WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [b.encounterId, req.user.tenantId])).rows[0];
         if (!e) throw notFound('Encounter not found');
@@ -162,18 +200,72 @@ async function confirm(req, res, b) {
 const dischargeSchema = z.object({
     phase: z.enum(['initiate', 'confirm']),
     encounterId: z.string().min(1),
-    disposition: z.string().trim().max(200).optional(),
+    disposition: z.string().refine(isValidDispositionCode, 'Not a recognized discharge disposition code').optional(),
     dischargeSummary: z.string().trim().max(10000).optional(),
 });
 
 // POST /api/discharges   { phase: 'initiate' | 'confirm' }
-adtRouter.post('/api/discharges', clinical, h(async (req, res) => {
+adtRouter.post('/api/discharges', dischargers, h(async (req, res) => {
     const b = parse(dischargeSchema, req.body);
     return b.phase === 'initiate' ? initiate(req, res, b) : confirm(req, res, b);
 }));
 
 // POST /api/discharges/confirm
-adtRouter.post('/api/discharges/confirm', clinical, h(async (req, res) => {
+adtRouter.post('/api/discharges/confirm', dischargers, h(async (req, res) => {
     const b = parse(z.object({ encounterId: z.string().min(1) }), req.body);
     return confirm(req, res, b);
+}));
+
+// SEC-17-style: recording an AMA discharge or a death is a clinical attestation — not an admin act.
+const dischargeAttestor = requirePermission('discharge.finalize');
+
+// POST /api/encounters/:id/ama-discharge — required before confirm when disposition is AMA ('07').
+adtRouter.post('/api/encounters/:id/ama-discharge', dischargeAttestor, h(async (req, res) => {
+    const b = parse(
+        z.object({
+            reason: z.string().trim().min(1).max(2000),
+            risksExplained: z.boolean(),
+            witnessName: z.string().trim().min(1).max(200),
+            patientSignature: z.string().trim().min(1).max(200),
+        }),
+        req.body,
+    );
+    const enc = (await query('SELECT id FROM encounters WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId])).rows[0];
+    if (!enc) throw notFound('Encounter not found');
+    const r = await query(
+        `INSERT INTO ama_discharges (tenant_id, encounter_id, reason, risks_explained, witness_name, patient_signature, recorded_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (encounter_id) DO UPDATE SET reason = $3, risks_explained = $4, witness_name = $5, patient_signature = $6, recorded_by = $7
+         RETURNING *`,
+        [req.user.tenantId, enc.id, b.reason, b.risksExplained, b.witnessName, b.patientSignature, req.user.id],
+    );
+    success(res, 'AMA discharge recorded', { id: r.rows[0].id, encounterId: enc.id, createdAt: r.rows[0].created_at.toISOString() }, 201);
+}));
+
+// POST /api/encounters/:id/death-record — required before confirm when disposition is Expired ('20').
+adtRouter.post('/api/encounters/:id/death-record', dischargeAttestor, h(async (req, res) => {
+    const b = parse(
+        z.object({
+            diedAt: z.string().datetime({ offset: true }),
+            pronouncingPhysicianId: z.string().trim().min(1),
+            causeOfDeath: z.string().trim().max(2000).optional(),
+        }),
+        req.body,
+    );
+    const enc = (await query('SELECT id, patient_id FROM encounters WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId])).rows[0];
+    if (!enc) throw notFound('Encounter not found');
+    const physician = await query(`SELECT 1 FROM users WHERE id = $1 AND tenant_id = $2 AND is_active AND role = 'physician'`, [b.pronouncingPhysicianId, req.user.tenantId]);
+    if (!physician.rowCount) throw notFound('Pronouncing physician not found');
+    const out = await withTx(async (db) => {
+        const r = await db.query(
+            `INSERT INTO death_records (tenant_id, encounter_id, patient_id, died_at, pronouncing_physician_id, cause_of_death, recorded_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)
+             ON CONFLICT (encounter_id) DO UPDATE SET died_at = $4, pronouncing_physician_id = $5, cause_of_death = $6, recorded_by = $7
+             RETURNING *`,
+            [req.user.tenantId, enc.id, enc.patient_id, b.diedAt, b.pronouncingPhysicianId, b.causeOfDeath ?? null, req.user.id],
+        );
+        await db.query('UPDATE patients SET deceased = TRUE, deceased_at = $1 WHERE id = $2', [b.diedAt, enc.patient_id]);
+        return r.rows[0];
+    });
+    success(res, 'Death recorded', { id: out.id, encounterId: enc.id, diedAt: out.died_at.toISOString() }, 201);
 }));

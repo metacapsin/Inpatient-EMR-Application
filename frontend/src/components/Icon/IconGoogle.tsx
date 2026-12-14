@@ -6,7 +6,7 @@ interface IconGoogleProps {
     duotone?: boolean;
 }
 
-const IconGoogle: FC<IconGoogleProps> = ({ className, fill = false, duotone = true }) => {
+const IconGoogle: FC<IconGoogleProps> = ({ className }) => {
     return (
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" className={className}>
             <path

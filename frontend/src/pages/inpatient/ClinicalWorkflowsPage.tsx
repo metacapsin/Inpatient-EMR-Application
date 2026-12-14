@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import {
     Chart as ChartJS,
     CategoryScale,
@@ -16,12 +16,7 @@ import {
 import { Line } from 'react-chartjs-2';
 import type { IRootState } from '../../store';
 import * as clinicalApi from '../../features/clinical-workflows/api/clinicalApi';
-import {
-    canCreateOrders,
-    canNursingActions,
-    canSignPhysicianNote,
-    normalizeRoles,
-} from '../../features/clinical-workflows/clinicalRole';
+import { usePermissions } from '../../auth/usePermissions';
 import type {
     ClinicalAlertRow,
     CpoeOrderRow,
@@ -58,8 +53,6 @@ type TabId =
     | 'codeEvent'
     | 'alliedHealth';
 
-const selectClass =
-    'h-10 w-full max-w-md rounded-md border border-gray-300 bg-white px-3 text-sm text-gray-900 shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100';
 
 function formatNursingNoteWhen(iso: string | undefined): string {
     if (!iso) return '—';
@@ -98,13 +91,14 @@ function ClinicalWorkflowsPage() {
     const patientId = searchParams.get('patientId') || '';
     const encounterId = searchParams.get('encounterId') || '';
 
-    const authRole = useSelector((s: IRootState) => s.auth.role);
     const user = useSelector((s: IRootState) => s.auth.user);
     const tenantId = tenantIdFromUser(user);
-    const rolesNorm = useMemo(() => normalizeRoles(authRole, user), [authRole, user]);
-    const showSign = canSignPhysicianNote(rolesNorm);
-    const showOrders = canCreateOrders(rolesNorm);
-    const showNursing = canNursingActions(rolesNorm);
+    const { can } = usePermissions();
+    const showSign = can('notes.physician.sign');
+    const showOrders = can('orders.place');
+    const showNursing = can('notes.nursing.write', 'flowsheet.write');
+    const canWriteNotes = can('notes.physician.write', 'notes.nursing.write');
+    const canRecordVitals = can('vitals.record');
 
     const [tab, setTab] = useState<TabId>('physician');
     const [loading, setLoading] = useState(false);
@@ -154,7 +148,6 @@ function ClinicalWorkflowsPage() {
 
 
     const [alerts, setAlerts] = useState<ClinicalAlertRow[]>([]);
-    const [Result, setResult] = useState<ClinicalAlertRow[]>([]);
 
     
     const [patients, setPatients] = useState<PatientListItem[]>([]);
@@ -632,7 +625,9 @@ function ClinicalWorkflowsPage() {
                             'alliedHealth',
                             'alerts',
                         ] as TabId[]
-                    ).map((t) => (
+                    )
+                        .filter((t) => t !== 'nursing' || showNursing)
+                        .map((t) => (
                         <button
                             key={t}
                             type="button"
@@ -675,6 +670,7 @@ function ClinicalWorkflowsPage() {
 
                 {tab === 'physician' && (
                     <div className="mt-4 space-y-4">
+                        {canWriteNotes ? (
                         <div className="flex flex-wrap gap-2">
                        
                              <div className="w-36 mt-1 ">
@@ -689,6 +685,7 @@ function ClinicalWorkflowsPage() {
 />
                         </div>
                         </div>
+                        ) : null}
                         {selectedNote ? (
                             <div className="flex flex-wrap items-center gap-2 text-xs">
                                 <span className={`rounded-full px-2 py-0.5 font-semibold ${noteLocked ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : 'bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-200'}`}>
@@ -703,9 +700,19 @@ function ClinicalWorkflowsPage() {
                                     </span>
                                 ) : null}
                                 {(selectedNote.addenda?.length ?? 0) > 0 ? <span className="text-gray-500">{selectedNote.addenda?.length} addendum(s)</span> : null}
-                                <button type="button" className="text-primary hover:underline" onClick={resetNoteForm}>New note</button>
+                                {canWriteNotes ? <button type="button" className="text-primary hover:underline" onClick={resetNoteForm}>New note</button> : null}
                             </div>
                         ) : null}
+                        {!canWriteNotes ? (
+                            <div className="grid gap-3 md:grid-cols-2">
+                                {([['HPI', hpi], ['ROS', ros], ['Assessment', assessment], ['Plan', plan]] as const).map(([label, text]) => (
+                                    <div key={label}>
+                                        <p className="text-xs font-medium text-gray-600 dark:text-gray-400">{label}</p>
+                                        <p className="mt-1 whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-200">{text || '—'}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
                         <div className="grid gap-3 md:grid-cols-2">
                             <div>
                                 <label className="text-xs font-medium text-gray-600 dark:text-gray-400">HPI</label>
@@ -724,10 +731,13 @@ function ClinicalWorkflowsPage() {
                                 <Textarea value={plan} onChange={(e) => setPlan(e.target.value)} rows={4} className="mt-1" readOnly={noteLocked} placeholder="Diagnostics, therapeutics, follow-up, and patient instructions…" />
                             </div>
                         </div>
+                        )}
                         <div className="flex flex-wrap gap-2">
+                            {canWriteNotes ? (
                             <AppButton type="button" disabled={noteLocked} onClick={() => void saveDraft()}>
                                 Save draft
                             </AppButton>
+                            ) : null}
                             {showSign && (
                                 <AppButton type="button" disabled={!selectedNoteId || noteLocked} onClick={() => void signNote()}>
                                     Sign note
@@ -867,10 +877,10 @@ function ClinicalWorkflowsPage() {
                     </div>
                 )}
 
-                {tab === 'nursing' && !showNursing && <p className="mt-4 text-sm text-gray-500">Your role does not include nursing documentation.</p>}
 
                 {tab === 'vitals' && (
                     <div className="mt-4 grid gap-6 lg:grid-cols-2">
+                        {canRecordVitals ? (
                         <div>
                             <h3 className="font-medium">Record vital</h3>
                             <div className="mt-2 flex flex-wrap gap-2">
@@ -909,6 +919,7 @@ function ClinicalWorkflowsPage() {
                             </div>
                             <p className="mt-2 text-xs text-gray-500">Temp uses °C; abnormal values trigger clinical alerts on the server.</p>
                         </div>
+                        ) : null}
                         <div>
                             <div className="mb-2 flex items-center gap-2">
                                 <span className="text-sm">Chart</span>
@@ -982,9 +993,7 @@ function ClinicalWorkflowsPage() {
                                     Place order
                                 </AppButton>
                             </>
-                        ) : (
-                            <p className="text-sm text-gray-500">Only ordering providers can create new orders. You may still track status if your role allows.</p>
-                        )}
+                        ) : null}
                         {orderTab !== 'radiology' ? (
                         <ul className="mt-4 space-y-2">
                             {orders.map((o) => (

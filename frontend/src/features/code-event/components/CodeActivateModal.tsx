@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSelector } from 'react-redux';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { AppModal } from '../../../components/shared/AppModal';
 import SearchableSelect from '../../../components/ui/SearchableSelect';
 import AppButton from '../../../components/ui/AppButton';

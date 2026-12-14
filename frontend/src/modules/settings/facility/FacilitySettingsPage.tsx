@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Building2, Pencil, Plus, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { BED_MANUAL_STATUSES, type BedManualStatus } from '../../../types/facility';
 import type { FacilityBed, FacilityRoom, FacilityWard } from '../../../types/facility';
@@ -37,7 +37,7 @@ const validateWardName = (name: string): { isValid: boolean; error: string } => 
     if (!trimmed) return { isValid: false, error: 'Ward name is required' };
     if (trimmed.length < 2) return { isValid: false, error: 'Minimum 2 characters required' };
     if (trimmed.length > 50) return { isValid: false, error: 'Maximum 50 characters allowed' };
-    const nameRegex = /^[A-Za-z\s\-]+$/;
+    const nameRegex = /^[A-Za-z\s-]+$/;
     if (!nameRegex.test(trimmed)) return { isValid: false, error: 'Only alphabets, spaces and hyphens allowed' };
     return { isValid: true, error: '' };
 };
@@ -47,7 +47,7 @@ const validateRoomNumber = (roomNumber: string): { isValid: boolean; error: stri
     if (!trimmed) return { isValid: false, error: 'Room number is required' };
     if (trimmed.length < 1) return { isValid: false, error: 'Minimum 1 character required' };
     if (trimmed.length > 20) return { isValid: false, error: 'Maximum 20 characters allowed' };
-    const roomRegex = /^[A-Za-z0-9\s\-]+$/;
+    const roomRegex = /^[A-Za-z0-9\s-]+$/;
     if (!roomRegex.test(trimmed)) return { isValid: false, error: 'Only letters, numbers, spaces and hyphens allowed' };
     return { isValid: true, error: '' };
 };
@@ -57,7 +57,7 @@ const validateBedName = (bedName: string): { isValid: boolean; error: string } =
     if (!trimmed) return { isValid: false, error: 'Bed name is required' };
     if (trimmed.length < 1) return { isValid: false, error: 'Minimum 1 character required' };
     if (trimmed.length > 30) return { isValid: false, error: 'Maximum 30 characters allowed' };
-    const bedRegex = /^[A-Za-z0-9\s\-]+$/;
+    const bedRegex = /^[A-Za-z0-9\s-]+$/;
     if (!bedRegex.test(trimmed)) return { isValid: false, error: 'Only letters, numbers, spaces and hyphens allowed' };
     return { isValid: true, error: '' };
 };
@@ -357,17 +357,8 @@ export function FacilityManagementPanel({ embedded = false }: { embedded?: boole
         </div>
     );
 
-    const readOnlyBanner = !canEdit ? (
-        <div
-            className={`rounded-xl border px-4 py-3 text-sm ${
-                embedded
-                    ? 'border-emr-border/80 bg-[#faf9f7]/80 text-emr-muted dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-300'
-                    : 'border-gray-200 bg-gray-50/80 text-gray-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-200'
-            }`}
-        >
-            Read-only: your role cannot modify facility structure.
-        </div>
-    ) : null;
+    // Roles without settings.facility see the structure read-only; editing controls are simply not rendered.
+    const readOnlyBanner = null;
 
     const tables = (
         <>

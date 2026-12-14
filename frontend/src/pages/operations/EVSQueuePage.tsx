@@ -2,13 +2,14 @@ import { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { EVSAssignModal } from '../../components/evs/EVSAssignModal';
 import { EVSEmptyState } from '../../components/evs/EVSEmptyState';
 import { EVSMetricsBar } from '../../components/evs/EVSMetricsBar';
 import { EVSQueueTable } from '../../components/evs/EVSQueueTable';
 import { InfectionDeepCleaningBanner } from '../../components/evs/InfectionDeepCleaningBanner';
 import { useQueueTimerTick } from '../../components/evs/useQueueTimerTick';
+import { usePermissions } from '../../auth/usePermissions';
 import type { EvsQueueActionId } from '../../components/evs/evsQueueUtils';
 import type { EvsQueueItem } from '../../types/evs';
 import {
@@ -26,6 +27,7 @@ const METRICS_KEY = ['evs', 'metrics'] as const;
 
 const EVSQueuePage = () => {
     const queryClient = useQueryClient();
+    const { can } = usePermissions();
     const nowTick = useQueueTimerTick();
     const [assignTarget, setAssignTarget] = useState<EvsQueueItem | null>(null);
     const [actionPendingId, setActionPendingId] = useState<string | null>(null);
@@ -92,6 +94,15 @@ const EVSQueuePage = () => {
         onSettled: () => setActionPendingId(null),
     });
 
+    // Mirrors backend evs.js: /assign, /inspect, /approve → requesters (request OR work); /start, /complete → workers.
+    const canAction = useCallback(
+        (action: EvsQueueActionId) =>
+            action === 'start' || action === 'complete'
+                ? can('evs.queue.work')
+                : can('evs.queue.request', 'evs.queue.work'),
+        [can]
+    );
+
     const handleAction = (action: EvsQueueActionId, item: EvsQueueItem) => {
         if (action === 'assign') {
             setAssignTarget(item);
@@ -142,6 +153,7 @@ const EVSQueuePage = () => {
                         nowTick={nowTick}
                         actionPendingId={actionPendingId}
                         onAction={handleAction}
+                        canAction={canAction}
                     />
                 ) : null}
             </div>

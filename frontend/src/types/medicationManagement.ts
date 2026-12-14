@@ -8,6 +8,9 @@ export interface PatientMedicationRow {
     instructions?: string;
     source?: 'home' | 'inpatient';
     nextScheduledTime?: string;
+    /** Phase C: pharmacy verification (medication/PRN-STAT CPOE orders only; undefined for home meds). */
+    verificationStatus?: 'pending' | 'verified' | 'rejected';
+    rejectionReason?: string;
 }
 
 /** MAR schedule / administration row from GET /api/mar/:patientId */

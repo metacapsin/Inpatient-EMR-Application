@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MockFlagBanner } from '../../components/shared/MockFlagBanner';
 import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { CalendarDays, Plus } from 'lucide-react';
@@ -7,6 +8,7 @@ import { getWards } from '../../services/rooms.service';
 import { getCoverageSummary, listShiftTypes } from '../../services/staffScheduling.service';
 import type { CoverageSummary, OpenShiftRow, StaffShift } from '../../types/staffScheduling.types';
 import { canManageStaffSchedule, canViewStaffSchedule } from '../../features/staff-scheduling/staffScheduleRole';
+import { usePermissions } from '../../auth/usePermissions';
 import { ScheduleFiltersBar, type ScheduleFilters } from '../../features/staff-scheduling/components/ScheduleFiltersBar';
 import { CoverageSummaryChips } from '../../features/staff-scheduling/components/CoverageSummaryChips';
 import { StaffScheduleWeekView } from '../../features/staff-scheduling/components/StaffScheduleWeekView';
@@ -40,11 +42,11 @@ function parseTab(raw: string | null): TabId {
 
 export default function StaffSchedulingPage() {
     const [searchParams, setSearchParams] = useSearchParams();
-    const role = useSelector((s: IRootState) => s.auth.role);
     const user = useSelector((s: IRootState) => s.auth.user);
+    const { permissions } = usePermissions();
 
-    const canView = canViewStaffSchedule(role, user);
-    const canManage = canManageStaffSchedule(role, user);
+    const canView = canViewStaffSchedule(permissions);
+    const canManage = canManageStaffSchedule(permissions);
     const tenantId = String(
         (user as { tenant?: { id?: string }; tenantId?: string } | null)?.tenant?.id ??
             (user as { tenantId?: string } | null)?.tenantId ??
@@ -173,6 +175,7 @@ export default function StaffSchedulingPage() {
 
     return (
         <div className="font-inter relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200/70 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-6px_rgba(0,0,0,0.06)] dark:border-white/[0.08] dark:bg-[#141210] dark:shadow-[0_8px_32px_-8px_rgba(0,0,0,0.45)]">
+            <MockFlagBanner flag="staffScheduling" feature="Staff scheduling" />
             <div className="shrink-0 space-y-3 p-4 sm:p-5 sm:pb-3">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 items-center gap-2.5">

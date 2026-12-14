@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { Calendar } from 'primereact/calendar';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
 import { usePatientId } from '../../hooks/usePatientId';
@@ -65,8 +65,6 @@ const RADIO_INDICATOR_BASE =
     'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border bg-white dark:bg-[#141210]';
 const RADIO_INDICATOR_ACTIVE = 'border-primary';
 const RADIO_INDICATOR_IDLE = 'border-gray-300 dark:border-gray-600';
-const APPOINTMENT_FIELD_INPUT =
-    'h-10 w-full border-0 bg-transparent px-3 pb-2 pt-[1.125rem] text-[14px] font-medium leading-tight text-gray-900 outline-none ring-0 placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500';
 const APPOINTMENT_FIELD_INPUT_TIGHT =
     'h-10 w-full border-0 bg-transparent px-3 pb-2 pt-3 text-[14px] font-medium leading-tight text-gray-900 outline-none ring-0 placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500';
 const APPOINTMENT_TEXTAREA =

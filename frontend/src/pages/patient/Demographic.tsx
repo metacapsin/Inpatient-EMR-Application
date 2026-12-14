@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { patientDataAPI } from '../../services/api';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
@@ -9,6 +9,7 @@ import { FaUser, FaCalendarCheck, FaHistory, FaShieldAlt } from 'react-icons/fa'
 import { Pencil } from 'lucide-react';
 import { PatientEligibilityCard } from '../../components/patients/PatientEligibilityCard';
 import { PatientPortalAccessBlock } from '../../components/patient-access/PatientPortalAccessBlock';
+import { usePermissions } from '../../auth/usePermissions';
 
 interface DemographicData {
   demographics?: any;
@@ -37,6 +38,7 @@ function appointmentsForPatient(rows: unknown, patientId: string): any[] {
 }
 
 const Demographic: React.FC = () => {
+  const { can } = usePermissions();
   const [demographicData, setDemographicData] = useState<DemographicData>({});
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('profile');
@@ -149,7 +151,7 @@ const Demographic: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
+      <div className="flex items-center justify-center min-h-[240px] py-10" role="status" aria-live="polite">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"></div>
           <p className="mt-4 text-gray-600 dark:text-gray-400">Loading demographic data...</p>
@@ -213,7 +215,7 @@ const Demographic: React.FC = () => {
             <li>/</li>
             <li className="text-gray-900 dark:text-white font-medium">Demographic</li>
           </ul>
-          {patientId ? (
+          {patientId && can('patients.edit') ? (
             <Link
               to={`/app/patients/${encodeURIComponent(patientId)}/edit`}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5"
@@ -395,6 +397,15 @@ const Demographic: React.FC = () => {
               </div>
                 <div className="mt-6">
                   <PatientPortalAccessBlock patientId={routePatientId || getLegacyPatientId()} defaultEmail={demographics.email || demographics.emailAddress || ''} />
+                </div>
+                <div className="mt-4">
+                  <Link
+                    to={`/app/settings?tab=auditTrail&patientId=${encodeURIComponent(routePatientId || getLegacyPatientId())}`}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+                  >
+                    <FaShieldAlt className="h-3.5 w-3.5" aria-hidden />
+                    View this patient's audit trail
+                  </Link>
                 </div>
               </>
             ) : (

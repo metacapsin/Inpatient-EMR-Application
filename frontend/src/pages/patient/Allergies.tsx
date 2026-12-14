@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { toast } from 'react-hot-toast';
+import { toast } from '@/lib/toast';
 import { format } from 'date-fns';
 import { Ban, CheckCircle2, RotateCcw, Trash2 } from 'lucide-react';
 import { patientDataAPI } from '../../services/api';
+import { usePermissions } from '../../auth/usePermissions';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
 import { ActionIconTooltip } from '../../components/ui/ActionIconTooltip';
@@ -82,6 +83,7 @@ function clinicalBadgeClass(status?: string): string {
 }
 
 const Allergies: React.FC = () => {
+    const { can } = usePermissions();
     const patientId = usePatientId();
     const { moduleRootClass } = useFacesheetChartLayout();
     const [allergies, setAllergies] = useState<AllergyRecord[]>([]);
@@ -413,13 +415,15 @@ const Allergies: React.FC = () => {
                         Drug and substance allergies for this patient
                     </p>
                 </div>
-                <button
-                    type="button"
-                    className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-primary px-3.5 text-sm font-semibold text-white transition hover:opacity-90"
-                    onClick={openAdd}
-                >
-                    Add Allergy
-                </button>
+                {can('allergies.write') ? (
+                    <button
+                        type="button"
+                        className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-primary px-3.5 text-sm font-semibold text-white transition hover:opacity-90"
+                        onClick={openAdd}
+                    >
+                        Add Allergy
+                    </button>
+                ) : null}
             </div>
 
             <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -451,7 +455,7 @@ const Allergies: React.FC = () => {
                     <input
                         type="text"
                         className="form-input h-9 w-full py-2 pl-10 text-sm"
-                        placeholder="Search allergen, reaction, class..."
+                        aria-label="Search allergies" placeholder="Search allergen, reaction, class..."
                         value={searchText}
                         onChange={(e) => setSearchText(e.target.value)}
                     />
@@ -556,6 +560,7 @@ const Allergies: React.FC = () => {
                                             {a.verificationStatus || '—'}
                                         </td>
                                         <td className="whitespace-nowrap px-3 py-2">
+                                            {can('allergies.write') ? (
                                             <div className="flex items-center justify-center gap-0.5">
                                                 {a.clinicalStatus === 'active' ? (
                                                     <>
@@ -607,6 +612,7 @@ const Allergies: React.FC = () => {
                                                     </button>
                                                 </ActionIconTooltip>
                                             </div>
+                                            ) : null}
                                         </td>
                                     </tr>
                                 ))

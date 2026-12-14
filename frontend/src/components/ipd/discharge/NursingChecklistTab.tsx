@@ -87,7 +87,6 @@ function NursingChecklistTabInner({ tasks, canEdit, onUpdateTask }: Props) {
                     <TaskRow key={t.id} t={t} canEdit={canEdit} onUpdateTask={onUpdateTask} highlight={highlight} />
                 ))}
             </ul>
-            {!canEdit ? <p className="text-sm text-gray-500">Your role cannot update the nursing checklist.</p> : null}
         </div>
     );
 }

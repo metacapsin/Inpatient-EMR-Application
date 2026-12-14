@@ -4,11 +4,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, created, h, notFound, ok, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { iso, performTransfer } from '../lib/bedManagement.js';
 
 export const transferRequestsRouter = Router();
-const clinical = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: ward staff raise/update/cancel a transfer request (adt.transfer.request); only a
+// role that can actually move the patient fulfils it (adt.transfer: charge nurse, bed manager, admin).
+const requesters = requirePermission('adt.transfer.request', 'adt.transfer');
+const fulfillers = requirePermission('adt.transfer');
 
 export const TRANSFER_PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 const PRIORITY_RANK = `CASE tr.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END`;
@@ -71,7 +74,7 @@ transferRequestsRouter.get('/api/transfer-requests', h(async (req, res) => {
 }));
 
 // POST /api/transfer-requests { patientId | encounterId, requestedWardId?, priority, reason? }
-transferRequestsRouter.post('/api/transfer-requests', clinical, h(async (req, res) => {
+transferRequestsRouter.post('/api/transfer-requests', requesters, h(async (req, res) => {
     const b = parse(
         z.object({
             patientId: z.string().trim().min(1).optional(),
@@ -110,7 +113,7 @@ transferRequestsRouter.post('/api/transfer-requests', clinical, h(async (req, re
 }));
 
 // PUT /api/transfer-requests/:id { priority?, requestedWardId?, reason? }
-transferRequestsRouter.put('/api/transfer-requests/:id', clinical, h(async (req, res) => {
+transferRequestsRouter.put('/api/transfer-requests/:id', requesters, h(async (req, res) => {
     const b = parse(
         z.object({
             priority: z.enum(TRANSFER_PRIORITIES).optional(),
@@ -138,7 +141,7 @@ transferRequestsRouter.put('/api/transfer-requests/:id', clinical, h(async (req,
 }));
 
 // POST /api/transfer-requests/:id/cancel
-transferRequestsRouter.post('/api/transfer-requests/:id/cancel', clinical, h(async (req, res) => {
+transferRequestsRouter.post('/api/transfer-requests/:id/cancel', requesters, h(async (req, res) => {
     const r = await query(
         `UPDATE transfer_requests SET status = 'cancelled', resolved_at = now(), resolved_by = $3 WHERE id = $1 AND tenant_id = $2 AND status = 'open' RETURNING id`,
         [req.params.id, req.user.tenantId, req.user.id],
@@ -151,7 +154,7 @@ transferRequestsRouter.post('/api/transfer-requests/:id/cancel', clinical, h(asy
 }));
 
 // POST /api/transfer-requests/:id/fulfill { bedId, reason? } — performs the ADT transfer and closes the request.
-transferRequestsRouter.post('/api/transfer-requests/:id/fulfill', clinical, h(async (req, res) => {
+transferRequestsRouter.post('/api/transfer-requests/:id/fulfill', fulfillers, h(async (req, res) => {
     const b = parse(z.object({ bedId: z.string().min(1), reason: z.string().trim().max(1000).optional() }), req.body);
     const tenantId = req.user.tenantId;
     const out = await withTx(async (db) => {

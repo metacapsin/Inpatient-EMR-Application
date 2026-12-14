@@ -2,11 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 
 export const appointmentsRouter = Router();
-const writer = requireRole('physician', 'nurse', 'staff');
-const adminOnly = requireRole(); // admin always passes
+// RBAC Phase A: registration and admin manage appointments (clinical roles view); scheduling
+// configuration (locations, visit types, calendar settings) is facility administration.
+const writer = requirePermission('appointments.manage');
+const adminOnly = requirePermission('settings.facility');
 
 const STATUSES = ['Scheduled', 'Confirmed', 'Checked In', 'In Progress', 'Completed', 'Cancelled', 'No Show'];
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];

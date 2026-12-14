@@ -14,7 +14,7 @@ import type {
 
 export type { ActiveEncounterRow };
 import { extractIdString, pickString } from '../lib/apiPayload';
-import { getApiErrorMessage } from '../lib/httpError';
+
 import api from './api';
 
 export type AdtPostOk<TData> = {

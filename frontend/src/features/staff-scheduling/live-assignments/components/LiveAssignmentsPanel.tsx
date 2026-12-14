@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { FacilityWard } from '../../../../types/facility';
-import type { StaffingShiftToken } from '../config/staffingMock.config';
+
 import { useLiveAssignments, type LiveAssignmentsControls } from '../hooks/useLiveAssignments';
 import { StaffingKpiBar } from './StaffingKpiBar';
 import { CriticalAlertStrip } from './CriticalAlertStrip';
@@ -88,6 +88,7 @@ export function LiveAssignmentsPanel({
                 nurses={nurses}
                 totalPatients={board?.totalPatients ?? 0}
                 onChange={patchHeader}
+                canManage={canManage}
             />
 
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:flex-row">

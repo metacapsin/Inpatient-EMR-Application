@@ -8,6 +8,7 @@ import {
     ipdModuleTitleClass,
 } from '../../styles/ipdDashboardClasses';
 import { cn } from '@/lib/utils';
+import { usePermissions } from '../../auth/usePermissions';
 
 type Props = {
     row: IpdBedRow | null;
@@ -51,6 +52,10 @@ function DetailField({ label, value, mono }: { label: string; value: string; mon
 }
 
 function IpdPatientDetailsPanelInner({ row, transferBusy, onTransferClick, onStartDischargeClick }: Props) {
+    const { can } = usePermissions();
+    // POST /api/transfers → adt.transfer; discharge workflow → adt.discharge
+    const canTransfer = can('adt.transfer');
+    const canDischarge = can('adt.discharge');
     const isOccupied = row?.status.toLowerCase() === 'occupied' && Boolean(row?.patientName);
     const canAct = isOccupied && row?.encounterId;
     const busy = transferBusy;
@@ -126,30 +131,36 @@ function IpdPatientDetailsPanelInner({ row, transferBusy, onTransferClick, onSta
                             <DetailField label="Doctor" value={row.doctor || '—'} />
                         </dl>
 
-                        <div className="mt-auto shrink-0 space-y-2 border-t border-emr-border/80 pt-3 dark:border-white/10">
-                            <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-emr-muted dark:text-gray-500">
-                                ADT Actions
-                            </p>
-                            <button
-                                type="button"
-                                disabled={!canAct || busy}
-                                onClick={onTransferClick}
-                                className="btn btn-outline-primary w-full justify-center py-2 text-sm font-semibold transition-all hover:shadow-sm disabled:opacity-50"
-                            >
-                                {busy ? 'Working…' : 'Transfer Patient'}
-                            </button>
-                            <button
-                                type="button"
-                                disabled={!canAct || busy}
-                                onClick={onStartDischargeClick}
-                                className="btn btn-primary w-full justify-center py-2 text-sm font-semibold shadow-sm transition-all hover:shadow-md disabled:opacity-50"
-                            >
-                                Start discharge
-                            </button>
-                            {isOccupied && !row.encounterId ? (
-                                <p className="text-xs text-warning">Encounter ID missing — actions unavailable</p>
-                            ) : null}
-                        </div>
+                        {canTransfer || canDischarge ? (
+                            <div className="mt-auto shrink-0 space-y-2 border-t border-emr-border/80 pt-3 dark:border-white/10">
+                                <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-emr-muted dark:text-gray-500">
+                                    ADT Actions
+                                </p>
+                                {canTransfer ? (
+                                    <button
+                                        type="button"
+                                        disabled={!canAct || busy}
+                                        onClick={onTransferClick}
+                                        className="btn btn-outline-primary w-full justify-center py-2 text-sm font-semibold transition-all hover:shadow-sm disabled:opacity-50"
+                                    >
+                                        {busy ? 'Working…' : 'Transfer Patient'}
+                                    </button>
+                                ) : null}
+                                {canDischarge ? (
+                                    <button
+                                        type="button"
+                                        disabled={!canAct || busy}
+                                        onClick={onStartDischargeClick}
+                                        className="btn btn-primary w-full justify-center py-2 text-sm font-semibold shadow-sm transition-all hover:shadow-md disabled:opacity-50"
+                                    >
+                                        Start discharge
+                                    </button>
+                                ) : null}
+                                {isOccupied && !row.encounterId ? (
+                                    <p className="text-xs text-warning">Encounter ID missing — actions unavailable</p>
+                                ) : null}
+                            </div>
+                        ) : null}
                     </>
                 )}
             </div>

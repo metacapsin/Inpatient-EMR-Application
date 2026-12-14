@@ -34,6 +34,10 @@ type UnifiedOrdersTableProps = {
     onPageSizeChange: (size: number) => void;
     onAcknowledge: (row: UnifiedOrderRow) => void;
     onCancel: (row: UnifiedOrderRow) => void;
+    /** orders.acknowledge — POST /api/inpatient/orders/:id/acknowledge. */
+    canAcknowledge?: boolean;
+    /** orders.cancel — POST /api/inpatient/orders/:id/cancel. */
+    canCancel?: boolean;
 };
 
 function TableSkeleton() {
@@ -61,6 +65,8 @@ export function UnifiedOrdersTable({
     onPageSizeChange,
     onAcknowledge,
     onCancel,
+    canAcknowledge = false,
+    canCancel = false,
 }: UnifiedOrdersTableProps) {
     const empty = !loading && rows.length === 0;
 
@@ -133,7 +139,7 @@ export function UnifiedOrdersTable({
                                         </td>
                                         <td className={`${TD_CLASS} text-right`}>
                                             <div className="flex flex-wrap items-center justify-end gap-1">
-                                                {row.canAcknowledge ? (
+                                                {canAcknowledge && row.canAcknowledge ? (
                                                     <button
                                                         type="button"
                                                         disabled={busy}
@@ -143,7 +149,7 @@ export function UnifiedOrdersTable({
                                                         {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : 'Acknowledge'}
                                                     </button>
                                                 ) : null}
-                                                {row.canCancel ? (
+                                                {canCancel && row.canCancel ? (
                                                     <button
                                                         type="button"
                                                         disabled={busy}

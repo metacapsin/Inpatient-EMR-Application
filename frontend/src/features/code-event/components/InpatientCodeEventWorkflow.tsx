@@ -6,6 +6,7 @@ import { CodeEventTypeBadge } from './CodeEventTypeBadge';
 import { useState } from 'react';
 import { CODE_EVENT_SECTION_CARD_CLASS } from '../constants/codeEventLayout';
 import AppButton from '../../../components/ui/AppButton';
+import { usePermissions } from '../../../auth/usePermissions';
 
 type Props = {
     context: CodeActivateContext;
@@ -16,6 +17,8 @@ export function InpatientCodeEventWorkflow({ context }: Props) {
     const [modalOpen, setModalOpen] = useState(false);
     const patientId = context.patientId ?? '';
     const { data: active, isLoading } = usePatientActiveCodeEvent(patientId);
+    const { can } = usePermissions();
+    const canManage = can('codeevent.manage');
 
     return (
         <div className={CODE_EVENT_SECTION_CARD_CLASS}>
@@ -26,7 +29,7 @@ export function InpatientCodeEventWorkflow({ context }: Props) {
                         Code Blue · Rapid Response · resuscitation timeline · team tracking
                     </p>
                 </div>
-                <CodeActivateButton label="Activate Code" onClick={() => setModalOpen(true)} />
+                {canManage ? <CodeActivateButton label="Activate Code" onClick={() => setModalOpen(true)} /> : null}
             </div>
 
             {isLoading ? (
@@ -46,16 +49,18 @@ export function InpatientCodeEventWorkflow({ context }: Props) {
                 </div>
             ) : (
                 <p className="mt-4 text-xs text-gray-500 dark:text-gray-400">
-                    No active code event for this patient. Use Activate Code to start documentation.
+                    No active code event for this patient.{canManage ? ' Use Activate Code to start documentation.' : ''}
                 </p>
             )}
 
+            {canManage ? (
             <CodeActivateModal
                 open={modalOpen}
                 context={context}
                 onClose={() => setModalOpen(false)}
                 onActivated={(id) => navigate(`/app/inpatient/code-event/${id}`)}
             />
+            ) : null}
         </div>
     );
 }

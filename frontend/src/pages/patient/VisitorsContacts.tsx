@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { FaUser, FaClipboardList, FaPlus, FaTimes } from '../../lib/fa-icons';
 import { Pencil, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
 import { usePatientId } from '../../hooks/usePatientId';
 import  AppButton from "../../components/ui/AppButton";
 import type { FamilyContactRecord, VisitorRecord, VisitorStatusUi } from '../../services/visitorsFamily.service';
+import { usePermissions } from '../../auth/usePermissions';
 import {
     createFamilyContactForPatient,
     createVisitorForPatient,
@@ -570,6 +571,8 @@ const VisitorsContacts: React.FC = () => {
     const { moduleRootClass } = useFacesheetChartLayout();
     const patientId = usePatientId();
     const queryClient = useQueryClient();
+    const { can } = usePermissions();
+    const canManageContacts = can('patients.contacts.manage');
     const [activeTab, setActiveTab] = useState<'visitors' | 'contacts'>('visitors');
     const [visitorModal, setVisitorModal] = useState<{ open: boolean; editing?: VisitorRecord }>({ open: false });
     const [contactModal, setContactModal] = useState<{ open: boolean; editing?: FamilyContactRecord }>({ open: false });
@@ -674,8 +677,6 @@ const filteredVisitors = visitors.filter((v) =>
 );
     const listError = visitorsQuery.error ?? contactsQuery.error;
     const listErrorMessage = listError instanceof Error ? listError.message : listError ? 'Failed to load data' : null;
-    const visitorStartIndex = (visitorPage - 1) * itemsPerPage;
-    const visitorEndIndex = visitorStartIndex + itemsPerPage;
     const visitorTotalPages = Math.ceil(filteredVisitors.length / itemsPerPage);
 const paginatedVisitors = filteredVisitors.slice(
     (visitorPage - 1) * itemsPerPage,
@@ -788,14 +789,16 @@ const paginatedContacts = filteredContacts.slice(
                             </span>
                         </div>
 
-                        <button
-                            type="button"
-                            className="inline-flex items-center gap-2 rounded-md border border-transparent px-4 py-2 text-sm font-medium transition-all duration-200 bg-[#F6F6FA] text-[#8B5E3C] hover:bg-[#8B5E3C] hover:text-white dark:border-gray-600 dark:bg-gray-900 dark:text-amber-100/90 dark:hover:border-amber-800 dark:hover:bg-[#8B5E3C] dark:hover:text-white"
-                            disabled={visitorsQuery.isLoading}
-                            onClick={() => setVisitorModal({ open: true })}
-                        >
-                            <FaPlus className="h-3 w-3" /> Add Visitor
-                        </button>
+                        {canManageContacts ? (
+                            <button
+                                type="button"
+                                className="inline-flex items-center gap-2 rounded-md border border-transparent px-4 py-2 text-sm font-medium transition-all duration-200 bg-[#F6F6FA] text-[#8B5E3C] hover:bg-[#8B5E3C] hover:text-white dark:border-gray-600 dark:bg-gray-900 dark:text-amber-100/90 dark:hover:border-amber-800 dark:hover:bg-[#8B5E3C] dark:hover:text-white"
+                                disabled={visitorsQuery.isLoading}
+                                onClick={() => setVisitorModal({ open: true })}
+                            >
+                                <FaPlus className="h-3 w-3" /> Add Visitor
+                            </button>
+                        ) : null}
                     </div>
 
                     {visitorsQuery.isLoading ? (
@@ -834,6 +837,7 @@ const paginatedContacts = filteredContacts.slice(
                                                     {dashText(v.restrictions)}
                                                 </td>
                                                 <td className="px-3 py-2">
+                                                    {canManageContacts ? (
                                                     <div className="flex items-center gap-2">
                                                         <button
                                                             type="button"
@@ -853,6 +857,7 @@ const paginatedContacts = filteredContacts.slice(
                                                             <Trash2 className="h-4 w-4" />
                                                         </button>
                                                     </div>
+                                                    ) : null}
                                                 </td>
                                             </tr>
                                         ))}
@@ -880,7 +885,7 @@ const paginatedContacts = filteredContacts.slice(
         <input
           type="text"
           className="form-input pl-10 w-full"
-          placeholder="Search here"
+          aria-label="Search family contacts" placeholder="Search here"
           value={contactSearch}
           onChange={(e) => setContactSearch(e.target.value)}
         />
@@ -888,10 +893,12 @@ const paginatedContacts = filteredContacts.slice(
           <IconSearch className="w-4 h-4" />
         </span>
       </div>
-      <AppButton onClick={() => setContactModal({ open: true })}>
-  <FaPlus className="h-3 w-3" />
-  Add Contact
-</AppButton>
+      {canManageContacts ? (
+        <AppButton onClick={() => setContactModal({ open: true })}>
+          <FaPlus className="h-3 w-3" />
+          Add Contact
+        </AppButton>
+      ) : null}
 
                     </div>
 
@@ -926,6 +933,7 @@ const paginatedContacts = filteredContacts.slice(
                     ) : null}
                 </td>
                 <td className="px-3 py-2">
+                    {canManageContacts ? (
                     <div className="flex items-center gap-2">
                         <button
                             type="button"
@@ -945,6 +953,7 @@ const paginatedContacts = filteredContacts.slice(
                             <Trash2 className="h-4 w-4" />
                         </button>
                                                     </div>
+                                                    ) : null}
                                                 </td>
                                             </tr>
                                         ))}

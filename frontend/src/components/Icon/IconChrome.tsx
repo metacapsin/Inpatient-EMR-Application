@@ -6,7 +6,7 @@ interface IconChromeProps {
     duotone?: boolean;
 }
 
-const IconChrome: FC<IconChromeProps> = ({ className, fill = false, duotone = true }) => {
+const IconChrome: FC<IconChromeProps> = ({ className, duotone = true }) => {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"

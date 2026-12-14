@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, FileSignature, FileStack, ClipboardCheck } from 'lucide-react';
 import AppButton from '../../../components/ui/AppButton';
+import { usePermissions } from '../../../auth/usePermissions';
 import { CONSENT_PAGE_HEADER_CLASS } from '../constants/consentLayout';
 import {
     dischargeReadinessPath,
@@ -32,6 +33,7 @@ export function ConsentsPageHeader({
     onRefresh,
 }: Props) {
     const complete = completeness?.complete ?? false;
+    const { can } = usePermissions();
 
     return (
         <header className={CONSENT_PAGE_HEADER_CLASS}>
@@ -107,7 +109,7 @@ export function ConsentsPageHeader({
                     >
                         Refresh
                     </button>
-                    <AppButton onClick={onObtainConsent}>Obtain consent</AppButton>
+                    {can('consents.capture') ? <AppButton onClick={onObtainConsent}>Obtain consent</AppButton> : null}
                 </div>
             </div>
         </header>

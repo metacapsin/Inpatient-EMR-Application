@@ -1,5 +1,6 @@
 import { NavLink, useParams } from 'react-router-dom';
 import { facesheetModulesByGroup } from '../../facesheet/facesheetModules';
+import { usePermissions } from '../../auth/usePermissions';
 import { useAppLayout } from '../../contexts/AppLayoutContext';
 import { emrChartGroupHeaderClass, emrNavLinkClass } from '../../styles/emrLayoutClasses';
 
@@ -18,7 +19,8 @@ export function FacesheetChartNavList({ onNavigate }: FacesheetChartNavListProps
     const rawId = paramId?.trim() || facesheetPatientId || '';
     const patientId = rawId ? encodeURIComponent(rawId) : '';
     const base = patientId ? `/app/facesheet/${patientId}` : '/app/patients/list';
-    const groups = facesheetModulesByGroup();
+    const { permissions } = usePermissions();
+    const groups = facesheetModulesByGroup(permissions);
 
     return (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

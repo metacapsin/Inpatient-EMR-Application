@@ -66,7 +66,6 @@ export function BookAppointmentStep({ value, onChange, errors = {} }: BookAppoin
   const [visitReasonList, setVisitReasonList] = useState<AppointmentVisitType[]>([]);
   const [visitReasonsDropdown, setVisitReasonsDropdown] = useState<VisitReasonDropdown[]>([]);
   const [serviceLocationOptions, setServiceLocationOptions] = useState<AppointmentServiceLocation[]>([]);
-  const [allServiceLocations, setAllServiceLocations] = useState<AppointmentServiceLocation[]>([]);
   const [appointmentSlots, setAppointmentSlots] = useState<string[]>([]);
   const [calendarMonth, setCalendarMonth] = useState(new Date());
   const [minDate, setMinDate] = useState<Date | null>(null);
@@ -87,7 +86,7 @@ export function BookAppointmentStep({ value, onChange, errors = {} }: BookAppoin
   useEffect(() => {
     (async () => {
       try {
-        const [settingsRes, visitTypesRes, dropdownRes] = await Promise.all([
+        const [, visitTypesRes, dropdownRes] = await Promise.all([
           appointmentAPI.getGeneralCalendarSetting(),
           appointmentAPI.getVisitTypesList(),
           appointmentAPI.getDropdownListData({ listName: 'users', sortBy: 'firstName' }),
@@ -116,7 +115,6 @@ export function BookAppointmentStep({ value, onChange, errors = {} }: BookAppoin
               name: loc.name,
               displayName: loc.name || loc.displayName || '',
             }));
-            setAllServiceLocations(locs);
             setServiceLocationOptions(locs);
           }
         }

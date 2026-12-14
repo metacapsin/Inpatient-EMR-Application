@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 import AuthCard from '../../components/auth/AuthCard';
 import AuthInputField from '../../components/auth/AuthInputField';
@@ -67,7 +67,7 @@ const SetPasswordPage = () => {
             label="New password"
             type={showPassword ? 'text' : 'password'}
             required
-            minLength={8}
+            minLength={10}
             icon={<Lock className="h-4 w-4" />}
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
@@ -81,7 +81,7 @@ const SetPasswordPage = () => {
             label="Confirm password"
             type={showConfirmPassword ? 'text' : 'password'}
             required
-            minLength={8}
+            minLength={10}
             icon={<Lock className="h-4 w-4" />}
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}

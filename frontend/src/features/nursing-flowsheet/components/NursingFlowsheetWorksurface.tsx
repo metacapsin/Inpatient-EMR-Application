@@ -9,7 +9,6 @@ import { Skeleton } from 'primereact/skeleton';
 import { Slider } from 'primereact/slider';
 import { Tag } from 'primereact/tag';
 import type { FacesheetPatient } from '../../../services/patient.service';
-import { getPatientPlacement } from '../../../services/rooms.service';
 import {
     flowsheetShiftLabelForType,
     formatShiftOptionLabel,
@@ -102,7 +101,7 @@ export interface NursingFlowsheetWorksurfaceProps {
 export function NursingFlowsheetWorksurface({ patient, encounterId, loadingPatient }: NursingFlowsheetWorksurfaceProps) {
     const navigate = useNavigate();
     const authUser = useSelector((s: IRootState) => s.auth.user);
-    const { state, dispatch, patchDocument, persistDraftNow, signDocument, openHistory, isChartLocked } = useNursingFlowsheet();
+    const { state, dispatch, patchDocument, persistDraftNow, signDocument, openHistory, isChartLocked, canEdit } = useNursingFlowsheet();
     const d = state.document;
     const err = state.validationErrors;
     const [amendOpen, setAmendOpen] = useState(false);
@@ -138,8 +137,8 @@ export function NursingFlowsheetWorksurface({ patient, encounterId, loadingPatie
         setSelectedScheduleShiftId('');
         void (async () => {
             try {
-                const placement = patient?.id ? await getPatientPlacement(String(patient.id)) : null;
-                const wardId = placement?.wardId ?? '2';
+                // Ward comes from the active admission (facesheet patient record), never from a client-side store.
+                const wardId = patient?.location?.wardId?.trim() || '2';
                 setScheduleWardId(wardId);
                 const { getWards } = await import('../../../services/rooms.service');
                 const wards = await getWards();
@@ -1265,7 +1264,7 @@ export function NursingFlowsheetWorksurface({ patient, encounterId, loadingPatie
                                 </div>
                                 <div className="col-span-12 md:col-span-8 flex items-end">
                                     <p className="text-[10px] leading-snug text-gray-500 dark:text-gray-400">
-                                        Co-sign and break-glass policies are enforced server-side in production. This UI captures intent only.
+                                        Electronic signature is recorded. Co-sign and break-glass controls are not yet enforced server-side.
                                     </p>
                                 </div>
                             </div>
@@ -1276,6 +1275,7 @@ export function NursingFlowsheetWorksurface({ patient, encounterId, loadingPatie
 
             <div className="pointer-events-none fixed bottom-20 right-4 z-30 flex flex-col gap-2">
                 <div className="pointer-events-auto flex flex-col gap-1 rounded-xl border border-gray-200/90 bg-white/95 p-1.5 shadow-xl shadow-gray-900/10 ring-1 ring-gray-900/[0.04] backdrop-blur-md dark:border-white/10 dark:bg-[#141210]/95 dark:shadow-black/40 dark:ring-white/[0.06]">
+                    {canEdit ? (
                     <Button
                         type="button"
                         size="small"
@@ -1285,6 +1285,7 @@ export function NursingFlowsheetWorksurface({ patient, encounterId, loadingPatie
                         onClick={persistDraftNow}
                         disabled={isChartLocked}
                     />
+                    ) : null}
                     <Button
                         type="button"
                         size="small"
@@ -1303,6 +1304,8 @@ export function NursingFlowsheetWorksurface({ patient, encounterId, loadingPatie
                         <Tag value="Demo PHI — do not use for real patients" severity="warning" className="!text-[9px]" />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                        {canEdit ? (
+                        <>
                         <FlowsheetCancelAmendButton />
                         {state.document.chartStatus === 'signed' ? (
                             <Button type="button" label="Amend" size="small" severity="help" onClick={() => setAmendOpen(true)} />
@@ -1320,12 +1323,14 @@ export function NursingFlowsheetWorksurface({ patient, encounterId, loadingPatie
                                 setSignOpen(true);
                             }}
                         />
+                        </>
+                        ) : null}
                     </div>
                 </div>
             </footer>
 
             <FlowsheetHistorySidebar />
-            <FlowsheetAmendDialog visible={amendOpen} onHide={() => setAmendOpen(false)} />
+            {canEdit ? <FlowsheetAmendDialog visible={amendOpen} onHide={() => setAmendOpen(false)} /> : null}
 
             <Dialog
                 className="nfs-chart-dialog !rounded-2xl"

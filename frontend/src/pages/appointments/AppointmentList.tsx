@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { Calendar, CalendarDays, ChevronLeft, ChevronRight, Pencil, Search } from 'lucide-react';
 import { appointmentAPI } from '../../services/api';
+import { usePermissions } from '../../auth/usePermissions';
 import NewDropdown from '@/components/ui/NewDropdown';
 import { ActionIconTooltip } from '@/components/ui/ActionIconTooltip';
 import { DateRangePicker } from '@/components/patients/DateRangePicker';
@@ -34,65 +35,6 @@ const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
 
 function rowId(row: AppointmentRow): string {
   return String(row?._id ?? row?.id ?? '').trim();
-}
-function asNonEmptyString(v: unknown): string | undefined {
-  if (typeof v !== 'string') return undefined;
-  const t = v.trim();
-  return t ? t : undefined;
-}
-/** Reads common string shapes from API payloads (including PascalCase / nested patient). */
-function buildPatientDisplayName(raw: any): string | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const tryKeys = (obj: any, keys: string[]): string | undefined => {
-    for (const k of keys) {
-      const v = asNonEmptyString(obj?.[k]);
-      if (v) return v;
-    }
-    const map = new Map<string, string>();
-    for (const k of Object.keys(obj)) {
-      map.set(k.toLowerCase(), k);
-    }
-    for (const k of keys) {
-      const actual = map.get(k.toLowerCase());
-      if (!actual) continue;
-      const v = asNonEmptyString(obj[actual]);
-      if (v) return v;
-    }
-    return undefined;
-  };
-  const direct =
-    tryKeys(raw, [
-      'patientName',
-      'PatientName',
-      'fullName',
-      'FullName',
-      'patientFullName',
-      'displayName',
-      'name',
-    ]) ?? undefined;
-  if (direct) return direct;
-
-  const nested = raw.patient ?? raw.Patient;
-  if (nested && typeof nested === 'object') {
-    const named = tryKeys(nested, ['fullName', 'patientName', 'displayName']);
-    if (named) return named;
-    const lfm = [nested.lastName, nested.firstName, nested.middleName]
-      .map((x: unknown) => asNonEmptyString(x))
-      .filter(Boolean) as string[];
-    if (lfm.length) return lfm.join(', ');
-    const fml = [nested.firstName, nested.middleName, nested.lastName]
-      .map((x: unknown) => asNonEmptyString(x))
-      .filter(Boolean) as string[];
-    if (fml.length) return fml.join(' ');
-  }
-
-  const ln = tryKeys(raw, ['lastName', 'LastName', 'patientLastName']);
-  const fn = tryKeys(raw, ['firstName', 'FirstName', 'patientFirstName']);
-  const mn = tryKeys(raw, ['middleName', 'MiddleName', 'patientMiddleName']);
-  const parts = [ln, fn, mn].filter(Boolean) as string[];
-  if (parts.length) return parts.join(', ');
-
-  return undefined;
 }
 
 function renderDateTime(row: AppointmentRow): string {
@@ -206,6 +148,8 @@ function TableSkeletonRows() {
 
 const AppointmentList: React.FC = () => {
   const navigate = useNavigate();
+  const { can } = usePermissions();
+  const canManage = can('appointments.manage'); // appointment create/update/delete/status
   const location = useLocation();
   const [search, setSearch] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
@@ -363,13 +307,15 @@ const AppointmentList: React.FC = () => {
               <CalendarDays className="h-3.5 w-3.5" aria-hidden />
               Calendar View
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/app/appointments/add')}
-              className="inline-flex h-8 w-full shrink-0 items-center justify-center rounded-lg bg-primary px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-600 hover:shadow-primary sm:w-auto"
-             >
-              Create Appointment
-            </button>
+            {canManage ? (
+              <button
+                type="button"
+                onClick={() => navigate('/app/appointments/add')}
+                className="inline-flex h-8 w-full shrink-0 items-center justify-center rounded-lg bg-primary px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-600 hover:shadow-primary sm:w-auto"
+              >
+                Create Appointment
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -488,6 +434,7 @@ const AppointmentList: React.FC = () => {
                         <dd className="max-w-[55%] truncate text-right">{row.visitReasonmsg || row.visitReasonName || '—'}</dd>
                       </div>
                     </dl>
+                    {canManage ? (
                     <div className="mt-3 flex justify-end">
                       <ActionIconTooltip label="Edit appointment">
                         <button
@@ -504,6 +451,7 @@ const AppointmentList: React.FC = () => {
                         </button>
                       </ActionIconTooltip>
                     </div>
+                    ) : null}
                   </article>
                 );
               })
@@ -578,7 +526,7 @@ const AppointmentList: React.FC = () => {
                   <th className="px-2.5 py-2">Provider</th>
                   <th className="px-2.5 py-2">Visit reason</th>
                   <th className="px-2.5 py-2">Status</th>
-                  <th className="px-2.5 py-2 text-right">Actions</th>
+                  {canManage ? <th className="px-2.5 py-2 text-right">Actions</th> : null}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100/90 dark:divide-white/[0.05]">
@@ -607,6 +555,7 @@ const AppointmentList: React.FC = () => {
                         <td className="px-2.5 py-1.5">
                           <AppointmentStatusPill status={row.appointmentStatus} />
                         </td>
+                        {canManage ? (
                         <td className="px-2.5 py-1.5 text-right">
                           <ActionIconTooltip label="Edit appointment">
                             <button
@@ -623,6 +572,7 @@ const AppointmentList: React.FC = () => {
                             </button>
                           </ActionIconTooltip>
                         </td>
+                        ) : null}
                       </tr>
                     );
                   })

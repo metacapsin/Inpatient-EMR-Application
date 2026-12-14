@@ -9,9 +9,11 @@ import IconMinus from '../Icon/IconMinus';
 import logoLight from '../../assets/images/codavia-logo.svg';
 import logoDark from '../../assets/images/codavia-logo_dark.svg';
 import { MainNavMenu } from './MainNavMenu';
+import { usePermissions } from '../../auth/usePermissions';
 
 /** Mobile/tablet drawer only — desktop nav lives in the header. */
 const Sidebar = () => {
+    const { landingRoute } = usePermissions();
     const themeConfig = useSelector((state: IRootState) => state.themeConfig);
     const semidark = useSelector((state: IRootState) => state.themeConfig.semidark);
     const location = useLocation();
@@ -38,7 +40,7 @@ const Sidebar = () => {
             >
                 <div className="h-full bg-emr-sidebar dark:bg-black">
                     <div className="flex items-center justify-between px-4 py-3">
-                        <NavLink to="/app/dashboard" className="main-logo flex shrink-0 items-center">
+                        <NavLink to={landingRoute} className="main-logo flex shrink-0 items-center">
                             <img className="h-8 w-auto object-contain dark:hidden" src={logoLight} alt="Codavia Health" />
                             <img className="hidden h-8 w-auto object-contain dark:block" src={logoDark} alt="Codavia Health" />
                         </NavLink>

@@ -10,6 +10,7 @@ import {
     settingsSidebarClass,
     settingsSidebarLabelClass,
 } from '../../../styles/settingsPageClasses';
+import { usePermissions } from '../../../auth/usePermissions';
 
 interface SettingsSidebarProps {
     activeId: SettingsNavId;
@@ -18,16 +19,16 @@ interface SettingsSidebarProps {
 
 export function SettingsSidebar({ activeId, onNavigate }: SettingsSidebarProps) {
     const [search, setSearch] = useState('');
+    const { canAny } = usePermissions();
 
     const filteredItems = useMemo(() => {
         const q = search.trim().toLowerCase();
-        if (!q) return SETTINGS_NAV_ITEMS;
-        return SETTINGS_NAV_ITEMS.filter(
-            (item) =>
-                item.label.toLowerCase().includes(q) ||
-                item.description.toLowerCase().includes(q)
-        );
-    }, [search]);
+        return SETTINGS_NAV_ITEMS.filter((item) => {
+            if (!canAny(item.permission)) return false;
+            if (!q) return true;
+            return item.label.toLowerCase().includes(q) || item.description.toLowerCase().includes(q);
+        });
+    }, [search, canAny]);
 
     return (
         <aside className={settingsSidebarClass} aria-label="Settings navigation">

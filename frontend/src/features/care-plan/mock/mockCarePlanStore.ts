@@ -6,7 +6,7 @@ import type {
     NandaSearchResult,
 } from '../types/carePlan.types';
 import { mapCarePlanDocument } from '../utils/carePlanMappers';
-import { todayYmd, validateDiagnosesForSave } from '../utils/carePlanValidation';
+import { validateDiagnosesForSave } from '../utils/carePlanValidation';
 import { searchNandaCatalog } from './nandaCatalog';
 import { buildEmptyCarePlanSeed, buildDemoCarePlanSeed } from './mockCarePlanData';
 

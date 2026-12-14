@@ -5,6 +5,7 @@ import { TabView, TabPanel } from 'primereact/tabview';
 import type { IRootState } from '../../../store';
 import { selectAdtEncounter } from '../../../store/adtEncounterSlice';
 import { useFacesheetChartLayout } from '../../../hooks/useFacesheetChartLayout';
+import { usePermissions } from '../../../auth/usePermissions';
 import { listPatientProblems } from '../../../services/problemsApi';
 import { useRadiologyData } from '../hooks/useRadiologyData';
 import { resolveOrderedBy } from '../utils/resolveOrderedBy';
@@ -29,6 +30,14 @@ export function RadiologyModule({ patientId, encounterIdProp }: RadiologyModuleP
     const encounterId = encounterIdProp?.trim() || session?.encounterId?.trim() || '';
     const tenantId = String(authUser?.tenant?.id ?? authUser?.tenantId ?? '').trim();
     const ordered = useMemo(() => resolveOrderedBy(authUser), [authUser]);
+    const { can } = usePermissions();
+    const canPlace = can('orders.radiology.place');
+    const canAcknowledge = can('orders.acknowledge');
+    const canResult = can('imaging.result.finalize');
+    const canCancel = can('orders.cancel');
+    const canMarkCritical = can('imaging.critical.acknowledge');
+    const canUploadReport = can('imaging.result.upload');
+    const canFinalize = can('imaging.result.finalize');
 
     const [searchParams, setSearchParams] = useSearchParams();
     const tabParam = searchParams.get('radTab');
@@ -49,6 +58,8 @@ export function RadiologyModule({ patientId, encounterIdProp }: RadiologyModuleP
         cancelOrder,
         submitResult,
         markCritical,
+        uploadReport,
+        finalize,
     } = useRadiologyData({
         encounterId,
         patientId,
@@ -121,6 +132,12 @@ export function RadiologyModule({ patientId, encounterIdProp }: RadiologyModuleP
                             loading={loading}
                             submitting={submitting}
                             savingDraft={savingDraft}
+                            canPlace={canPlace}
+                            canAcknowledge={canAcknowledge}
+                            canResult={canResult}
+                            canCancel={canCancel}
+                            canMarkCritical={canMarkCritical}
+                            canUploadReport={canUploadReport}
                             onCreateOrder={createImagingOrder}
                             onSaveDraft={saveDraft}
                             onCancelForm={() => void discardDraft()}
@@ -130,12 +147,13 @@ export function RadiologyModule({ patientId, encounterIdProp }: RadiologyModuleP
                             onMarkCritical={(id, to) =>
                                 void markCritical(id, { criticalValue: true, criticalValueNotifiedTo: to })
                             }
+                            onUploadReport={(id, body) => uploadReport(id, body)}
                         />
                     </div>
                 </TabPanel>
                 <TabPanel header={TAB_HEADERS[1]}>
                     <div className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col overflow-hidden">
-                        <ResultsReportsTab orders={orders} />
+                        <ResultsReportsTab orders={orders} canFinalize={canFinalize} onFinalize={(id) => finalize(id)} />
                     </div>
                 </TabPanel>
                 <TabPanel header={TAB_HEADERS[2]}>

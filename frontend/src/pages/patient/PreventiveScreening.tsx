@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { toast } from 'react-hot-toast';
-import { patientDataAPI, aiHealthInsightsAPI } from '../../services/api';
+import { toast } from '@/lib/toast';
+import { patientDataAPI } from '../../services/api';
 import { usePatientId } from '../../hooks/usePatientId';
 import { useFacesheetChartLayout } from '../../hooks/useFacesheetChartLayout';
 import { format } from 'date-fns';
@@ -30,7 +30,6 @@ const PreventiveScreening: React.FC = () => {
   const patientId = usePatientId();
   const { moduleRootClass } = useFacesheetChartLayout();
   const [list, setList] = useState<ScreeningRecord[]>([]);
-  const [filteredTableList, setFilteredTableList] = useState<ScreeningRecord[]>([]);
   const [paginatedCardList, setPaginatedCardList] = useState<ScreeningRecord[]>([]);
   const [filteredCardList, setFilteredCardList] = useState<ScreeningRecord[]>([]);
   const [searchText, setSearchText] = useState('');
@@ -126,7 +125,6 @@ const PreventiveScreening: React.FC = () => {
 
   useEffect(() => {
     if (!searchText || !searchText.trim()) {
-      setFilteredTableList([...list]);
       setPaginatedCardList([...list]);
       setCurrentPage(1);
       updatePaginatedList([...list], 1);
@@ -146,7 +144,6 @@ const PreventiveScreening: React.FC = () => {
         types.some((t) => ok(t))
       );
     });
-    setFilteredTableList(filtered);
     setPaginatedCardList(filtered);
     setCurrentPage(1);
     updatePaginatedList(filtered, 1);
@@ -157,20 +154,6 @@ const PreventiveScreening: React.FC = () => {
     updatePaginatedList(paginatedCardList, page);
   };
 
-  const parseActionJSON = (actionString: string): any[] => {
-    try {
-      // Try to extract JSON array from the action string
-      const jsonMatch = actionString.match(/\[[\s\S]*\]/);
-      if (jsonMatch) {
-        return JSON.parse(jsonMatch[0]);
-      }
-      // If no JSON array found, try parsing the whole string
-      return JSON.parse(actionString);
-    } catch (error) {
-      console.error('Error parsing action JSON:', error);
-      return [];
-    }
-  };
 
   const handleGetAISuggestions = async () => {
     if (!patientId) {
@@ -184,30 +167,8 @@ const PreventiveScreening: React.FC = () => {
     setPreventiveSuggestions(null);
 
     try {
-      const response = await aiHealthInsightsAPI.getPreventiveSuggestions(patientId);
-      const data = response.data?.data || response.data;
-      
-      // Process suggestions array if it exists
-      if (data?.suggestions && Array.isArray(data.suggestions)) {
-        // Parse action field in each suggestion
-        data.suggestions = data.suggestions.map((suggestion: any) => {
-          if (suggestion?.action && typeof suggestion.action === 'string') {
-            const parsedActions = parseActionJSON(suggestion.action);
-            return {
-              ...suggestion,
-              parsedActions: parsedActions
-            };
-          }
-          return suggestion;
-        });
-      } else if (data?.action && typeof data.action === 'string') {
-        // Handle case where action is directly on the response
-        const parsedActions = parseActionJSON(data.action);
-        data.parsedActions = parsedActions;
-      }
-      
-      setPreventiveSuggestions(data || {});
-      toast.success('Preventive suggestions loaded successfully');
+      // Preventive-care suggestions have no server-side AI endpoint yet; keep the UI honest.
+      throw Object.assign(new Error('Preventive care suggestions are not available in this environment yet.'), { response: undefined });
     } catch (error: any) {
       console.error('Error fetching preventive suggestions:', error);
       setAiError(error.response?.data?.message || 'Failed to fetch preventive suggestions. Please try again.');

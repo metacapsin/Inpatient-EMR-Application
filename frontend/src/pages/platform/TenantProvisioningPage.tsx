@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { ArrowLeft, Building2, UserPlus, Mail, CheckCircle2 } from 'lucide-react';
 import PlatformShell from './PlatformShell';
 import AuthInputField from '../../components/auth/AuthInputField';
 import AuthButton from '../../components/auth/AuthButton';
 import { platformTenantsAPI, type Tenant } from '../../services/platformApi';
 
-const MODULE_OPTIONS = ['adt', 'patients', 'medication', 'billing', 'staffing'];
+const MODULE_OPTIONS = ['adt', 'patients', 'medication', 'billing', 'staffing', 'ai'];
 
 const TenantProvisioningPage = () => {
   const navigate = useNavigate();

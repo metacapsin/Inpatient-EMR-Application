@@ -5,11 +5,15 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { conflict, created, h, notFound, ok, parse } from '../lib/http.js';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
+import { ROLES, roleHas } from '../lib/permissions.js';
 import { enqueueEvs, iso, lockBed } from '../lib/bedManagement.js';
 
 export const evsRouter = Router();
-const evsStaff = requireRole('physician', 'nurse', 'staff');
+// RBAC Phase A: ward/bed-management roles request and supervise cleans (evs.queue.request);
+// housekeeping and admin work them (evs.queue.work). start/complete are housekeeping-only.
+const requesters = requirePermission('evs.queue.request', 'evs.queue.work');
+const workers = requirePermission('evs.queue.work');
 
 const QUEUE_SELECT = `
     SELECT q.*, b.label AS bed_label, r.id AS room_id, r.room_number, w.id AS ward_id, w.name AS ward_name,
@@ -27,15 +31,19 @@ const QUEUE_SELECT = `
 
 const minutesBetween = (a, b) => (a && b ? Math.max(0, Math.floor((new Date(b).getTime() - new Date(a).getTime()) / 60_000)) : undefined);
 
-/** Shape mirrors the frontend's EvsQueueItem type exactly. */
-const queueOut = (x) => ({
+/**
+ * Shape mirrors the frontend's EvsQueueItem type exactly. `req` scopes identity: a caller without
+ * patients.view (housekeeping) gets the bed, ward, timings and cleaning state but not the name of the
+ * patient who vacated the bed (matrix §5: EVS sees "bed and isolation flag only").
+ */
+const queueOut = (x, req) => ({
     id: x.id,
     _id: x.id,
     bedId: x.bed_id,
     roomBedLabel: `${x.room_number}-${x.bed_label}`,
     wardId: x.ward_id,
     wardName: x.ward_name,
-    dischargedPatientName: x.discharged_patient_name?.trim() || undefined,
+    dischargedPatientName: req && !roleHas(req.user.role, 'patients.view') ? undefined : x.discharged_patient_name?.trim() || undefined,
     dischargeTime: iso(x.discharged_at) ?? iso(x.created_at),
     evsStatus: x.status,
     assignedHousekeeperId: x.assigned_to ?? undefined,
@@ -73,7 +81,7 @@ evsRouter.get('/api/evs/queue', h(async (req, res) => {
     else if (req.query.includeClean !== 'all') where.push(DEFAULT_QUEUE_WHERE);
     if (typeof req.query.wardId === 'string' && req.query.wardId) { params.push(req.query.wardId); where.push(`w.id = $${params.length}`); }
     const r = await query(`${QUEUE_SELECT} WHERE ${where.join(' AND ')} ORDER BY q.created_at DESC LIMIT 500`, params);
-    ok(res, r.rows.map(queueOut));
+    ok(res, r.rows.map((row) => queueOut(row, req)));
 }));
 
 // GET /api/evs/metrics — same KPIs the frontend computed client-side over the mock store.
@@ -114,21 +122,25 @@ evsRouter.get('/api/evs/beds', h(async (req, res) => {
         [req.user.tenantId, ids],
     );
     const map = {};
-    for (const row of r.rows) if (!map[row.bed_id]) map[row.bed_id] = queueOut(row);
+    for (const row of r.rows) if (!map[row.bed_id]) map[row.bed_id] = queueOut(row, req);
     ok(res, map);
 }));
 
-// GET /api/evs/housekeepers — tenant users who can be assigned cleaning work.
+// GET /api/evs/housekeepers — tenant users who can be assigned cleaning work: every non-admin role
+// that holds evs.queue.work (today: housekeeping / `evs`). Derived from the registry so adding a role
+// there is enough. Before Phase A this listed registration clerks and nurses, since there was no
+// housekeeping role at all.
+const HOUSEKEEPER_ROLES = ROLES.filter((r) => r !== 'admin' && roleHas(r, 'evs.queue.work'));
 evsRouter.get('/api/evs/housekeepers', h(async (req, res) => {
     const r = await query(
-        `SELECT id, first_name, last_name, email, role FROM users WHERE tenant_id = $1 AND is_active AND role IN ('staff','nurse') ORDER BY role DESC, first_name, last_name`,
-        [req.user.tenantId],
+        `SELECT id, first_name, last_name, email, role FROM users WHERE tenant_id = $1 AND is_active AND role = ANY($2::text[]) ORDER BY role DESC, first_name, last_name`,
+        [req.user.tenantId, HOUSEKEEPER_ROLES],
     );
     ok(res, r.rows.map((u) => ({ id: u.id, name: `${u.first_name} ${u.last_name}`.trim() || u.email, role: u.role })));
 }));
 
 // POST /api/evs/queue { bedId, cleaningType? } — manually flag a bed dirty (spill, isolation re-clean, …).
-evsRouter.post('/api/evs/queue', evsStaff, h(async (req, res) => {
+evsRouter.post('/api/evs/queue', requesters, h(async (req, res) => {
     const b = parse(z.object({ bedId: z.string().min(1), cleaningType: z.enum(['Terminal', 'Routine', 'Isolation', 'Discharge']).default('Routine') }), req.body);
     const row = await withTx(async (db) => {
         const bed = await lockBed(db, b.bedId, req.user.tenantId);
@@ -140,18 +152,18 @@ evsRouter.post('/api/evs/queue', evsStaff, h(async (req, res) => {
         if (bed.status === 'available') await db.query(`UPDATE beds SET status = 'dirty' WHERE id = $1`, [bed.id]);
         return loadItem(db, item.id, req.user.tenantId);
     });
-    created(res, queueOut(row), { message: 'Bed added to the EVS queue' });
+    created(res, queueOut(row, req), { message: 'Bed added to the EVS queue' });
 }));
 
 function transition(path, { from, apply, message }) {
-    evsRouter.post(`/api/evs/queue/:id/${path}`, evsStaff, h(async (req, res) => {
+    evsRouter.post(`/api/evs/queue/:id/${path}`, ['start', 'complete'].includes(path) ? workers : requesters, h(async (req, res) => {
         const row = await withTx(async (db) => {
             const item = await loadItem(db, req.params.id, req.user.tenantId, true);
             if (from && !from.includes(item.status)) throw conflict(`Bed must be ${from.join(' or ').replace(/_/g, ' ')} (currently ${item.status.replace(/_/g, ' ')})`);
             await apply(db, item, req);
             return loadItem(db, req.params.id, req.user.tenantId);
         });
-        ok(res, queueOut(row), { message });
+        ok(res, queueOut(row, req), { message });
     }));
 }
 

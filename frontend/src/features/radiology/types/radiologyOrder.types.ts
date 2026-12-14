@@ -26,6 +26,8 @@ export interface RadiologyOrder {
     icd10Codes: string[];
     priority: RadiologyPriority | string;
     specialInstructions?: string;
+    pregnancyStatus?: string;
+    contrastAllergy?: string;
     transportRequired?: boolean;
     scheduledFor?: string | null;
     orderedBy: string;
@@ -46,6 +48,10 @@ export interface RadiologyOrder {
     dicomViewerUrl?: string;
     resultedAt?: string;
     amendmentReason?: string;
+    /** Phase C: the technologist's report file + the radiologist's sign-off on it. */
+    reportDocumentId?: string;
+    finalizedBy?: string;
+    finalizedAt?: string;
 }
 
 export type CreateRadiologyOrderPayload = Pick<
@@ -61,6 +67,8 @@ export type CreateRadiologyOrderPayload = Pick<
     | 'icd10Codes'
     | 'priority'
     | 'specialInstructions'
+    | 'pregnancyStatus'
+    | 'contrastAllergy'
     | 'transportRequired'
     | 'scheduledFor'
     | 'orderedBy'
