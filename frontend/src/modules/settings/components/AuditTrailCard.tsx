@@ -1,11 +1,11 @@
 import { forwardRef, useCallback, useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { toast } from '@/lib/toast';
-import { Download } from 'lucide-react';
+import { Download, ShieldAlert } from 'lucide-react';
 import { SettingsCardHeader } from './SettingsCardHeader';
-import { settingsFieldLabelClass, settingsGhostButtonClass, settingsSecondaryCardClass } from '../../../styles/settingsPageClasses';
-import { downloadAuditEventsCsv, listAiRequests, listAuditEvents, type AiRequestRow } from '../../../services/auditEvents.service';
-import { AUDIT_ACTIONS, type AuditEvent } from '../../../types/auditEvents';
+import { settingsFieldLabelClass, settingsGhostButtonClass, settingsMetricLabelClass, settingsMetricValueClass, settingsSecondaryCardClass } from '../../../styles/settingsPageClasses';
+import { downloadAuditEventsCsv, getDeniedAccessSummary, listAiRequests, listAuditEvents, type AiRequestRow } from '../../../services/auditEvents.service';
+import { AUDIT_ACTIONS, type AuditEvent, type DeniedAccessSummary } from '../../../types/auditEvents';
 import type { IRootState } from '../../../store';
 
 const INPUT = 'h-9 w-full rounded-lg border border-emr-border/90 bg-white px-2.5 text-[13px] text-emr-text outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 dark:border-white/10 dark:bg-[#1c1916] dark:text-gray-100';
@@ -33,6 +33,9 @@ export const AuditTrailCard = forwardRef<HTMLElement, AuditTrailCardProps>(funct
     const [loading, setLoading] = useState(true);
     const [events, setEvents] = useState<AuditEvent[]>([]);
     const [aiRows, setAiRows] = useState<AiRequestRow[]>([]);
+    // Phase D4: "Denied access" quick filter (every 403) and its 24-hour summary tile.
+    const [deniedOnly, setDeniedOnly] = useState(false);
+    const [denied, setDenied] = useState<DeniedAccessSummary | null>(null);
 
     const load = useCallback(async () => {
         if (!isAdmin) {
@@ -41,21 +44,26 @@ export const AuditTrailCard = forwardRef<HTMLElement, AuditTrailCardProps>(funct
         }
         setLoading(true);
         if (tab === 'events') {
-            const res = await listAuditEvents({
-                patientId: patientId.trim() || undefined,
-                action: action || undefined,
-                resource: resource.trim() || undefined,
-            });
+            const [res, sum] = await Promise.all([
+                listAuditEvents({
+                    patientId: patientId.trim() || undefined,
+                    action: action || undefined,
+                    resource: resource.trim() || undefined,
+                    denied: deniedOnly ? '1' : undefined,
+                }),
+                getDeniedAccessSummary(),
+            ]);
             setLoading(false);
             if (!res.ok) return toast.error(res.message);
             setEvents(res.data);
+            if (sum.ok) setDenied(sum.data);
         } else {
             const res = await listAiRequests({ patientId: patientId.trim() || undefined });
             setLoading(false);
             if (!res.ok) return toast.error(res.message);
             setAiRows(res.data);
         }
-    }, [tab, patientId, action, resource]);
+    }, [tab, patientId, action, resource, deniedOnly]);
 
     useEffect(() => {
         void load();
@@ -66,6 +74,7 @@ export const AuditTrailCard = forwardRef<HTMLElement, AuditTrailCardProps>(funct
             patientId: patientId.trim() || undefined,
             action: action || undefined,
             resource: resource.trim() || undefined,
+            denied: deniedOnly ? '1' : undefined,
         });
         if (!res.ok) toast.error(res.message);
     }
@@ -109,6 +118,34 @@ export const AuditTrailCard = forwardRef<HTMLElement, AuditTrailCardProps>(funct
                     </button>
                 </div>
 
+                {tab === 'events' ? (
+                    <div className="flex flex-wrap items-stretch gap-3">
+                        <button
+                            type="button"
+                            onClick={() => setDeniedOnly((v) => !v)}
+                            aria-pressed={deniedOnly}
+                            className={`flex min-w-[180px] items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition ${deniedOnly ? 'border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-500/10' : 'border-emr-border/80 bg-emr-hover/30 hover:border-primary/25 dark:border-white/10 dark:bg-white/[0.03]'}`}
+                            title="Show only refused requests (403: a permission or module gate)"
+                        >
+                            <ShieldAlert className={`h-5 w-5 shrink-0 ${deniedOnly || (denied?.last24h ?? 0) > 0 ? 'text-red-600 dark:text-red-300' : 'text-emr-muted'}`} aria-hidden />
+                            <span>
+                                <span className={settingsMetricValueClass}>{denied ? denied.last24h : '—'}</span>
+                                <span className={`${settingsMetricLabelClass} block`}>Denied access · 24 h{deniedOnly ? ' · filtering' : ''}</span>
+                            </span>
+                        </button>
+                        {denied && denied.byPermission.length ? (
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-lg border border-emr-border/80 px-3 py-2 text-[11.5px] dark:border-white/10">
+                                <span className={settingsMetricLabelClass}>Most refused keys</span>
+                                {denied.byPermission.slice(0, 6).map((x) => (
+                                    <span key={x.permission ?? '—'} className="rounded-full bg-red-100 px-2 py-0.5 font-mono text-[11px] text-red-800 dark:bg-red-500/15 dark:text-red-200">
+                                        {x.permission ?? 'module gate'} · {x.n}
+                                    </span>
+                                ))}
+                            </div>
+                        ) : null}
+                    </div>
+                ) : null}
+
                 <div className="grid gap-3 sm:grid-cols-4">
                     <label>
                         <span className={settingsFieldLabelClass}>Patient ID</span>
@@ -151,6 +188,7 @@ export const AuditTrailCard = forwardRef<HTMLElement, AuditTrailCardProps>(funct
                                         <th className="px-3 py-2 font-semibold">Resource</th>
                                         <th className="px-3 py-2 font-semibold">Patient</th>
                                         <th className="px-3 py-2 font-semibold">Status</th>
+                                        <th className="px-3 py-2 font-semibold">Permission</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -167,7 +205,10 @@ export const AuditTrailCard = forwardRef<HTMLElement, AuditTrailCardProps>(funct
                                                 {e.resourceId ? ` / ${e.resourceId}` : ''}
                                             </td>
                                             <td className="px-3 py-2 font-mono text-[11px]">{e.patientId ?? '—'}</td>
-                                            <td className="px-3 py-2">{e.status ?? '—'}</td>
+                                            <td className={`px-3 py-2 ${e.status === 403 ? 'font-semibold text-red-700 dark:text-red-300' : ''}`}>{e.status ?? '—'}</td>
+                                            <td className="px-3 py-2 font-mono text-[11px]">
+                                                {typeof e.details?.permission === 'string' ? e.details.permission : e.status === 403 ? <span className="font-sans text-emr-muted">module / other</span> : '—'}
+                                            </td>
                                         </tr>
                                     ))}
                                 </tbody>

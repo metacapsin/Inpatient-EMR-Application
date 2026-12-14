@@ -62,9 +62,13 @@ export async function requireAuth(req, _res, next) {
  */
 export const requirePermission =
     (...keys) =>
-    (req, _res, next) => {
+    (req, res, next) => {
         const role = req.user?.role;
         if (keys.length > 0 && keys.some((k) => userHas(req.user, k))) return next();
+        // Phase D4: the audit middleware's res.on('finish') handler cannot see the error object, so
+        // the denied key is parked on the response for it to record (Audit Trail → Denied access).
+        res.locals.deniedPermission = keys[0] ?? null;
+        res.locals.deniedPermissions = keys;
         next(
             new ApiError(
                 403,

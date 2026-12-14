@@ -80,6 +80,9 @@ export function auditMiddleware(req, res, next) {
             ip: req.ip,
             userAgent: req.headers['user-agent'],
             queryKeys: Object.keys(req.query || {}),
+            // Phase D4: a 403 from requirePermission names the key it was gated on, so the Audit
+            // Trail's "Denied access" filter can show what a user tried to do (ids/keys only, no PHI).
+            details: res.locals?.deniedPermission ? { permission: res.locals.deniedPermission, permissions: res.locals.deniedPermissions ?? [res.locals.deniedPermission] } : undefined,
         });
     });
     next();

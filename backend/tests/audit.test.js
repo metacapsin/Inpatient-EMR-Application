@@ -208,3 +208,48 @@ test('audit: GET /api/audit-events is admin-only and tenant-scoped', async () =>
     assert.equal(crossTenant.status, 200, JSON.stringify(crossTenant.body));
     assert.equal(crossTenant.body.data.length, 0, "a different tenant's admin must see none of this patient's events");
 });
+
+// RBAC Phase D4: denied access is a reader feature over the rows the middleware already writes.
+test('audit: a 403 from requirePermission is stored with the permission key; ?denied=1 and ?status=403 find it; the summary counts it; a nurse cannot read the list', async () => {
+    const t = await newTenant('denied');
+    const nurse = await addUser(t, 'nurseDenied', 'nurse');
+    // settings.roles is admin-only — the nurse is refused by requirePermission.
+    const refused = await call('GET', '/api/settings/role-permissions', { token: nurse.token });
+    assert.equal(refused.status, 403);
+    assert.equal(refused.body.code, 'PERMISSION_DENIED');
+
+    const row = await pollForRow(
+        `SELECT * FROM audit_events WHERE tenant_id = $1 AND actor_id = $2 AND path = '/api/settings/role-permissions' ORDER BY at DESC LIMIT 1`,
+        [t.user.tenant.id, nurse.id],
+    );
+    assert.ok(row, 'expected an audit row for the refused request');
+    assert.equal(row.status, 403);
+    assert.equal(row.details.permission, 'settings.roles', 'the denied key is recorded');
+    assert.equal(row.actor_role, 'nurse');
+
+    const denied = await call('GET', '/api/audit-events?denied=1', { token: t.token });
+    assert.equal(denied.status, 200, JSON.stringify(denied.body));
+    assert.ok(denied.body.data.length >= 1);
+    assert.ok(denied.body.data.every((e) => e.status === 403), 'the denied filter returns only 403s');
+    assert.ok(denied.body.data.some((e) => e.id === row.id && e.details?.permission === 'settings.roles'));
+    const byStatus = await call('GET', '/api/audit-events?status=403', { token: t.token });
+    assert.ok(byStatus.body.data.some((e) => e.id === row.id));
+    const okOnly = await call('GET', '/api/audit-events?status=200', { token: t.token });
+    assert.ok(okOnly.body.data.every((e) => e.status === 200));
+
+    const summary = await call('GET', '/api/audit-events/denied/summary', { token: t.token });
+    assert.equal(summary.status, 200, JSON.stringify(summary.body));
+    assert.ok(summary.body.data.last24h >= 1);
+    assert.ok(summary.body.data.byPermission.some((x) => x.permission === 'settings.roles' && x.n >= 1));
+    assert.ok(summary.body.data.byRole.some((x) => x.role === 'nurse'));
+
+    // Reading the audit trail is settings.audit (admin, HIM, quality) — a nurse is refused, and that
+    // refusal is itself recorded.
+    assert.equal((await call('GET', '/api/audit-events?denied=1', { token: nurse.token })).status, 403);
+    assert.equal((await call('GET', '/api/audit-events/denied/summary', { token: nurse.token })).status, 403);
+    const second = await pollForRow(
+        `SELECT * FROM audit_events WHERE tenant_id = $1 AND actor_id = $2 AND path = '/api/audit-events/denied/summary' AND status = 403 ORDER BY at DESC LIMIT 1`,
+        [t.user.tenant.id, nurse.id],
+    );
+    assert.equal(second?.details?.permission, 'settings.audit');
+});

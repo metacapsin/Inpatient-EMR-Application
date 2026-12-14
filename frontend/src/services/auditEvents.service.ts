@@ -2,7 +2,7 @@ import { z } from 'zod';
 import api from './api';
 import { getApiErrorMessage } from '../lib/httpError';
 import type { ServiceResult } from '../types/dischargeReadiness';
-import { auditEventSchema, type AuditEvent, type AuditEventFilters } from '../types/auditEvents';
+import { auditEventSchema, type AuditEvent, type AuditEventFilters, type DeniedAccessSummary } from '../types/auditEvents';
 
 type Envelope<T> = { status: string; data?: T; message?: string };
 
@@ -41,6 +41,22 @@ export async function downloadAuditEventsCsv(filters: AuditEventFilters = {}): P
         return { ok: true, data: undefined };
     } catch (e) {
         return { ok: false, message: getApiErrorMessage(e, 'Could not export the audit trail') };
+    }
+}
+
+const deniedSummarySchema = z.object({
+    last24h: z.number(),
+    byPermission: z.array(z.object({ permission: z.string().nullable(), n: z.number() })),
+    byRole: z.array(z.object({ role: z.string().nullable(), n: z.number() })),
+});
+
+/** Phase D4: 403s in the last 24 hours for the Audit Trail's "Denied access" tile. */
+export async function getDeniedAccessSummary(): Promise<ServiceResult<DeniedAccessSummary>> {
+    try {
+        const { data } = await api.get<Envelope<unknown>>('/api/audit-events/denied/summary');
+        return { ok: true, data: deniedSummarySchema.parse(unwrap(data)) };
+    } catch (e) {
+        return { ok: false, message: getApiErrorMessage(e, 'Could not load the denied-access summary') };
     }
 }
 

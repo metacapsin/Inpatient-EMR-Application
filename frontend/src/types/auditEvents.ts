@@ -45,6 +45,15 @@ export interface AuditEventFilters {
     resource?: string;
     from?: string;
     to?: string;
+    /** Phase D4: response status filter, or `denied: '1'` for every 403 (permission / module gate refusals). */
+    status?: number;
+    denied?: '1';
     limit?: number;
     skip?: number;
+}
+
+export interface DeniedAccessSummary {
+    last24h: number;
+    byPermission: { permission: string | null; n: number }[];
+    byRole: { role: string | null; n: number }[];
 }
