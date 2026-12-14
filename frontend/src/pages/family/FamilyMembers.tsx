@@ -1,62 +1,19 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { useSelector } from 'react-redux';
+import React, { useState, useMemo } from 'react';
 import { toast } from '@/lib/toast';
 import { Search, UserPlus, Users, Phone, Mail, Calendar, Hash } from 'lucide-react';
-import { patientSubscriptionAPI } from '../../services/api';
 import type { FamilyMemberData } from '../../types/family';
-import type { SubscriptionMember } from '../../types/premium';
-import { IRootState } from '../../store';
 import { DEMO_PATIENT_SEARCH_FIXTURES } from '../../mocks/demoPatientRegistry';
 
 // Static JSON: searchable "patients" by MRN (simulates search API results)
 const STATIC_SEARCH_PATIENTS: FamilyMemberData[] = DEMO_PATIENT_SEARCH_FIXTURES;
 
-function mapSubscriptionMemberToDisplay(m: SubscriptionMember): { _id: string; fullName: string; emailAddress?: string; dOB?: string; firstName?: string; lastName?: string } {
-    const fullName = [m.firstName, m.lastName].filter(Boolean).join(' ') || 'Family Member';
-    return {
-        _id: m.patientId,
-        fullName,
-        emailAddress: m.email,
-        dOB: m.dob,
-        firstName: m.firstName,
-        lastName: m.lastName,
-    };
-}
-
 const FamilyMembers: React.FC = () => {
-    const patientData = useSelector((state: IRootState) => state.auth.patientData);
-    const patient = patientData?.data ?? patientData;
-    const patientId = patient?._id ?? patient?.patientId ?? patient?.id;
 
     const [mrnSearch, setMrnSearch] = useState('');
     const [addedMembers, setAddedMembers] = useState<FamilyMemberData[]>([]);
     const [addingId, setAddingId] = useState<string | null>(null);
-    const [subscriptionMembers, setSubscriptionMembers] = useState<SubscriptionMember[]>([]);
-    const [loadingSubscription, setLoadingSubscription] = useState(true);
-    const [maxMembers, setMaxMembers] = useState(5);
-
-    useEffect(() => {
-        if (!patientId) {
-            setLoadingSubscription(false);
-            return;
-        }
-        patientSubscriptionAPI.getSubscription(patientId)
-            .then((res) => {
-                const data = res.data?.data;
-                if (data?.members) {
-                    setSubscriptionMembers(data.members);
-                    setMaxMembers(data.plan?.numberOfMembers ?? 5);
-                }
-            })
-            .catch(() => {})
-            .finally(() => setLoadingSubscription(false));
-    }, [patientId]);
-
-    const displayMembers = useMemo(() => {
-        const fromApi = subscriptionMembers.map(mapSubscriptionMemberToDisplay);
-        const fromLocal = addedMembers.filter((m) => !fromApi.some((a) => a._id === m._id));
-        return [...fromApi, ...fromLocal];
-    }, [subscriptionMembers, addedMembers]);
+    // K3: the Stripe family-subscription source was removed with the checkout; members are the ones added here.
+    const displayMembers = useMemo(() => addedMembers, [addedMembers]);
 
     // Filter static list by MRN (partial match)
     const searchResults = useMemo(() => {
@@ -200,23 +157,16 @@ const FamilyMembers: React.FC = () => {
                         Your Family Members
                     </h2>
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                        Family members from your subscription{subscriptionMembers.length > 0 ? ` (${displayMembers.length}/${maxMembers})` : ''}.
+                        Family members you have added.
                     </p>
                 </div>
                 <div className="p-5 sm:p-6">
-                    {loadingSubscription ? (
-                        <div className="flex items-center justify-center py-12">
-                            <svg className="animate-spin h-8 w-8 text-primary" viewBox="0 0 24 24" fill="none">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                            </svg>
-                        </div>
-                    ) : displayMembers.length === 0 ? (
+                    {displayMembers.length === 0 ? (
                         <div className="text-center py-12 rounded-xl bg-primary-50/30 dark:bg-primary-950/20 border border-dashed border-primary-200 dark:border-primary-800">
                             <Users className="w-12 h-12 text-primary/50 mx-auto mb-3" />
                             <p className="text-gray-500 dark:text-gray-400 font-medium">No family members added yet</p>
                             <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
-                                {subscriptionMembers.length > 0 ? 'No additional members beyond your subscription.' : 'Use the search above to find and add family members by MRN.'}
+                                Use the search above to find and add family members by MRN.
                             </p>
                         </div>
                     ) : (

@@ -275,37 +275,6 @@ export const awsResourcesAPI = {
     }),
 };
 
-// Subscription API
-export const subscriptionAPI = {
-  createSubscription: (data: { plan: string; users: number }) =>
-    api.post('/subscription', data),
-  
-  getSubscription: () =>
-    api.get('/subscription'),
-  
-  // Tenant subscription endpoints
-  getTenantSubscription: () =>
-    api.get('/subscription/tenant'),
-  
-  getTenantSubscriptionHistory: () =>
-    api.get('/subscription/tenant/history'),
-  
-  createTenantSubscription: (data: Record<string, any>) =>
-    api.post('/subscription/tenant', data),
-  
-  activateSubscription: (subscriptionId: string, data: Record<string, any>) =>
-    api.put(`/subscription/tenant/${subscriptionId}/activate`, data),
-  
-  getSubscriptionPlans: () =>
-    api.get('/subscription/plans'),
-  
-  getTenantUsers: () =>
-    api.get('/subscription/users'),
-  
-  checkServiceAccess: () =>
-    api.get('/subscription/access'),
-};
-
 // Payment API
 export const paymentAPI = {
   createOrder: (data: Record<string, any>) =>
@@ -730,34 +699,6 @@ export const patientDataAPI = {
     }),
   getLabOrderById: (labOrderId: string) =>
     api.get(`/lab-orders/${labOrderId}`),
-};
-
-// Premium Subscription API (Stripe-based) - legacy
-export const premiumSubscriptionAPI = {
-  createCheckoutSession: (data?: Record<string, unknown>) =>
-    api.post('/premium-subscription/create-checkout-session', data || {}),
-  createPortalSession: (returnUrl?: string) =>
-    api.post('/premium-subscription/create-portal-session', { returnUrl }),
-  getPremiumStatus: () =>
-    api.get('/premium-subscription/status'),
-};
-
-// Subscription API (unified subscription data from /Patient-Portal/subscription)
-export const patientSubscriptionAPI = {
-  getSubscription: (patientId: string) =>
-    api.get('/Patient-Portal/subscription', { params: { patientId } }),
-
-  getPlans: () =>
-    api.get('/Patient-Portal/subscription/plans'),
-
-  createCheckoutSession: (data: {
-    patientId: string;
-    planId: string;
-    billingCycle: 'monthly' | 'yearly';
-    embedded?: boolean;
-    successUrl?: string;
-    cancelUrl?: string;
-  }) => api.post('/Patient-Portal/subscription/create-checkout-session', data),
 };
 
 // Notifications API

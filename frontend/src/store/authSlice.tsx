@@ -1,5 +1,4 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import type { PremiumStatus } from '../types/premium';
 import api from '../services/api';
 import { parseLoginResponse } from '../services/auth.service';
 import {
@@ -45,7 +44,6 @@ interface AuthState {
     permissions: string[] | null;
     landingRoute: string | null;
     cloudSubscriptions: CloudSubscriptions | null;
-    premiumSubscription: PremiumStatus | null;
     patientData: Record<string, any> | null;
     loading: boolean;
     /** Set when /login answers `mfa_required` — the user must submit a TOTP/backup code to finish. */
@@ -70,15 +68,6 @@ const getInitialToken = (): string | null => {
     return null;
 };
 
-const getInitialPremiumStatus = (): PremiumStatus | null => {
-    try {
-        const raw = localStorage.getItem('premiumSubscription');
-        return raw ? JSON.parse(raw) : null;
-    } catch {
-        return null;
-    }
-};
-
 const initialState: AuthState = {
     token: getInitialToken(),
     user: (() => {
@@ -89,7 +78,6 @@ const initialState: AuthState = {
     permissions: null,
     landingRoute: null,
     cloudSubscriptions: null,
-    premiumSubscription: getInitialPremiumStatus(),
     // SEC-09: no longer cached in localStorage — repopulated from the server after bootstrap/login.
     patientData: null,
     loading: false,
@@ -370,14 +358,6 @@ const authSlice = createSlice({
         setPatientData: (state, action: PayloadAction<Record<string, any> | null>) => {
             state.patientData = action.payload;
         },
-        setPremiumSubscription: (state, action: PayloadAction<PremiumStatus | null>) => {
-            state.premiumSubscription = action.payload;
-            if (action.payload) {
-                localStorage.setItem('premiumSubscription', JSON.stringify(action.payload));
-            } else {
-                localStorage.removeItem('premiumSubscription');
-            }
-        },
         logout: (state) => {
             state.token = null;
             state.user = null;
@@ -385,7 +365,6 @@ const authSlice = createSlice({
             state.permissions = null;
             state.landingRoute = null;
             state.cloudSubscriptions = null;
-            state.premiumSubscription = null;
             state.patientData = null;
             state.mfaChallenge = null;
             clearStoredTokens();
@@ -396,8 +375,7 @@ const authSlice = createSlice({
             localStorage.removeItem('role');
             localStorage.removeItem('user');
             localStorage.removeItem('patientData');
-            localStorage.removeItem('premiumSubscription');
-        },
+                    },
         updateTenantSubscriptionStatus: (state, action: PayloadAction<string>) => {
             if (state.user) {
                 state.user = {
@@ -423,7 +401,6 @@ const authSlice = createSlice({
             state.permissions = null;
             state.landingRoute = null;
             state.cloudSubscriptions = null;
-            state.premiumSubscription = null;
             state.patientData = null;
             clearStoredTokens();
             localStorage.removeItem('token');
@@ -431,8 +408,7 @@ const authSlice = createSlice({
             localStorage.removeItem('role');
             localStorage.removeItem('user');
             localStorage.removeItem('patientData');
-            localStorage.removeItem('premiumSubscription');
-        },
+                    },
     },
     extraReducers: (builder) => {
         builder
@@ -521,6 +497,6 @@ const authSlice = createSlice({
     },
 });
 
-export const { setToken, setUser, setRole, setPatientData, setPremiumSubscription, logout, updateTenantSubscriptionStatus, checkTokenExpiration } = authSlice.actions;
+export const { setToken, setUser, setRole, setPatientData, logout, updateTenantSubscriptionStatus, checkTokenExpiration } = authSlice.actions;
 export default authSlice.reducer;
 

@@ -58,8 +58,6 @@ const Notes = lazy(() => import('../pages/patient/Notes'));
 const Immunizations = lazy(() => import('../pages/patient/Immunizations'));
 const HealthTrends = lazy(() => import('../pages/patient/HealthTrends'));
 const AIAssistantPage = lazy(() => import('../pages/AIAssistantPage'));
-const SubscriptionPage = lazy(() => import('../pages/subscription/SubscriptionPage'));
-const SubscriptionSuccessPage = lazy(() => import('../pages/subscription/SubscriptionSuccessPage'));
 const DenialWorklistPage = lazy(() => import('../pages/billing/DenialWorklistPage'));
 const CDIWorklistPage = lazy(() => import('../pages/billing/CDIWorklistPage'));
 
@@ -383,16 +381,6 @@ const routes = [
     {
         path: '/app/health-trends',
         element: guard(<HealthTrends />, 'vitals.view'),
-        layout: 'default' as const,
-    },
-    {
-        path: '/app/subscription',
-        element: guard(<SubscriptionPage />, 'settings.facility'),
-        layout: 'default' as const,
-    },
-    {
-        path: '/app/subscription/success',
-        element: guard(<SubscriptionSuccessPage />, 'settings.facility'),
         layout: 'default' as const,
     },
 ];
