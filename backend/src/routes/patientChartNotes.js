@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { ApiError, conflict, created, forbidden, h, notFound, ok, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
-import { chartNoteTypesForRole, roleHas } from '../lib/permissions.js';
+import { chartNoteTypesForRole, effectivePermissions, userHas } from '../lib/permissions.js';
+import { loadOverrides } from '../lib/permissionOverrides.js';
 
 /**
  * Facesheet chart notes — free-text types + structured CPT forms (payload in structured_payload).
@@ -51,7 +52,7 @@ const correctors = requirePermission('chartnotes.error');
 
 /** A role may only author / edit / sign the note types in its lane (null = every type). */
 function assertNoteTypeAllowed(req, notesType) {
-    const allowed = chartNoteTypesForRole(req.user.role);
+    const allowed = chartNoteTypesForRole(req.user.permissions);
     if (allowed === null) return;
     if (!allowed.includes(notesType)) throw forbidden(`Your role cannot author a "${notesType}" note`);
 }
@@ -62,15 +63,15 @@ function assertNoteTypeAllowed(req, notesType) {
  * and the type must be in their lane.
  */
 function assertCanSign(req, { notes_type: notesType, assigned_provider_id: assignedProviderId }) {
-    if (!roleHas(req.user.role, 'chartnotes.sign')) throw forbidden('You do not have permission to sign this note');
-    if (roleHas(req.user.role, 'notes.physician.sign')) return;
+    if (!userHas(req.user, 'chartnotes.sign')) throw forbidden('You do not have permission to sign this note');
+    if (userHas(req.user, 'notes.physician.sign')) return;
     assertNoteTypeAllowed(req, notesType);
     if (!assignedProviderId || assignedProviderId !== req.user.id) throw forbidden('Only the assigned provider can sign this note');
 }
 
 /** Draft edits: the author, the assigned provider, or a physician. */
 function assertCanEdit(req, note) {
-    if (roleHas(req.user.role, 'notes.physician.write')) return;
+    if (userHas(req.user, 'notes.physician.write')) return;
     if (note.created_by === req.user.id || note.assigned_provider_id === req.user.id) return;
     throw forbidden('Only the note author, its assigned provider or a physician can edit this draft');
 }
@@ -136,7 +137,7 @@ const NOTE_SELECT = `
  * every read and to loadNote, so a restricted role cannot reach a draft by id either.
  */
 function unsignedVisibilitySql(req, params) {
-    if (roleHas(req.user.role, 'notes.unsigned.view')) return '';
+    if (userHas(req.user, 'notes.unsigned.view')) return '';
     params.push(req.user.id);
     const me = `$${params.length}`;
     return ` AND (n.provider_signed <> '' OR n.created_by = ${me} OR n.assigned_provider_id = ${me})`;
@@ -174,7 +175,8 @@ async function resolveAssignedProvider(req, assignedProviderId, assignedProvider
         )
     ).rows[0];
     if (!u) throw notFound('Assigned provider not found');
-    if (!roleHas(u.role, 'chartnotes.sign')) throw new ApiError(400, 'Assigned provider must be a clinician who can sign chart notes');
+    // The assignee's effective set (registry + this tenant's Phase D overrides), not the bare registry.
+    if (!effectivePermissions(u.role, await loadOverrides(req.user.tenantId)).includes('chartnotes.sign')) throw new ApiError(400, 'Assigned provider must be a clinician who can sign chart notes');
     const name =
         (assignedProviderName && String(assignedProviderName).trim()) ||
         `${u.first_name || ''} ${u.last_name || ''}`.trim() ||

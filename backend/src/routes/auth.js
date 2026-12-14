@@ -8,7 +8,8 @@ import { config, isProd, devTokensAllowed } from '../config.js';
 import { query, withTx } from '../db/pool.js';
 import { ApiError, badRequest, conflict, forbidden, h, notFound, ok, parse, created } from '../lib/http.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
-import { ROLES as PERMISSION_ROLES, ROLE_LABELS, ROLE_DEPARTMENTS, permissionsForRole, landingRouteForRole } from '../lib/permissions.js';
+import { ROLES as PERMISSION_ROLES, ROLE_LABELS, ROLE_DEPARTMENTS, effectivePermissions, landingRouteForRole } from '../lib/permissions.js';
+import { loadOverrides } from '../lib/permissionOverrides.js';
 import { isValidNpi } from '../lib/npi.js';
 import { recordAuditEvent } from '../lib/audit.js';
 import { sendEmail } from '../lib/email.js';
@@ -71,7 +72,13 @@ function ttlMs(ttl) {
     return Number(m[1]) * { s: 1e3, m: 6e4, h: 36e5, d: 864e5 }[m[2]];
 }
 
-function publicUser(u, tenant) {
+/**
+ * The staff account as every auth/profile/user-admin response returns it. `overrides` is the
+ * tenant's Phase D permission delta (lib/permissionOverrides.js) so `permissions[]` is the EFFECTIVE
+ * set, the same one requireAuth gates on — callers use `publicUserAsync` unless they already hold
+ * the loaded overrides (the list endpoint loads them once for every row).
+ */
+function publicUser(u, tenant, overrides = []) {
     return {
         id: u.id,
         _id: u.id,
@@ -86,7 +93,7 @@ function publicUser(u, tenant) {
         departmentId: u.department_id ?? null,
         // RBAC Phase A (A4): the effective permission set and landing route ride on every profile /
         // login payload so the frontend never re-derives the role map at runtime.
-        permissions: permissionsForRole(u.role),
+        permissions: effectivePermissions(u.role, overrides),
         landingRoute: landingRouteForRole(u.role),
         npi: u.npi ?? '',
         deaNumber: u.dea_number ?? '',
@@ -98,6 +105,7 @@ function publicUser(u, tenant) {
         tenantId: u.tenant_id,
     };
 }
+const publicUserAsync = async (u, tenant) => publicUser(u, tenant, await loadOverrides(u.tenant_id));
 
 function signAccess(u) {
     return jwt.sign(
@@ -222,7 +230,7 @@ publicAuthRouter.post(
             action: 'login',
             resource: 'auth',
         });
-        res.json({ status: 'success', token: tokens.token, role: u.role, user: publicUser(u) });
+        res.json({ status: 'success', token: tokens.token, role: u.role, user: await publicUserAsync(u) });
     }),
 );
 
@@ -282,7 +290,7 @@ publicAuthRouter.post(
             resource: 'auth',
             details: { mfa: true, usedBackupCode },
         });
-        res.json({ status: 'success', token: tokens.token, role: u.role, user: publicUser(u) });
+        res.json({ status: 'success', token: tokens.token, role: u.role, user: await publicUserAsync(u) });
     }),
 );
 
@@ -434,7 +442,7 @@ publicAuthRouter.post(
         const full = await loadUser('u.id = $1', [u.id]);
         const tokens = await issueTokens({ query }, full);
         setRefreshCookie(res, tokens.refreshToken);
-        res.status(201).json({ status: 'success', token: tokens.token, role: full.role, user: publicUser(full) });
+        res.status(201).json({ status: 'success', token: tokens.token, role: full.role, user: await publicUserAsync(full) });
     }),
 );
 
@@ -545,7 +553,7 @@ authRouter.post(
 const meHandler = h(async (req, res) => {
     const u = await loadUser('u.id = $1', [req.user.id]);
     if (!u) throw notFound('User not found');
-    ok(res, publicUser(u));
+    ok(res, await publicUserAsync(u));
 });
 // Both paths return the signed-in user with `permissions[]` and `landingRoute` (plan §3.4).
 authRouter.get('/auth/profile', meHandler);
@@ -571,7 +579,7 @@ authRouter.put(
                     preferences = COALESCE($3::jsonb, preferences), updated_at = now() WHERE id = $4`,
             [b.firstName ?? null, b.lastName ?? null, b.preferences ? JSON.stringify(b.preferences) : null, req.user.id],
         );
-        ok(res, publicUser(await loadUser('u.id = $1', [req.user.id])));
+        ok(res, await publicUserAsync(await loadUser('u.id = $1', [req.user.id])));
     }),
 );
 
@@ -655,7 +663,8 @@ const listUsers = h(async (req, res) => {
          WHERE u.tenant_id = $1 ORDER BY u.created_at`,
         [req.user.tenantId],
     );
-    ok(res, r.rows.map((u) => publicUser(u)));
+    const overrides = await loadOverrides(req.user.tenantId);
+    ok(res, r.rows.map((u) => publicUser(u, undefined, overrides)));
 });
 // RBAC Phase A: user administration is settings.users (admin).
 const userAdmins = requirePermission('settings.users');
@@ -707,7 +716,7 @@ authRouter.post(
             resourceId: u.id,
             details: { email: u.email, role: u.role },
         });
-        created(res, publicUser(u));
+        created(res, await publicUserAsync(u));
     }),
 );
 
@@ -770,7 +779,7 @@ const updateUser = h(async (req, res) => {
             deactivated: b.isActive === false,
         },
     });
-    ok(res, publicUser(r.rows[0]));
+    ok(res, await publicUserAsync(r.rows[0]));
 });
 authRouter.put('/auth/users/:id', userAdmins, updateUser);
 authRouter.put('/tenant/users/:id', userAdmins, updateUser);

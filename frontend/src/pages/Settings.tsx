@@ -6,6 +6,7 @@ import { SettingsSidebar } from '../modules/settings/components/SettingsSidebar'
 import { SettingsBreadcrumb } from '../modules/settings/components/SettingsBreadcrumb';
 import { FacilityManagementCard } from '../modules/settings/components/FacilityManagementCard';
 import { UsersRolesCard } from '../modules/settings/components/UsersRolesCard';
+import { RolesPermissionsCard } from '../modules/settings/components/RolesPermissionsCard';
 import { PracticeInformationCard } from '../modules/settings/components/PracticeInformationCard';
 import { PharmaciesCard } from '../modules/settings/components/PharmaciesCard';
 import { CareNotificationsCard } from '../modules/settings/components/CareNotificationsCard';
@@ -45,6 +46,7 @@ const Settings: React.FC = () => {
 
                     {canOpenActive && activeId === 'facility' ? <FacilityManagementCard /> : null}
                     {canOpenActive && activeId === 'users' ? <UsersRolesCard /> : null}
+                    {canOpenActive && activeId === 'roles' ? <RolesPermissionsCard /> : null}
                     {canOpenActive && activeId === 'practice' ? <PracticeInformationCard /> : null}
                     {canOpenActive && activeId === 'pharmacies' ? <PharmaciesCard /> : null}
                     {canOpenActive && activeId === 'careNotifications' ? <CareNotificationsCard /> : null}

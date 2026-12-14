@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
-import { BellRing, Building2, ClipboardList, Pill, ShieldAlert, AppWindow, ScrollText, KeyRound, UsersRound } from 'lucide-react';
+import { BellRing, Building2, ClipboardList, Pill, ShieldAlert, ShieldCheck, AppWindow, ScrollText, KeyRound, UsersRound } from 'lucide-react';
 
-export type SettingsNavId = 'facility' | 'users' | 'practice' | 'pharmacies' | 'careNotifications' | 'clinicalAlerts' | 'connectedApps' | 'auditTrail' | 'security';
+export type SettingsNavId = 'facility' | 'users' | 'roles' | 'practice' | 'pharmacies' | 'careNotifications' | 'clinicalAlerts' | 'connectedApps' | 'auditTrail' | 'security';
 
 export interface SettingsNavItem {
     id: SettingsNavId;
@@ -31,6 +31,14 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
         icon: UsersRound,
         sectionId: 'settings-users',
         permission: 'settings.users',
+    },
+    {
+        id: 'roles',
+        label: 'Roles & Permissions',
+        description: 'Per-hospital overrides on what each role may do',
+        icon: ShieldCheck,
+        sectionId: 'settings-roles',
+        permission: 'settings.roles',
     },
     {
         id: 'practice',

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { ApiError, badRequest, conflict, h, notFound, ok, created, parse, row } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
-import { roleHas, orderTypeScopeForRole } from '../lib/permissions.js';
+import { orderTypeScopeForRole, userHas } from '../lib/permissions.js';
 import { checkInteractions, recordCdsAlerts } from '../lib/cds/check.js';
 import { requiresOverride } from '../lib/cds/policy.js';
 import { cdsOverrideSchema } from '../lib/cds/schemas.js';
@@ -307,7 +307,7 @@ ordersRouter.post('/api/orders', writers, h(async (req, res) => {
 
     // Radiology stays physician-only, same as /api/Radiology/order — the router-level gate above
     // is the union of what all order types allow, so this rule applies only here.
-    if (b.orderType === 'radiology' && !roleHas(req.user.role, 'orders.radiology.place')) {
+    if (b.orderType === 'radiology' && !userHas(req.user, 'orders.radiology.place')) {
         throw new ApiError(403, 'You do not have permission to perform this action');
     }
 
@@ -356,7 +356,7 @@ async function hydrateDetails(req, ledgerRows) {
 // orders, radiology techs imaging orders, pharmacists medication orders — applied in SQL, not by the
 // client. `null` means unrestricted (every role that can place orders, admin, quality).
 const scopeSql = (req, params, column = 'order_type') => {
-    const scope = orderTypeScopeForRole(req.user.role);
+    const scope = orderTypeScopeForRole(req.user.permissions);
     if (!scope) return '';
     params.push(scope);
     return ` AND ${column} = ANY($${params.length}::text[])`;
@@ -641,7 +641,7 @@ ordersRouter.post('/api/order-sets/:id/place', writers, h(async (req, res) => {
         const results = [];
         for (const item of items) {
             const orderBodyForItem = { ...row(item).detail, orderType: item.order_type, patientId: b.patientId, encounterId: b.encounterId };
-            if (item.order_type === 'radiology' && !roleHas(req.user.role, 'orders.radiology.place')) {
+            if (item.order_type === 'radiology' && !userHas(req.user, 'orders.radiology.place')) {
                 throw new ApiError(403, 'Only a physician can place the radiology order in this set');
             }
             const { refTable, detail, cdsAlerts, cdsOverrideReason } = await insertOrderDetail(db, req, orderBodyForItem);
@@ -805,7 +805,7 @@ ordersRouter.get('/api/inpatient/orders', readers, h(async (req, res) => {
     if (q.dateFrom) add('o.ordered_at >= ?::date', q.dateFrom);
     if (q.dateTo) add(`o.ordered_at < (?::date + 1)`, q.dateTo);
     // Department scoping (plan §3.4) is applied on top of whatever type filter the client asked for.
-    const roleScope = orderTypeScopeForRole(req.user.role);
+    const roleScope = orderTypeScopeForRole(req.user.permissions);
     if (roleScope) add('o.order_type = ANY(?::text[])', roleScope);
 
     // BUG-09: status/priority now filter in SQL too, so a unit with >2000 orders in the lookback

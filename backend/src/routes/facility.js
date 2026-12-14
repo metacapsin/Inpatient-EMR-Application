@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
-import { roleHas } from '../lib/permissions.js';
+import { userHas } from '../lib/permissions.js';
 import { enqueueEvs, iso, sweepExpiredReservations } from '../lib/bedManagement.js';
 import { recordAuditEvent } from '../lib/audit.js';
 
@@ -244,7 +244,7 @@ facilityRouter.get('/Beds/getLiveBedBoard', h(async (req, res) => {
     });
     // RBAC Phase A (matrix §5: housekeeping sees the bed board "status only"): a caller without
     // patients.view gets occupancy, isolation and cleaning state but no patient identity.
-    const scoped = roleHas(req.user.role, 'patients.view')
+    const scoped = userHas(req.user, 'patients.view')
         ? all
         : all.map((x) => ({
               ...x,

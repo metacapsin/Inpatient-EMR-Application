@@ -2,7 +2,8 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { ApiError } from '../lib/http.js';
-import { permissionsForRole, roleHas } from '../lib/permissions.js';
+import { effectivePermissions, userHas } from '../lib/permissions.js';
+import { loadOverrides } from '../lib/permissionOverrides.js';
 
 /**
  * Verifies the Bearer access token, sets req.user = { id, tenantId, role, name, email }, and loads
@@ -41,32 +42,36 @@ export async function requireAuth(req, _res, next) {
         return next(new ApiError(403, "This organization's account is suspended. Contact your administrator.", undefined, 'TENANT_SUSPENDED'));
     req.user.role = row.role;
     // RBAC Phase A: the effective permission set rides on the request so route gates and audit code
-    // never re-derive it. Pure function of the (freshly reloaded) role — see lib/permissions.js.
-    req.user.permissions = permissionsForRole(row.role);
+    // never re-derive it. Phase D: registry defaults for the (freshly reloaded) role plus the tenant's
+    // overrides — a cached per-tenant load (lib/permissionOverrides.js), invalidated on every override
+    // write, so an administrator's change applies on the next request without a re-login.
+    req.user.permissions = effectivePermissions(row.role, await loadOverrides(req.user.tenantId));
     req.tenant = { status: row.tenant_status, enabledModules: row.enabled_modules ?? [] };
     next();
 }
 
 /**
  * Permission gate (RBAC Phase A): requirePermission('labs.result.view') or, when any of several keys
- * suffices, requirePermission('billing.cdi', 'billing.view'). Passes if the caller's role holds at
- * least one of the listed keys in lib/permissions.js. There is deliberately NO admin bypass here —
- * an administrator's reach (every *.view, all settings, non-clinical writes) comes from the map, and
- * so does the SEC-17 exclusion of admin from clinical attestations. Calling it with no keys is a
- * programming error and fails closed.
+ * suffices, requirePermission('billing.cdi', 'billing.view'). Passes if the caller's EFFECTIVE set
+ * (`req.user.permissions`, computed in requireAuth from the registry plus the tenant's Phase D
+ * overrides) holds at least one of the listed keys. There is deliberately NO admin bypass here — an
+ * administrator's reach (every *.view, all settings, non-clinical writes) comes from the map, and so
+ * does the SEC-17 exclusion of admin from clinical attestations, which no override can lift. Calling
+ * it with no keys is a programming error and fails closed. The denied keys ride on the error's
+ * `details` so the audit row for the 403 can name the permission (Phase D4).
  */
 export const requirePermission =
     (...keys) =>
     (req, _res, next) => {
         const role = req.user?.role;
-        if (keys.length > 0 && keys.some((k) => roleHas(role, k))) return next();
+        if (keys.length > 0 && keys.some((k) => userHas(req.user, k))) return next();
         next(
             new ApiError(
                 403,
                 role === 'admin'
                     ? 'This action requires a clinical role — an administrator account cannot perform it.'
                     : 'You do not have permission to perform this action',
-                undefined,
+                { permission: keys[0] ?? null, permissions: keys },
                 'PERMISSION_DENIED',
             ),
         );

@@ -85,6 +85,12 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    // RBAC Phase D: a permission the server now refuses may have been revoked mid-session. Tell the
+    // shell to re-read the profile so the UI stops offering the control (App.tsx listens).
+    if (error.response?.status === 403 && code === 'PERMISSION_DENIED' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('emr:permissions-stale'));
+    }
+
     if (error.response?.status === 401 && originalRequest) {
       if (shouldBypassRefreshForUrl(reqUrl)) {
         return Promise.reject(error);

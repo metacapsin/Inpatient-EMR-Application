@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { conflict, created, h, notFound, ok, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
-import { ROLES, roleHas } from '../lib/permissions.js';
+import { ROLES, effectivePermissions, userHas } from '../lib/permissions.js';
+import { loadOverrides } from '../lib/permissionOverrides.js';
 import { enqueueEvs, iso, lockBed } from '../lib/bedManagement.js';
 
 export const evsRouter = Router();
@@ -43,7 +44,7 @@ const queueOut = (x, req) => ({
     roomBedLabel: `${x.room_number}-${x.bed_label}`,
     wardId: x.ward_id,
     wardName: x.ward_name,
-    dischargedPatientName: req && !roleHas(req.user.role, 'patients.view') ? undefined : x.discharged_patient_name?.trim() || undefined,
+    dischargedPatientName: req && !userHas(req.user, 'patients.view') ? undefined : x.discharged_patient_name?.trim() || undefined,
     dischargeTime: iso(x.discharged_at) ?? iso(x.created_at),
     evsStatus: x.status,
     assignedHousekeeperId: x.assigned_to ?? undefined,
@@ -130,8 +131,11 @@ evsRouter.get('/api/evs/beds', h(async (req, res) => {
 // that holds evs.queue.work (today: housekeeping / `evs`). Derived from the registry so adding a role
 // there is enough. Before Phase A this listed registration clerks and nurses, since there was no
 // housekeeping role at all.
-const HOUSEKEEPER_ROLES = ROLES.filter((r) => r !== 'admin' && roleHas(r, 'evs.queue.work'));
+// Phase D: computed per request against the tenant's overrides (a hospital may let another role
+// work the queue), not once at module load.
+const housekeeperRoles = (overrides) => ROLES.filter((r) => r !== 'admin' && effectivePermissions(r, overrides).includes('evs.queue.work'));
 evsRouter.get('/api/evs/housekeepers', h(async (req, res) => {
+    const HOUSEKEEPER_ROLES = housekeeperRoles(await loadOverrides(req.user.tenantId));
     const r = await query(
         `SELECT id, first_name, last_name, email, role FROM users WHERE tenant_id = $1 AND is_active AND role = ANY($2::text[]) ORDER BY role DESC, first_name, last_name`,
         [req.user.tenantId, HOUSEKEEPER_ROLES],

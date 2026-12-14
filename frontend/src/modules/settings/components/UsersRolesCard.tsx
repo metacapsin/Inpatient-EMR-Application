@@ -13,7 +13,10 @@ import {
     settingsSecondaryCardClass,
     settingsSectionLabelClass,
 } from '../../../styles/settingsPageClasses';
+import { Link } from 'react-router-dom';
 import { ROLES, ROLE_DEPARTMENTS, ROLE_LABELS, ROLE_PERMISSIONS, type Role } from '../../../auth/permissions';
+import { usePermissions } from '../../../auth/usePermissions';
+import { listRolePermissions } from '../../../services/rolePermissions.service';
 import {
     createDepartment,
     createStaffUser,
@@ -104,8 +107,7 @@ function initials(u: StaffUser): string {
 }
 
 /** Compact, human description of what a role can do — derived from the permission map, not hand-written. */
-function summarisePermissions(role: Role): { group: string; actions: string[] }[] {
-    const keys = ROLE_PERMISSIONS[role];
+function summarisePermissions(keys: readonly string[]): { group: string; actions: string[] }[] {
     const groups = new Map<string, Set<string>>();
     for (const k of keys) {
         const [mod, ...rest] = k.split('.');
@@ -116,7 +118,7 @@ function summarisePermissions(role: Role): { group: string; actions: string[] }[
     return [...groups.entries()].map(([group, actions]) => ({ group, actions: [...actions].sort() }));
 }
 
-const MODULE_LABELS: Record<string, string> = {
+export const MODULE_LABELS: Record<string, string> = {
     patients: 'Patients',
     adt: 'Admissions, transfers & discharges',
     beds: 'Beds',
@@ -169,6 +171,18 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
 
     const [newDept, setNewDept] = useState<{ open: boolean; name: string; type: string }>({ open: false, name: '', type: 'nursing' });
     const [referenceRole, setReferenceRole] = useState<Role>('nurse');
+    // Phase D: the role reference shows this hospital's EFFECTIVE set (registry + overrides) when the
+    // caller may read it; otherwise the static registry map.
+    const { can } = usePermissions();
+    const canReadOverrides = can('settings.roles');
+    const [effective, setEffective] = useState<Record<string, readonly string[]> | null>(null);
+    useEffect(() => {
+        if (!canReadOverrides) return;
+        void listRolePermissions().then((r) => {
+            if (r.ok) setEffective(Object.fromEntries(r.data.roles.map((v) => [v.role, v.effective])));
+        });
+    }, [canReadOverrides]);
+    const permissionsOf = (r: Role): readonly string[] => effective?.[r] ?? ROLE_PERMISSIONS[r];
 
     const load = async () => {
         setLoading(true);
@@ -298,7 +312,7 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
     };
 
     const showPrescriber = PRESCRIBER_ROLES.includes(form.role);
-    const reference = useMemo(() => summarisePermissions(referenceRole), [referenceRole]);
+    const reference = useMemo(() => summarisePermissions(permissionsOf(referenceRole)), [referenceRole, effective]); // eslint-disable-line react-hooks/exhaustive-deps
 
     return (
         <section ref={ref} id="settings-users" className={settingsSecondaryCardClass} aria-labelledby="users-roles-heading">
@@ -416,7 +430,7 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                             <p className="text-[11.5px] text-emr-muted dark:text-gray-400">
                                 <ShieldCheck className="mr-1 inline h-3.5 w-3.5 align-text-bottom" aria-hidden />
-                                {ROLE_LABELS[form.role]} · {DEPARTMENT_LABELS[ROLE_DEPARTMENTS[form.role]]} · {ROLE_PERMISSIONS[form.role].length} permissions
+                                {ROLE_LABELS[form.role]} · {DEPARTMENT_LABELS[ROLE_DEPARTMENTS[form.role]]} · {permissionsOf(form.role).length} permissions
                                 {form.role === 'admin' ? ' · cannot sign, administer, dispense or acknowledge clinically' : ''}
                             </p>
                             <div className="flex gap-1.5">
@@ -511,7 +525,14 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emr-border/70 px-3 py-2.5 dark:border-white/10">
                         <div>
                             <p className={settingsSectionLabelClass}>Role reference</p>
-                            <p className="text-[12px] text-emr-muted dark:text-gray-400">What each department role can see and do. Per-hospital overrides arrive in a later phase.</p>
+                            <p className="text-[12px] text-emr-muted dark:text-gray-400">
+                                What each department role can see and do at this hospital.
+                                {canReadOverrides ? (
+                                    <>
+                                        {' '}Adjust it under <Link to="/app/settings?tab=roles" className="font-semibold text-primary hover:underline">Roles &amp; Permissions</Link>.
+                                    </>
+                                ) : null}
+                            </p>
                         </div>
                         <select className={`${INPUT} w-auto`} value={referenceRole} onChange={(e) => setReferenceRole(e.target.value as Role)} aria-label="Role to describe">
                             {ROLES.map((r) => (

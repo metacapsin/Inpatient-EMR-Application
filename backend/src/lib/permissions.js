@@ -15,6 +15,11 @@
  *
  * The frontend copy (`frontend/src/auth/permissions.ts`) is GENERATED from this file by
  * `scripts/sync-permissions.mjs`. Edit here, then run `npm run sync:permissions` at the repo root.
+ *
+ * RBAC Phase D: a hospital may add or remove single keys per role (`role_permission_overrides`,
+ * lib/permissionOverrides.js). `ROLE_PERMISSIONS` stays the default; `effectivePermissions()` applies
+ * the tenant's delta and `requireAuth` puts the result on `req.user.permissions`. Route code should
+ * read that set (`userHas(req.user, key)`), not `roleHas(req.user.role, key)`, so overrides apply.
  */
 
 export const ROLES = Object.freeze([
@@ -323,16 +328,63 @@ export function isRole(role) {
     return ROLES.includes(role);
 }
 
+/** Registry default: does the role hold the key before any per-tenant override? */
 export function roleHas(role, key) {
     const set = ROLE_PERMISSIONS[role];
     return Boolean(set && set.has(key));
 }
 
-/** Sorted array of the role's permission keys (empty for an unknown role). */
+/** Sorted array of the role's registry-default permission keys (empty for an unknown role). */
 export function permissionsForRole(role) {
     const set = ROLE_PERMISSIONS[role];
     return set ? [...set].sort() : [];
 }
+
+// ---------------------------------------------------------------- per-tenant overrides (Phase D)
+
+/**
+ * May a hospital override this (role, key)? False when the key is not in the registry, and false
+ * for `admin` on any SEC-17 clinical attestation key: a hospital can stop nurses placing verbal
+ * orders or let registration view vitals, but it can never let an administrator sign a note. The
+ * same rule guards both directions for admin (a revoke of a key admin never holds is meaningless,
+ * and allowing the row would let a later "grant" slip through an edit path).
+ */
+export function isOverridable(role, key) {
+    if (!isRole(role) || !PERMISSIONS.includes(key)) return false;
+    if (role === 'admin' && ADMIN_EXCLUDED_CLINICAL_KEYS.includes(key)) return false;
+    return true;
+}
+
+/**
+ * Effective permission set for a role under a tenant's overrides: registry ∪ grants − revokes.
+ * Pure. `overrides` is the tenant's full list (every role) as loaded by lib/permissionOverrides.js;
+ * rows for other roles and rows that fail `isOverridable` are ignored, so a stale or hand-edited
+ * row can never widen admin into a clinical attestation.
+ */
+export function effectivePermissions(role, overrides = []) {
+    const set = new Set(permissionsForRole(role));
+    for (const o of overrides) {
+        if (o.role !== role || !isOverridable(role, o.permission)) continue;
+        if (o.effect === 'grant') set.add(o.permission);
+        else if (o.effect === 'revoke') set.delete(o.permission);
+    }
+    return [...set].sort();
+}
+
+/**
+ * Does this request's user hold the key? Reads the effective set `requireAuth` computed for the
+ * request (registry + the tenant's overrides) and falls back to the registry when a caller passes a
+ * bare `{ role }` (tests, background jobs).
+ */
+export function userHas(user, key) {
+    if (!user) return false;
+    if (Array.isArray(user.permissions)) return user.permissions.includes(key);
+    return roleHas(user.role, key);
+}
+
+/** Accepts either a role string (registry defaults) or an effective permission array. */
+const hasFor = (roleOrPermissions) =>
+    Array.isArray(roleOrPermissions) ? (k) => roleOrPermissions.includes(k) : (k) => roleHas(roleOrPermissions, k);
 
 export function landingRouteForRole(role) {
     return ROLE_HOME[role] ?? '/app/dashboard';
@@ -344,13 +396,14 @@ export function landingRouteForRole(role) {
  * restriction. A role that can place orders sees everything; otherwise its worklist keys decide:
  * lab techs see lab orders, radiology techs imaging orders, pharmacists medication orders.
  */
-export function orderTypeScopeForRole(role) {
+export function orderTypeScopeForRole(roleOrPermissions) {
+    const has = hasFor(roleOrPermissions);
     // Ordering roles and cross-department readers (admin holds every worklist key) are unrestricted.
-    if (roleHas(role, 'orders.place') || (roleHas(role, 'labs.worklist') && roleHas(role, 'imaging.worklist'))) return null;
+    if (has('orders.place') || (has('labs.worklist') && has('imaging.worklist'))) return null;
     const scope = [];
-    if (roleHas(role, 'labs.worklist')) scope.push('lab');
-    if (roleHas(role, 'imaging.worklist')) scope.push('radiology');
-    if (roleHas(role, 'meds.verify')) scope.push('medication', 'prn_stat');
+    if (has('labs.worklist')) scope.push('lab');
+    if (has('imaging.worklist')) scope.push('radiology');
+    if (has('meds.verify')) scope.push('medication', 'prn_stat');
     return scope.length ? scope : null;
 }
 
@@ -359,9 +412,10 @@ export function orderTypeScopeForRole(role) {
  * only view documents — none of upload / request / release / delete — sees billing-category
  * documents only; everyone else with documents.view sees the whole folder.
  */
-export function documentScopeForRole(role) {
-    if (!roleHas(role, 'documents.view')) return 'none';
-    const full = ['documents.upload', 'documents.request', 'documents.release', 'documents.delete'].some((k) => roleHas(role, k));
+export function documentScopeForRole(roleOrPermissions) {
+    const has = hasFor(roleOrPermissions);
+    if (!has('documents.view')) return 'none';
+    const full = ['documents.upload', 'documents.request', 'documents.release', 'documents.delete'].some(has);
     return full ? 'all' : 'billing';
 }
 
@@ -386,9 +440,10 @@ export const CHART_NOTE_TYPES_NURSING = Object.freeze([
 ]);
 export const CHART_NOTE_TYPES_CLERICAL = Object.freeze(['Office Form', 'Work Note', 'Phone Note']);
 
-export function chartNoteTypesForRole(role) {
-    if (!roleHas(role, 'chartnotes.write')) return [];
-    if (roleHas(role, 'notes.physician.write')) return null;
-    if (roleHas(role, 'notes.nursing.write')) return CHART_NOTE_TYPES_NURSING;
+export function chartNoteTypesForRole(roleOrPermissions) {
+    const has = hasFor(roleOrPermissions);
+    if (!has('chartnotes.write')) return [];
+    if (has('notes.physician.write')) return null;
+    if (has('notes.nursing.write')) return CHART_NOTE_TYPES_NURSING;
     return CHART_NOTE_TYPES_CLERICAL;
 }

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, forbidden, h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
-import { roleHas } from '../lib/permissions.js';
+import { userHas } from '../lib/permissions.js';
 import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
 import { notify } from '../lib/notifications.js';
 import { insertPatientDocument, sendPatientDocument } from '../lib/documentUpload.js';
@@ -242,7 +242,7 @@ labsRouter.post('/lab-orders/:id/results', resulters, h(async (req, res) => {
     // Phase C §2: a caller without `labs.result.verify` (a technician) can never post a result
     // straight to 'final' — it lands 'preliminary' regardless of what the body asked for. A caller
     // who holds `labs.result.verify` (physician, i.e. pathologist) may post directly as final.
-    const canVerify = roleHas(req.user.role, 'labs.result.verify');
+    const canVerify = userHas(req.user, 'labs.result.verify');
     const out = await withTx(async (db) => {
         const o = await loadOrder(db, req, req.params.id);
         if (['Resulted', 'Cancelled'].includes(o.order_status)) throw conflict(`Results cannot be added to a '${o.order_status}' order`);
@@ -277,7 +277,7 @@ labsRouter.get('/lab-orders/:id/results', readers, h(async (req, res) => {
 // unverified work (same lane as the technician's Lab Orders tab, which reads the per-order endpoint
 // above and is deliberately unfiltered).
 labsRouter.get('/lab-results/by-patient/:patientId', readers, h(async (req, res) => {
-    const canSeePreliminary = roleHas(req.user.role, 'labs.result.enter') || roleHas(req.user.role, 'labs.result.verify');
+    const canSeePreliminary = userHas(req.user, 'labs.result.enter') || userHas(req.user, 'labs.result.verify');
     const statusFilter = canSeePreliminary ? '' : ` AND lr.status IN ('final','corrected')`;
     const r = await query(`${RESULT_SELECT} JOIN lab_orders lo ON lo.id = lr.lab_order_id WHERE lr.tenant_id = $1 AND lr.patient_id = $2${statusFilter} ORDER BY lr.resulted_at DESC, lr.test_name LIMIT 500`, [req.user.tenantId, req.params.patientId]);
     ok(res, r.rows.map(labResultOut));

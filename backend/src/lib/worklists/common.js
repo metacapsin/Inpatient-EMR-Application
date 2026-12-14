@@ -6,7 +6,7 @@
  * bed labels and "age of request" consistent across portals and respect `patients.view` (a role
  * without it — housekeeping — gets status-only rows, the same rule as the EVS queue and bed board).
  */
-import { roleHas } from '../permissions.js';
+import { userHas } from '../permissions.js';
 
 export const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? null);
 
@@ -35,7 +35,7 @@ export function bedLabel(row) {
  * mirroring GET /Beds/getLiveBedBoard and the EVS queue; everyone else gets name, MRN and ids.
  */
 export function patientDisplay(req, row) {
-    const canSee = roleHas(req.user.role, 'patients.view');
+    const canSee = userHas(req.user, 'patients.view');
     const name = [row.first_name, row.last_name].filter(Boolean).join(' ').trim() || row.patient_name || null;
     return {
         patientId: canSee ? row.patient_id ?? null : null,

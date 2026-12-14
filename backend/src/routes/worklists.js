@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { h, ok as okHttp, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
-import { roleHas } from '../lib/permissions.js';
+import { userHas } from '../lib/permissions.js';
 import { currentShift } from '../lib/criticalNotify.js';
 import { REQUIRED_DISCHARGE_CONSENTS } from './consent.js';
 import { LOCATION_COLUMNS, PRIORITY_ORDER, activeLocationJoin, ageMinutes, encounterLocationJoin, iso, patientDisplay, tile } from '../lib/worklists/common.js';
@@ -43,7 +43,7 @@ export const PORTALS = Object.freeze([
 ]);
 
 worklistsRouter.get('/api/worklists', h(async (req, res) => {
-    ok(res, PORTALS.filter((p) => roleHas(req.user.role, p.permission)).map(({ key, label, route }) => ({ key, label, route })));
+    ok(res, PORTALS.filter((p) => userHas(req.user, p.permission)).map(({ key, label, route }) => ({ key, label, route })));
 }));
 
 // Shared helpers for the endpoints below -----------------------------------------------------------
@@ -1082,7 +1082,7 @@ worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.reg
                 id: x.id, kind: 'appointment',
                 ...patientDisplay(req, { ...x, room_number: null }),
                 location: x.location_name ? `${x.location_name}${x.room_number ? ` · ${x.room_number}` : ''}` : x.room_number ?? null,
-                phone: roleHas(req.user.role, 'patients.view') ? x.mobile_phone ?? null : null,
+                phone: userHas(req.user, 'patients.view') ? x.mobile_phone ?? null : null,
                 startTime: x.start_time ? String(x.start_time).slice(0, 5) : null, duration: x.duration, status: x.status,
                 visitMode: x.visit_mode ?? null, reason: x.visit_reason_name ?? x.visit_reason_msg ?? null, providerName: x.provider_name ?? null,
                 // positive = minutes since the slot started (late / in progress), negative = minutes until it starts
@@ -1102,7 +1102,7 @@ worklistsRouter.get('/api/worklists/front-desk', requirePermission('patients.reg
         );
         rows = r.rows.map((x) => ({
             id: x.patient_id, kind: 'eligibility', ...patientDisplay(req, x),
-            payer: x.company_name ?? null, memberId: roleHas(req.user.role, 'billing.insurance') ? x.member_id ?? null : null, planType: x.plan_type ?? null, rank: x.rank ?? null,
+            payer: x.company_name ?? null, memberId: userHas(req.user, 'billing.insurance') ? x.member_id ?? null : null, planType: x.plan_type ?? null, rank: x.rank ?? null,
             lastCheckedAt: iso(x.last_checked_at), appointmentTime: x.appt_time ? String(x.appt_time).slice(0, 5) : null,
             ageMinutes: ageMinutes(x.last_checked_at),
         }));

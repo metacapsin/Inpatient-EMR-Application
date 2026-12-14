@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { query, withTx } from '../db/pool.js';
 import { conflict, h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
-import { roleHas } from '../lib/permissions.js';
+import { userHas } from '../lib/permissions.js';
 import { notify } from '../lib/notifications.js';
 import { insertPatientDocument } from '../lib/documentUpload.js';
 
@@ -87,7 +87,7 @@ recordRequestsRouter.get('/api/record-requests', requesters, h(async (req, res) 
     const q = parse(z.object({ status: z.enum(['open', 'in_progress', 'fulfilled', 'rejected']).optional(), patientId: z.string().optional() }), req.query);
     const params = [req.user.tenantId];
     const where = ['rr.tenant_id = $1'];
-    if (!roleHas(req.user.role, 'documents.upload')) {
+    if (!userHas(req.user, 'documents.upload')) {
         params.push(req.user.id);
         where.push(`rr.requested_by = $${params.length}`);
     }

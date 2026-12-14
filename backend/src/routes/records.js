@@ -51,7 +51,7 @@ const DOC_COLS = `id, patient_id, name, document_type, notes, mime_type, documen
 // RBAC Phase A (plan §3.2): a view-only documents role (billing) sees the billing category only.
 // Appends a SQL fragment and its parameter; '' for roles that see the whole folder.
 const docScopeSql = (req, params) => {
-    if (documentScopeForRole(req.user.role) !== 'billing') return '';
+    if (documentScopeForRole(req.user.permissions) !== 'billing') return '';
     params.push(BILLING_DOCUMENT_TYPE_PATTERNS.map((p) => `%${p}%`));
     return ` AND document_type ILIKE ANY($${params.length}::text[])`;
 };

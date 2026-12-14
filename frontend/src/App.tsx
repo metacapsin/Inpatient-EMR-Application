@@ -17,6 +17,33 @@ function App({ children }: PropsWithChildren) {
 
     useIdleTimeout();
 
+    // RBAC Phase D: an administrator can change a role's permissions while this user is signed in.
+    // The server applies it on the next request; the UI catches up by re-reading /auth/profile when
+    // the tab regains focus (throttled) and whenever the API answers 403 PERMISSION_DENIED (see
+    // services/api.ts) — so a revoked control disappears without a re-login, and a restored one
+    // comes back the same way.
+    const lastSyncRef = useRef(0);
+    useEffect(() => {
+        if (!token) return;
+        const sync = (force: boolean) => {
+            const now = Date.now();
+            if (!force && now - lastSyncRef.current < 30_000) return;
+            lastSyncRef.current = now;
+            void dispatch(hydrateStaffSession());
+        };
+        const onFocus = () => sync(false);
+        const onVisible = () => { if (document.visibilityState === 'visible') sync(false); };
+        const onStale = () => sync(true);
+        window.addEventListener('focus', onFocus);
+        document.addEventListener('visibilitychange', onVisible);
+        window.addEventListener('emr:permissions-stale', onStale);
+        return () => {
+            window.removeEventListener('focus', onFocus);
+            document.removeEventListener('visibilitychange', onVisible);
+            window.removeEventListener('emr:permissions-stale', onStale);
+        };
+    }, [dispatch, token]);
+
     // SEC-09: the access token is in-memory only, so a fresh page load always starts with
     // state.auth.token === null even for someone who's genuinely still logged in — this silently
     // tries to restore the session from the httpOnly refresh cookie once, on mount. On success,

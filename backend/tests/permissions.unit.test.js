@@ -8,9 +8,12 @@ import {
     ROLE_HOME,
     ROLE_LABELS,
     ROLE_PERMISSIONS,
+    effectivePermissions,
+    isOverridable,
     landingRouteForRole,
     permissionsForRole,
     roleHas,
+    userHas,
 } from '../src/lib/permissions.js';
 
 test('permissions: registry has no duplicate keys and every key is module.resource[.action]', () => {
@@ -94,4 +97,39 @@ test('permissions: roleHas/permissionsForRole are safe for unknown roles', () =>
     assert.equal(roleHas('ghost', 'patients.view'), false);
     assert.equal(roleHas(null, 'patients.view'), false);
     assert.deepEqual(permissionsForRole(undefined), []);
+});
+
+// ---------------------------------------------------------------- RBAC Phase D: per-tenant overrides
+test('permissions: effectivePermissions applies grants and revokes for the role only, ignores other roles and non-overridable rows', () => {
+    const overrides = [
+        { role: 'nurse', permission: 'orders.place', effect: 'revoke' },
+        { role: 'nurse', permission: 'beds.manage', effect: 'grant' },
+        { role: 'staff', permission: 'vitals.view', effect: 'grant' },
+        { role: 'admin', permission: 'notes.physician.sign', effect: 'grant' }, // must be ignored (SEC-17)
+        { role: 'nurse', permission: 'not.a.key', effect: 'grant' }, // unknown key, ignored
+    ];
+    const nurse = effectivePermissions('nurse', overrides);
+    assert.ok(!nurse.includes('orders.place'));
+    assert.ok(nurse.includes('beds.manage'));
+    assert.ok(!nurse.includes('not.a.key'));
+    assert.ok(!nurse.includes('vitals.view') || roleHas('nurse', 'vitals.view'), 'staff grant does not leak into nurse');
+    assert.ok(effectivePermissions('staff', overrides).includes('vitals.view'));
+    assert.ok(!effectivePermissions('admin', overrides).includes('notes.physician.sign'), 'a stale admin row can never widen into an attestation');
+    assert.deepEqual(effectivePermissions('nurse', []), permissionsForRole('nurse'), 'no overrides = registry');
+    assert.deepEqual(effectivePermissions('ghost', overrides), []);
+});
+
+test('permissions: isOverridable — false for admin × SEC-17 keys, unknown keys and unknown roles; true otherwise', () => {
+    for (const k of ADMIN_EXCLUDED_CLINICAL_KEYS) assert.equal(isOverridable('admin', k), false, k);
+    assert.equal(isOverridable('physician', 'notes.physician.sign'), true);
+    assert.equal(isOverridable('admin', 'orders.place'), true);
+    assert.equal(isOverridable('nurse', 'not.a.key'), false);
+    assert.equal(isOverridable('ghost', 'patients.view'), false);
+});
+
+test('permissions: userHas reads the effective set on the request and falls back to the registry', () => {
+    assert.equal(userHas({ role: 'nurse', permissions: ['beds.manage'] }, 'beds.manage'), true);
+    assert.equal(userHas({ role: 'nurse', permissions: ['beds.manage'] }, 'orders.place'), false, 'the array wins over the role');
+    assert.equal(userHas({ role: 'nurse' }, 'orders.place'), true);
+    assert.equal(userHas(null, 'orders.place'), false);
 });

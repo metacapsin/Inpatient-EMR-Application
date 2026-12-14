@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { query } from '../db/pool.js';
 import { ApiError, conflict, forbidden, h, notFound, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
-import { roleHas } from '../lib/permissions.js';
+import { userHas } from '../lib/permissions.js';
 
 /**
  * Physician documentation — the backend for the Clinical Workspace "physician" tab.
@@ -92,7 +92,7 @@ const NOTE_SELECT = `
 
 // RBAC Phase A (plan §3.2): medical records (HIM) reads signed notes only; drafts stay with the
 // clinical team until they are signed. Everyone else with notes.view also holds notes.unsigned.view.
-const signedOnlySql = (req) => (roleHas(req.user.role, 'notes.unsigned.view') ? '' : " AND n.status = 'signed'");
+const signedOnlySql = (req) => (userHas(req.user, 'notes.unsigned.view') ? '' : " AND n.status = 'signed'");
 
 async function loadNote(req, id) {
     const r = await query(`${NOTE_SELECT} WHERE n.id = $1 AND n.tenant_id = $2${signedOnlySql(req)}`, [id, req.user.tenantId]);
