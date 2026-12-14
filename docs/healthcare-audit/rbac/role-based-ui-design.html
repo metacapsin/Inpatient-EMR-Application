@@ -217,7 +217,7 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
   <div class="stats">
     <div class="stat"><b>10</b><span>hospital departments mapped</span></div>
     <div class="stat"><b>13</b><span>staff roles, each with its own portal</span></div>
-    <div class="stat"><b>27</b><span>screens placed in the access matrix</span></div>
+    <div class="stat"><b>29</b><span>screens placed in the access matrix</span></div>
     <div class="stat"><b>4</b><span>cross-department request flows</span></div>
     <div class="stat"><b>6 wk</b><span>estimated delivery</span></div>
   </div>
@@ -302,7 +302,7 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
     <div class="phase"><div class="wk">Phase A · Week 1</div><h3>Permission foundation</h3><ul><li>Named permissions behind every screen and action</li><li>New roles added to user management</li><li>Menus, pages and chart tabs filter by role</li><li>Each role lands on its own home page</li></ul></div>
     <div class="phase"><div class="wk">Phase B · Weeks 2–3</div><h3>Department portals</h3><ul><li>Provider, nursing, lab, imaging, records, front-desk, pharmacy and revenue worklists</li><li>One shared worklist design: status tabs, patient and bed, age of request, assign to me</li><li>Hospital dashboard kept for administrators</li></ul></div>
     <div class="phase"><div class="wk">Phase C · Weeks 4–5</div><h3>Request → fulfil → review</h3><ul><li>Lab report upload, verify step, results inbox</li><li>Imaging report upload and radiologist sign-off</li><li>Medical-records request queue</li><li>Notification to the ordering clinician on every final result</li></ul></div>
-    <div class="phase"><div class="wk">Phase D · Week 6</div><h3>Hardening</h3><ul><li>Hospital can switch individual permissions on or off per role</li><li>Nurses default to their own unit's patients</li><li>Every refused access is written to the audit trail</li><li>Unacknowledged critical results escalate to the charge nurse, then the attending</li></ul></div>
+    <div class="phase"><div class="wk">Phase D · Week 6 · shipped</div><h3>Hardening</h3><ul><li>Hospital can switch individual permissions on or off per role (Settings → Roles &amp; Permissions; an administrator can never be given a clinical attestation)</li><li>Nurses default to their assigned beds, then their department's wards</li><li>Every refused access is in the audit trail with the permission key (“Denied access” filter)</li><li>Unacknowledged critical results escalate to the charge nurse at 30 minutes, then the attending at 60, each once</li></ul></div>
   </div>
 </section>
 
@@ -314,12 +314,12 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
   <div class="qs">
     <div class="q"><b>Is a radiologist a separate role, or a physician with a specialty?</b><span>Proposal assumes a specialty flag on the physician role. A separate role adds one column to the matrix and one landing page.</span></div>
     <div class="q"><b>Should lab results be verified before clinicians see them?</b><span>Proposal assumes results entered by a technician stay preliminary until verified; results arriving from a laboratory system later release immediately.</span></div>
-    <div class="q"><b>Should a nurse see only her own unit's patients at launch?</b><span>Unit scoping is built in Phase D. A small facility may prefer to see all inpatients and skip it.</span></div>
+    <div class="q"><b>Should a nurse see only her own unit's patients at launch?</b><span>Built (Phase D): a nurse sees her assigned beds, else the wards her nursing department covers. A small facility that wants every nurse to see all inpatients simply leaves the department's ward list empty.</span></div>
     <div class="q"><b>Do housekeeping, quality and allied health need logins in the first release?</b><span>Their screens exist with limited depth. They can be added as roles later without touching the other portals.</span></div>
   </div>
 </section>
 
-<footer>Prepared from the current system on 17 November 2026. The matrix is the proposed default; every cell can be adjusted per hospital in Phase D. Print this page to PDF for a hand-out: each role card prints on its own page.</footer>
+<footer>Prepared from the current system on 17 November 2026; refreshed 14 December 2026 after Phase D. The matrix is the registry default; every cell can be adjusted per hospital in Settings → Roles &amp; Permissions. Print this page to PDF for a hand-out: each role card prints on its own page.</footer>
 </div>
 
 <script>
@@ -356,6 +356,7 @@ const SCREENS=[
  ['Orders dashboard','Clinical',          ['V','F','ack','ack','meds','lab','imaging','N','N','N','N','N','N']],
  ['Results inbox','Clinical',             ['V','F','F','F','V','N','N','N','N','N','N','N','N']],
  ['Medication management / MAR','Clinical',['V','prescribe','administer','administer','verify','N','N','N','N','N','N','N','N']],
+ ['Pharmacy queue (verify / reject)','Clinical',['N','N','N','N','F','N','N','N','N','N','N','N','N']],
  ['Medication reconciliation','Clinical', ['V','F','F','F','F','N','N','N','N','N','N','N','N']],
  ['Care plan','Clinical',                 ['V','F','F','F','N','N','N','N','N','N','N','N','N']],
  ['Discharge readiness','Clinical',       ['V','sign','checklist','checklist','meds','N','N','N','N','N','billing','N','N']],
@@ -371,7 +372,8 @@ const SCREENS=[
  ['Quality measures & reports','Quality', ['V','V','N','V','N','N','N','N','N','N','N','N','F']],
  ['Staffing','Operations',                ['F','N','V','F','N','N','N','N','N','N','N','N','N']],
  ['Administration'],
- ['Settings: facility, users, roles, integrations','Settings',['F','N','N','N','N','N','N','N','N','N','N','N','N']],
+ ['Settings: facility, users, integrations','Settings',['F','N','N','N','N','N','N','N','N','N','N','N','N']],
+ ['Settings: roles &amp; permissions (per-hospital overrides)','Settings',['F','N','N','N','N','N','N','N','N','N','N','N','N']],
  ['Settings: audit trail','Settings',     ['F','N','N','N','N','N','N','V','N','N','N','N','V']],
  ['AI assistant','Clinical',              ['F','F','F','F','F','N','N','N','N','N','N','N','N']],
 ];
@@ -380,22 +382,22 @@ const ROLES={
  admin:{label:'Administrator',dept:'admin',landing:'Hospital dashboard',tiles:[['42','inpatients'],['3','pending invites'],['2','integrations down'],['118','audit events today']],
   wl:{cols:['User','Role','Status','Last active'],rows:[['Dr. A. Mehta','physician',['ok','active'],'2 min'],['R. Okafor','lab_tech',['wait','invited'],'—'],['S. Lin','nurse',['ok','active'],'14 min'],['Billing desk','billing',['ok','active'],'1 h']]},
   tabs:TABS,
-  can:['Create users and assign roles and departments','Configure facility, beds, integrations, security','Open any screen for support and audit'],
+  can:['Create users and assign roles and departments','Adjust what each role may do for this hospital (Settings → Roles &amp; Permissions)','Configure facility, beds, integrations, security','Open any screen for support; filter the audit trail to refused access'],
   cannot:['Sign a clinical note or discharge summary','Administer or dispense a medication','Acknowledge a critical result','Verify a laboratory result']},
  physician:{label:'Physician',dept:'med',landing:'Provider worklist',tiles:[['9','my patients'],['3','unsigned notes'],['2','results to review'],['1','co-sign pending']],
   wl:{cols:['Patient','Bed','Needs','Since'],rows:[['J. Alvarez, 64','ICU-3',['crit','critical K+ 6.1'],'12 min'],['M. Chen, 51','4B-12',['wait','unsigned H&P'],'3 h'],['P. Singh, 77','4B-07',['ok','CBC final'],'40 min'],['L. Brown, 39','2A-02',['wait','co-sign order'],'1 h']]},
   tabs:TABS.filter(t=>t!=='Invoices'),
   can:['Place and co-sign orders, prescribe','Write and sign physician notes','Review and acknowledge results','Sign discharge summary, answer documentation queries'],
   cannot:['Register or edit patient demographics','Enter or upload laboratory results','Change bed assignments','Denials, charges, invoices']},
- nurse:{label:'Nurse',dept:'nurse',landing:'Nursing worklist (my beds)',tiles:[['6','assigned patients'],['4','meds due this hour'],['2','vitals overdue'],['1','critical to ack']],
+ nurse:{label:'Nurse',dept:'nurse',landing:'Nursing worklist (my beds, else my unit)',tiles:[['6','assigned patients'],['4','meds due this hour'],['2','vitals overdue'],['1','critical to ack']],
   wl:{cols:['Patient','Bed','Task','Due'],rows:[['J. Alvarez, 64','ICU-3',['crit','acknowledge K+ 6.1'],'now'],['P. Singh, 77','4B-07',['wait','insulin 10u'],'10:00'],['M. Chen, 51','4B-12',['wait','vitals q4h'],'10:15'],['R. Diaz, 45','4B-09',['ok','discharge checklist'],'today']]},
   tabs:TABS.filter(t=>!['Insurance','Invoices'].includes(t)),
-  can:['Record vitals, flowsheets, nursing notes, care plan','Administer on the MAR, collect specimens','Acknowledge orders and critical results','Request records and a bed clean, run the discharge checklist'],
-  cannot:['Place or sign physician orders','Enter lab values or upload reports','Register patients or edit insurance','Billing screens or settings']},
+  can:['See her assigned beds first, then the wards her nursing department covers (unit-scoped worklist and results inbox)','Record vitals, flowsheets, nursing notes, care plan','Administer on the MAR, collect specimens','Acknowledge orders and critical results','Request records and a bed clean, run the discharge checklist'],
+  cannot:['See wards outside her department (a charge nurse can)','Place or sign physician orders','Enter lab values or upload reports','Register patients or edit insurance','Billing screens or settings']},
  charge_nurse:{label:'Charge nurse',dept:'nurse',landing:'Nursing worklist + unit overview',tiles:[['24','unit census'],['3','open transfers'],['2','beds awaiting clean'],['5','staff on shift']],
   wl:{cols:['Bed','Patient','Status','Action'],rows:[['4B-03','—',['wait','awaiting clean'],'assign EVS'],['4B-07','P. Singh',['ok','occupied'],'—'],['4B-10','K. Rao',['wait','transfer to 2A'],'approve'],['4B-12','M. Chen',['crit','isolation'],'—']]},
   tabs:TABS.filter(t=>!['Insurance','Invoices'].includes(t)),
-  can:['Everything a nurse can','Manage beds, transfers and unit assignments','See staffing for the unit','Receive escalated critical results'],
+  can:['Everything a nurse can','Switch the worklist to any ward (read-only across units)','Manage beds, transfers and unit assignments','See staffing for the unit','Receive escalated critical results (30 min); the attending is told at 60'],
   cannot:['Place or sign physician orders','Enter lab values','Billing, registration, settings']},
  pharmacist:{label:'Pharmacist',dept:'pharm',landing:'Pharmacy queue',tiles:[['14','orders to verify'],['2','interaction alerts'],['3','med recs pending'],['1','discharge med list']],
   wl:{cols:['Patient','Medication','Check','Waiting'],rows:[['J. Alvarez','Heparin infusion',['crit','drug interaction'],'5 min'],['M. Chen','Metformin 500 mg',['wait','renal dose'],'22 min'],['P. Singh','Insulin glargine',['ok','verified'],'—'],['L. Brown','Amoxicillin',['crit','allergy: penicillin'],'2 min']]},

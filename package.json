@@ -20,6 +20,7 @@
         "sync:permissions:check": "node scripts/sync-permissions.mjs --check"
     },
     "devDependencies": {
-        "concurrently": "^10.0.6"
+        "concurrently": "^10.0.6",
+        "puppeteer-core": "^24.43.1"
     }
 }

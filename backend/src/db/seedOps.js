@@ -98,6 +98,10 @@ export async function seedOpsDemo(db, tenantId, { password }) {
     const wards = Object.fromEntries((await db.query('SELECT id, code FROM wards WHERE tenant_id = $1', [t])).rows.map((w) => [w.code, w.id]));
     const patients = (await db.query('SELECT id FROM patients WHERE tenant_id = $1 ORDER BY mrn', [t])).rows.map((p) => p.id);
     const enc = await one(`SELECT id FROM encounters WHERE tenant_id = $1 AND patient_id = $2 AND status <> 'discharged'`, [t, patients[0]]);
+    // Phase D5: the second admitted patient carries the imaging-report and rejected-order demos so
+    // each department's walkthrough has its own row (plan §3 D5); falls back to patient 1's encounter.
+    const enc2 = (await one(`SELECT id FROM encounters WHERE tenant_id = $1 AND patient_id = $2 AND status <> 'discharged'`, [t, patients[1]])) ?? enc;
+    const p1 = enc2 === enc ? patients[0] : patients[1];
 
     // --- appointments / calendar
     const loc = {};
@@ -216,12 +220,12 @@ export async function seedOpsDemo(db, tenantId, { password }) {
         const report = await one(
             `INSERT INTO patient_documents (tenant_id, patient_id, name, document_type, mime_type, content, created_by)
              VALUES ($1,$2,'CT Head report (demo).txt','imaging_report','text/plain',$3,$4) RETURNING id`,
-            [t, p0, Buffer.from('CT Head — awaiting radiologist read (demo document).\n'), labTech?.id ?? physician.id],
+            [t, p1, Buffer.from('CT Head — awaiting radiologist read (demo document).\n'), labTech?.id ?? physician.id],
         );
         await db.query(
             `INSERT INTO radiology_orders (tenant_id, patient_id, encounter_id, modality, body_region, laterality, clinical_indication, icd10_codes, priority, ordered_by, ordered_by_name, status, performed_at, report_document_id)
              VALUES ($1,$2,$3,'CT','Head','N/A','Fall, rule out bleed','["R41.82"]','Urgent',$4,'Sarah Chen','Preliminary', now() - interval '15 minutes', $5)`,
-            [t, p0, enc.id, physician.id, report.id],
+            [t, p1, enc2.id, physician.id, report.id],
         );
     }
     await db.query(
@@ -233,12 +237,12 @@ export async function seedOpsDemo(db, tenantId, { password }) {
         const rejMed = await one(
             `INSERT INTO medications (tenant_id, patient_id, encounter_id, name, dose, route, frequency, next_scheduled_time)
              VALUES ($1,$2,$3,'Ketorolac','30 mg','IV','Q6H', now() + interval '2 hours') RETURNING id`,
-            [t, p0, enc.id],
+            [t, p1, enc2.id],
         );
         await db.query(
             `INSERT INTO orders (tenant_id, patient_id, encounter_id, order_type, ref_table, ref_id, ordered_by, verification_status, rejection_reason, verified_by, verified_at)
              VALUES ($1,$2,$3,'medication','medications',$4,$5,'rejected','allergy: NSAID allergy on file',$6, now() - interval '10 minutes')`,
-            [t, p0, enc.id, rejMed.id, physician.id, pharmacist.id],
+            [t, p1, enc2.id, rejMed.id, physician.id, pharmacist.id],
         );
     }
     return true;
