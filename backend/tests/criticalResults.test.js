@@ -283,6 +283,101 @@ test('escalation: an unacknowledged critical past the window notifies the charge
     void n2;
 });
 
+// RBAC Phase D3: second step — the attending physician at T+60, exactly once; a result acknowledged
+// before step 2 is due never reaches the attending; the sweep is idempotent across repeated runs.
+test('escalation: two steps — charge nurse at T+30, attending at T+60, each exactly once; acknowledged before T+60 means no attending step', async () => {
+    const t = await newTenant('escalate2');
+    const md = await addUser(t, 'mdescalate2', 'physician');
+    const attending = await addUser(t, 'attescalate2', 'physician');
+    const bystander = await addUser(t, 'byescalate2', 'physician');
+    const lt = await addUser(t, 'mdescalate2-lt', 'lab_tech');
+    const charge = await addUser(t, 'chargeescalate2', 'charge_nurse');
+    const { patient, encounterId, ward, bed } = await admitPatient(t.token, 'Escalate2', { attendingPhysicianId: attending.id });
+    await seedStaffing({ tenantId: t.user.tenant.id, wardId: ward.id, bedId: bed.id, chargeNurseId: charge.id });
+    const resultFor = async (label) => {
+        const order = await call('POST', '/api/orders', { token: md.token, body: { orderType: 'lab', patientId: patient.id, encounterId, labTests: [{ name: label }], priority: 'STAT' } });
+        const orderId = order.body.data.refId;
+        await call('POST', `/lab-orders/${orderId}/collect`, { token: lt.token, body: {} });
+        const res = await call('POST', `/lab-orders/${orderId}/results`, { token: lt.token, body: { results: [{ testName: label, testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
+        assert.equal(res.status, 201, JSON.stringify(res.body));
+        return res.body.data.results[0].id;
+    };
+    const rid = await resultFor('BMP');
+    const ridAcked = await resultFor('Mg');
+    const actions = async (token, action, id = rid) => (await call('GET', '/notifications', { token })).body.data.filter((x) => x.action === action && x.metadata?.labResultId === id);
+    const row = async (id) => (await pool.query('SELECT escalated_at, escalated_attending_at FROM lab_results WHERE id = $1', [id])).rows[0];
+
+    // T+31: charge nurse only.
+    await pool.query(`UPDATE lab_results SET resulted_at = now() - interval '31 minutes' WHERE id = ANY($1::text[])`, [[rid, ridAcked]]);
+    await sweepUnacknowledgedCriticals();
+    assert.equal((await actions(charge.token, 'critical_result_escalated')).length, 1, 'charge nurse notified at T+31');
+    assert.equal((await actions(attending.token, 'critical_result_escalated_attending')).length, 0, 'attending NOT notified at T+31');
+    let r = await row(rid);
+    assert.ok(r.escalated_at && !r.escalated_attending_at);
+
+    // The second result is acknowledged before step 2 is due — it must never reach the attending.
+    assert.equal((await call('POST', `/lab-results/${ridAcked}/acknowledge`, { token: md.token, body: { readBackValue: '2.4' } })).status, 200);
+
+    // T+61: attending notified once; the charge-nurse row is not repeated.
+    await pool.query(`UPDATE lab_results SET resulted_at = now() - interval '61 minutes' WHERE id = ANY($1::text[])`, [[rid, ridAcked]]);
+    await sweepUnacknowledgedCriticals();
+    assert.equal((await actions(attending.token, 'critical_result_escalated_attending')).length, 1, 'attending notified at T+61');
+    assert.equal((await actions(charge.token, 'critical_result_escalated')).length, 1, 'charge nurse not re-notified');
+    assert.equal((await actions(bystander.token, 'critical_result_escalated_attending')).length, 0, 'an uninvolved physician is not notified');
+    r = await row(rid);
+    assert.ok(r.escalated_at && r.escalated_attending_at, 'both markers set');
+    const acked = await row(ridAcked);
+    assert.equal(acked.escalated_attending_at, null, 'acknowledged before T+60: no attending step');
+    assert.equal((await actions(attending.token, 'critical_result_escalated_attending', ridAcked)).length, 0);
+
+    // T+120 and a few more sweeps: nothing new.
+    await pool.query(`UPDATE lab_results SET resulted_at = now() - interval '120 minutes' WHERE id = $1`, [rid]);
+    for (let i = 0; i < 3; i++) await sweepUnacknowledgedCriticals();
+    assert.equal((await actions(attending.token, 'critical_result_escalated_attending')).length, 1, 'no duplicates at T+120');
+    assert.equal((await actions(charge.token, 'critical_result_escalated')).length, 1);
+
+    // The provider worklist and results inbox mark the row as escalated to the attending.
+    const prov = await call('GET', '/api/worklists/provider?tab=results', { token: attending.token });
+    assert.equal(prov.status, 200, JSON.stringify(prov.body));
+    assert.equal(prov.body.data.rows.find((x) => x.id === rid)?.escalation, 'attending');
+    const inbox = await call('GET', '/api/worklists/results?tab=critical', { token: attending.token });
+    assert.equal(inbox.body.data.rows.find((x) => x.id === rid)?.escalation, 'attending');
+    // Acknowledging clears the pill.
+    assert.equal((await call('POST', `/lab-results/${rid}/acknowledge`, { token: attending.token, body: { readBackValue: '2.4' } })).status, 200);
+    const after = await call('GET', '/api/worklists/results?tab=reviewed', { token: attending.token });
+    assert.equal(after.body.data.rows.find((x) => x.id === rid)?.escalation, null);
+});
+
+test('escalation: with no attending on the encounter the ordering physician is notified; with neither, every physician is', async () => {
+    const t = await newTenant('escalate3');
+    const md = await addUser(t, 'mdescalate3', 'physician');
+    const other = await addUser(t, 'otherescalate3', 'physician');
+    const lt = await addUser(t, 'mdescalate3-lt', 'lab_tech');
+    const { patient, encounterId } = await admitPatient(t.token, 'Escalate3');
+    const order = await call('POST', '/api/orders', { token: md.token, body: { orderType: 'lab', patientId: patient.id, encounterId, labTests: [{ name: 'BMP' }], priority: 'STAT' } });
+    const orderId = order.body.data.refId;
+    await call('POST', `/lab-orders/${orderId}/collect`, { token: lt.token, body: {} });
+    const res = await call('POST', `/lab-orders/${orderId}/results`, { token: lt.token, body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 2.4, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
+    const rid = res.body.data.results[0].id;
+    await pool.query(`UPDATE lab_results SET resulted_at = now() - interval '61 minutes' WHERE id = $1`, [rid]);
+    await sweepUnacknowledgedCriticals();
+    const mine = (await call('GET', '/notifications', { token: md.token })).body.data.filter((x) => x.action === 'critical_result_escalated_attending');
+    const others = (await call('GET', '/notifications', { token: other.token })).body.data.filter((x) => x.action === 'critical_result_escalated_attending');
+    assert.equal(mine.length, 1, 'ordering physician is the fallback target');
+    assert.equal(others.length, 0);
+
+    // A second result with no attending and an inactive ordering physician: broadcast to physicians.
+    const order2 = await call('POST', '/api/orders', { token: md.token, body: { orderType: 'lab', patientId: patient.id, encounterId, labTests: [{ name: 'Mg' }], priority: 'STAT' } });
+    await call('POST', `/lab-orders/${order2.body.data.refId}/collect`, { token: lt.token, body: {} });
+    const res2 = await call('POST', `/lab-orders/${order2.body.data.refId}/results`, { token: lt.token, body: { results: [{ testName: 'Mg', testCode: 'MG', valueNum: 0.2, unit: 'mmol/L', refLow: 0.7, refHigh: 1.0 }] } });
+    const rid2 = res2.body.data.results[0].id;
+    await pool.query('UPDATE users SET is_active = false WHERE id = $1', [md.id]);
+    await pool.query(`UPDATE lab_results SET resulted_at = now() - interval '61 minutes' WHERE id = $1`, [rid2]);
+    await sweepUnacknowledgedCriticals();
+    const broadcast = (await call('GET', '/notifications', { token: other.token })).body.data.filter((x) => x.action === 'critical_result_escalated_attending' && x.metadata?.labResultId === rid2);
+    assert.equal(broadcast.length, 1, 'no attending and an inactive orderer: every active physician is told');
+});
+
 // -------------------------------------------------------------------------------------------- 11
 test('portal release hold: preliminary and unacknowledged-critical lab results are withheld from the FHIR API', async () => {
     const t = await newTenant('releaseHold');

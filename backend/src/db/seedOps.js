@@ -203,9 +203,12 @@ export async function seedOpsDemo(db, tenantId, { password }) {
              VALUES ($1,$2,$3,'[{"name":"Troponin"}]','In Progress','Urgent','Sarah Chen','Chest pain work-up','ACC-DEMO-0001','Blood', now() - interval '20 minutes', $4) RETURNING id`,
             [t, p0, enc.id, labTech.id],
         ));
+        // Phase D3: the preliminary Troponin is also a critical value resulted 70 minutes ago, so the
+        // first escalation sweep after seeding fires both steps (charge nurse, then attending) and
+        // the results inbox / provider worklist show the "Escalated" pill in the demo.
         await db.query(
-            `INSERT INTO lab_results (tenant_id, lab_order_id, patient_id, test_name, value_num, unit, ref_low, ref_high, abnormal_flag, status, resulted_by)
-             VALUES ($1,$2,$3,'Troponin',0.08,'ng/mL',0,0.04,'H','preliminary',$4)`,
+            `INSERT INTO lab_results (tenant_id, lab_order_id, patient_id, test_name, value_num, unit, ref_low, ref_high, abnormal_flag, is_critical, status, resulted_by, resulted_at)
+             VALUES ($1,$2,$3,'Troponin',0.08,'ng/mL',0,0.04,'HH',true,'preliminary',$4, now() - interval '70 minutes')`,
             [t, prelimOrder.id, p0, labTech.id],
         );
     }

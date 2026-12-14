@@ -58,7 +58,16 @@ export default function ResultsInboxPage() {
         { key: 'patient', header: 'Patient', className: 'min-w-[200px]' },
         { key: 'testName', header: 'Test', render: (r) => <span className="font-semibold">{r.testName}</span> },
         { key: 'value', header: 'Result', render: (r) => `${r.value} ${r.unit}`.trim() },
-        { key: 'status', header: 'Status', render: (r) => <StatusChip value={r.status} tone={r.status === 'preliminary' ? 'warning' : 'success'} /> },
+        {
+            key: 'status',
+            header: 'Status',
+            render: (r) => (
+                <span className="flex flex-wrap gap-1">
+                    <StatusChip value={r.status} tone={r.status === 'preliminary' ? 'warning' : 'success'} />
+                    {r.escalation ? <StatusChip value={r.escalation === 'attending' ? 'Escalated · attending' : 'Escalated · charge nurse'} tone="danger" /> : null}
+                </span>
+            ),
+        },
         { key: 'accessionNumber', header: 'Accession', hideOnMobile: true, render: (r) => <span className="font-mono text-[11px]">{r.accessionNumber ?? '—'}</span> },
         { key: 'ageMinutes', header: 'Resulted', render: (r) => <span className={`font-semibold tabular-nums ${ageTone(r.ageMinutes, 60, 240)}`}>{formatAge(r.ageMinutes)}</span> },
     ];

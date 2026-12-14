@@ -34,6 +34,7 @@ export interface LabResultRow {
     reviewedAt?: string | null;
     readBackValue: string;
     escalatedAt: string | null;
+    escalatedAttendingAt?: string | null;
     comment: string;
     /** Only on the critical worklist */
     patientName?: string;

@@ -62,6 +62,8 @@ export interface ResultsInboxRow extends WorklistRowBase {
     isCritical: boolean;
     acknowledgedAt: string | null;
     reviewedAt: string | null;
+    /** Phase D3: latest escalation step fired on an unacknowledged critical (charge nurse at 30 min, attending at 60). */
+    escalation?: 'charge' | 'attending' | null;
     labOrderId: string | null;
     radiologyOrderId?: string | null;
     reportDownloadUrl?: string | null;
@@ -111,6 +113,7 @@ export interface ProviderWorklistRow extends WorklistRowBase {
     value?: string;
     abnormalFlag?: string | null;
     resultStatus?: string;
+    escalation?: 'charge' | 'attending' | null;
     resultedAt?: string | null;
     // order awaiting co-sign
     orderType?: string;

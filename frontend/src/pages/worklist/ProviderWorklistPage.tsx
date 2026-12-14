@@ -70,7 +70,7 @@ export default function ProviderWorklistPage() {
             return [
                 patient,
                 { key: 'testName', header: 'Result', render: (r) => <span><span className="font-semibold">{r.testName}</span> <span className="font-mono">{r.value}</span>{r.abnormalFlag ? <StatusChip value={r.abnormalFlag} tone="danger" /> : null}</span> },
-                { key: 'resultStatus', header: 'Status', hideOnMobile: true, render: (r) => <StatusChip value={`Critical · ${r.resultStatus}`} tone="danger" /> },
+                { key: 'resultStatus', header: 'Status', hideOnMobile: true, render: (r) => <span className="flex flex-wrap gap-1"><StatusChip value={`Critical · ${r.resultStatus}`} tone="danger" />{r.escalation ? <StatusChip value={r.escalation === 'attending' ? 'Escalated to you' : 'Escalated · charge nurse'} tone="warning" /> : null}</span> },
                 { key: 'ageMinutes', header: 'Unacknowledged for', render: (r) => <span className={`font-semibold tabular-nums ${ageTone(r.ageMinutes, 30, 60)}`}>{formatAge(r.ageMinutes)}</span> },
             ];
         }

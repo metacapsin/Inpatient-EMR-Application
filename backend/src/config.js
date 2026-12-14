@@ -97,6 +97,10 @@ export const config = {
     // SAF-06: minutes an unacknowledged critical result can sit before the escalation job notifies
     // the ward's charge nurse. Clinical-policy default — adjust per the hospital's actual policy.
     criticalResultEscalationMinutes: Number(process.env.CRITICAL_RESULT_ESCALATION_MINUTES || 30),
+    // RBAC Phase D3: second escalation step — still unacknowledged after this many minutes, the
+    // encounter's attending physician is notified (fallback: the ordering physician, then every
+    // physician). Must be later than the charge-nurse step to mean anything.
+    criticalResultEscalationAttendingMinutes: Number(process.env.CRITICAL_RESULT_ESCALATION_ATTENDING_MINUTES || 60),
     // Stedi healthcare APIs (payer directory + 270/271 eligibility). No key = integration disabled and
     // every check reports status 'skipped'. Tests never talk to Stedi unless STEDI_TEST_LIVE=1.
     stedi: {

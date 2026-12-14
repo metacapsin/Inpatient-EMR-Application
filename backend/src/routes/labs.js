@@ -81,6 +81,7 @@ export const labResultOut = (r) => ({
     reviewedAt: iso(r.reviewed_at),
     readBackValue: r.read_back_value ?? '',
     escalatedAt: iso(r.escalated_at),
+    escalatedAttendingAt: iso(r.escalated_attending_at),
     comment: r.comment ?? '',
     ...(r.patient_name ? { patientName: r.patient_name, mrn: r.mrn, locationLabel: [r.ward_name, r.room_number, r.bed_label].filter(Boolean).join(' / ') || '', orderStatus: r.order_status, accessionNumber: r.accession_number } : {}),
 });
@@ -329,7 +330,8 @@ labsRouter.put('/lab-orders/:id/results/:rid', resulters, h(async (req, res) => 
         const upd = (await db.query(
             `UPDATE lab_results SET value_num = $1, value_text = $2, unit = COALESCE($3, unit), ref_low = $4, ref_high = $5, abnormal_flag = $6, is_critical = $7,
                     status = 'corrected', comment = $8, resulted_at = now(), resulted_by = $9, acknowledged_by = CASE WHEN $11 THEN NULL ELSE acknowledged_by END,
-                    acknowledged_at = CASE WHEN $11 THEN NULL ELSE acknowledged_at END, escalated_at = CASE WHEN $11 THEN NULL ELSE escalated_at END
+                    acknowledged_at = CASE WHEN $11 THEN NULL ELSE acknowledged_at END, escalated_at = CASE WHEN $11 THEN NULL ELSE escalated_at END,
+                    escalated_attending_at = CASE WHEN $11 THEN NULL ELSE escalated_attending_at END
              WHERE id = $10 RETURNING *`,
             [valueNum, valueText ?? null, b.unit ?? null, refLow, refHigh, flags.abnormalFlag, flags.isCritical, comment, req.user.id, r.id, clearAck],
         )).rows[0];

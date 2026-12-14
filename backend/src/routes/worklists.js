@@ -50,6 +50,9 @@ worklistsRouter.get('/api/worklists', h(async (req, res) => {
 
 const todayStart = `date_trunc('day', now())`;
 
+/** Phase D3: 'attending' | 'charge' | null — the latest escalation step fired on an unacknowledged critical. */
+const escalationStep = (x) => (x.acknowledged_at ? null : x.escalated_attending_at ? 'attending' : x.escalated_at ? 'charge' : null);
+
 /** Count helper: `SELECT count(*)::int AS n FROM ... WHERE ...` with tenant as $1. */
 async function count(sql, params) {
     return (await query(sql, params)).rows[0]?.n ?? 0;
@@ -196,6 +199,7 @@ async function imagingFinalRows(req, unitId) {
         isCritical: Boolean(x.critical_value),
         acknowledgedAt: null,
         reviewedAt: null,
+        escalation: null,
         labOrderId: null,
         radiologyOrderId: x.id,
         reportDownloadUrl: `/api/Radiology/order/${x.id}/report/download`,
@@ -247,6 +251,8 @@ worklistsRouter.get('/api/worklists/results', requirePermission('labs.result.vie
         isCritical: x.is_critical,
         acknowledgedAt: iso(x.acknowledged_at),
         reviewedAt: iso(x.reviewed_at),
+        // Phase D3: which escalation step has fired for an unacknowledged critical (null = none yet).
+        escalation: escalationStep(x),
         labOrderId: x.lab_order_id,
         accessionNumber: x.accession_number ?? null,
         resultedAt: iso(x.resulted_at),
@@ -424,6 +430,7 @@ worklistsRouter.get('/api/worklists/provider', requirePermission('orders.cosign'
     } else if (q.tab === 'results') {
         const r = await query(
             `SELECT lr.id, lr.patient_id, lr.lab_order_id, lr.test_name, lr.value_num, lr.value_text, lr.unit, lr.abnormal_flag, lr.status AS result_status, lr.resulted_at,
+                    lr.escalated_at, lr.escalated_attending_at,
                     p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS}
              FROM lab_results lr
              JOIN patients p ON p.id = lr.patient_id
@@ -443,6 +450,7 @@ worklistsRouter.get('/api/worklists/provider', requirePermission('orders.cosign'
             value: x.value_num !== null && x.value_num !== undefined ? `${Number(x.value_num)} ${x.unit ?? ''}`.trim() : x.value_text ?? '',
             abnormalFlag: x.abnormal_flag ?? null,
             resultStatus: x.result_status,
+            escalation: escalationStep(x),
             resultedAt: iso(x.resulted_at),
             ageMinutes: ageMinutes(x.resulted_at),
         }));
