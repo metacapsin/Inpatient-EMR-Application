@@ -396,19 +396,11 @@ const patientApi: AxiosInstance = axios.create({
 });
 
 // Patient API
+// The legacy /Patient-Portal/* self-registration, login and reset clients were removed (K2): the
+// patient portal authenticates through /patient-auth/* (services/patientAuth) instead.
 export const patientAPI = {
-  registerPatient: (patientData: Record<string, any>) =>
-    patientApi.post('/Patient-Portal/patientSelfRegistration', patientData),
-
-  patientUserlogin: (credentials: { username: string; password: string }) =>
-    patientApi.post('/Patient-Portal/patientUserlogin', credentials),
-
   forgotPassword: (email: string) =>
     patientApi.post('/forgotPassword', { email }),
-
-  // Reset password for patient
-  resetPassword: (data: { patientId: string; newPassword: string }) =>
-    patientApi.post('/Patient-Portal/resetPassword', data),
 
   // Get patient by ID. Pass token when calling right after login. Use cacheBust to force fresh data (e.g. after profile picture update).
   getPatientByID: (id: string, token?: string, cacheBust?: boolean) =>
@@ -619,20 +611,6 @@ export const settingsAPI = {
 };
 
 // Vitals API
-export const vitalsAPI = {
-  // Get vitals list for a patient
-  getPatientVitalsList: (patientId: string) =>
-    api.get(`/PatientVitals/getPatientVitalsList/${patientId}`),
-  
-  // Create new vitals record
-  createPatientVitals: (data: Record<string, any>) =>
-    api.post('/PatientVitals/createPatientVitals', data),
-  
-  // Delete vitals record
-  deletePatientVitals: (id: string) =>
-    api.delete(`/PatientVitals/deletePatientVitals/${id}`),
-};
-
 // Patient Data API
 export const patientDataAPI = {
   // Allergies

@@ -16,7 +16,6 @@ import { buildMockNursingFlowsheetDocument } from '../../features/nursing-flowsh
 import type { NursingFlowsheetDocument } from '../../features/nursing-flowsheet/types/nursingFlowsheet.types';
 import { flowsheetDraftStorageKey, readDraftFromStorage } from '../../features/nursing-flowsheet/utils/draftStorage';
 import { getNursingFlowsheet, normalizeServerDocumentToClient } from '../../services/nursingFlowsheet.service';
-import RiskAssessments from '../patient/RiskAssessments';
 import { IoTrackingTab } from '../../features/io-tracking/components/IoTrackingTab';
 
 function FlowsheetToastMount() {
@@ -31,7 +30,9 @@ export default function NursingFlowsheetPage() {
     const encounterId = encounter?.encounterId?.trim() ?? '';
     const [searchParams, setSearchParams] = useSearchParams();
     const hubSub = searchParams.get('sub');
-    const hubTabIndex = hubSub === 'risk' ? 1 : hubSub === 'io' ? 2 : 0;
+    // K2: the Risk Assessments tab is unmounted until the nursing-documentation module rebuilds it on
+    // real endpoints (its /api/RiskAssessment/* backend does not exist); `sub=risk` falls back to head-to-toe.
+    const hubTabIndex = hubSub === 'io' ? 1 : 0;
 
     const flowsheetQuery = useQuery({
         queryKey: ['nursingFlowsheet', patientId, encounterId],
@@ -98,8 +99,7 @@ export default function NursingFlowsheetPage() {
                     <TabView
                         activeIndex={hubTabIndex}
                         onTabChange={(e) => {
-                            if (e.index === 2) setSearchParams({ sub: 'io' }, { replace: true });
-                            else if (e.index === 1) setSearchParams({ sub: 'risk' }, { replace: true });
+                            if (e.index === 1) setSearchParams({ sub: 'io' }, { replace: true });
                             else setSearchParams({}, { replace: true });
                         }}
                         className="nfs-nursing-hub-tabview p-tabview flex min-h-0 flex-1 flex-col !border-0 !bg-transparent"
@@ -107,11 +107,6 @@ export default function NursingFlowsheetPage() {
                         <TabPanel header="Head-to-toe">
                             <div className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col overflow-hidden">
                                 <NursingFlowsheetWorksurface patient={patient} encounterId={encounterId} loadingPatient={!patient} />
-                            </div>
-                        </TabPanel>
-                        <TabPanel header="Risk Assessments">
-                            <div className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col overflow-y-auto overflow-x-hidden px-2 py-2 lg:px-3 [scrollbar-width:thin]">
-                                <RiskAssessments embedded />
                             </div>
                         </TabPanel>
                         <TabPanel header="I&O Tracking">

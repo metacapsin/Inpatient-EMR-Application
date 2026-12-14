@@ -1,3 +1,9 @@
+/**
+ * NOT MOUNTED (dead-code cleanup K2, 2026-12-14). This screen posts to /api/RiskAssessment/* which
+ * the backend does not implement; it was removed from the Nursing Flowsheet hub rather than deleted
+ * because the nursing-documentation proposal (docs/healthcare-audit/nursing-documentation/00-proposal.md)
+ * rebuilds risk assessments on real endpoints and will reuse these forms. Do not route it until then.
+ */
 import { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
 import { Calendar } from 'primereact/calendar';
