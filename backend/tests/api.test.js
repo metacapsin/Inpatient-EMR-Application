@@ -651,10 +651,14 @@ test('patient records: documents, allergies, immunizations, history, lab orders 
     assert.ok(cats.length >= 5);
     assert.equal((await call('GET', '/Patient/getAllHistoryCategories', { token: tk })).body.data.length, cats.length, 'idempotent');
     const med = cats.find((c) => c.name === 'Medical');
-    const hx = (await call('POST', '/Patient/createPatientHistory', { token: md.token, body: { patientId: p.id, categoryId: med.id, conditions: 'Hypertension', diagonosisDate: '2018-05-06', notes: 'controlled' } })).body.data;
-    assert.equal(hx.category.name, 'Medical');
+    // K4 (UI-06): a Medical condition belongs on the problem list — History refuses it and keeps the
+    // surgical / family / social / obstetric categories (tests/historyMigration.test.js covers the move).
+    assert.equal((await call('POST', '/Patient/createPatientHistory', { token: md.token, body: { patientId: p.id, categoryId: med.id, conditions: 'Hypertension', diagonosisDate: '2018-05-06' } })).status, 400);
+    const surg = cats.find((c) => c.name === 'Surgical');
+    const hx = (await call('POST', '/Patient/createPatientHistory', { token: md.token, body: { patientId: p.id, categoryId: surg.id, conditions: 'Appendectomy', diagonosisDate: '2018-05-06', notes: 'uncomplicated' } })).body.data;
+    assert.equal(hx.category.name, 'Surgical');
     assert.equal((await call('GET', `/Patient/getAllPatientHistory/${p.id}`, { token: tk })).body.data[0].diagonosisDate, '2018-05-06');
-    assert.equal((await call('GET', `/Patient/getPatientHistoryById/${hx.id}`, { token: tk })).body.data.conditions, 'Hypertension');
+    assert.equal((await call('GET', `/Patient/getPatientHistoryById/${hx.id}`, { token: tk })).body.data.conditions, 'Appendectomy');
     assert.equal((await call('POST', '/Patient/createPatientHistory', { token: md.token, body: { patientId: p.id, categoryId: 'nope', conditions: 'x' } })).status, 404);
 
     // lab orders (paged) + results

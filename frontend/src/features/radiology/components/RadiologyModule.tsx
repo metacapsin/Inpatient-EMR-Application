@@ -90,7 +90,7 @@ export function RadiologyModule({ patientId, encounterIdProp }: RadiologyModuleP
             .then((list) => {
                 if (cancelled) return;
                 setIcdSuggestions(
-                    list.map((p) => ({ code: p.icd10Code, label: p.icd10Description || p.icd10Code }))
+                    list.filter((p) => Boolean(p.icd10Code)).map((p) => ({ code: p.icd10Code as string, label: p.icd10Description || (p.icd10Code as string) }))
                 );
             })
             .catch(() => {

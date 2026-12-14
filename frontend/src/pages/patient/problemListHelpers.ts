@@ -27,7 +27,7 @@ export function filterProblemsBySearch(list: PatientProblem[], search: string): 
     if (!q) return list;
     return list.filter(
         (p) =>
-            p.icd10Code.toLowerCase().includes(q) ||
+            (p.icd10Code ?? '').toLowerCase().includes(q) ||
             p.icd10Description.toLowerCase().includes(q) ||
             (p.chronicity ?? '').toLowerCase().includes(q)
     );

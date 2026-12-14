@@ -283,7 +283,7 @@ const Diagnoses: React.FC = () => {
                 onsetDate: editOnsetDate || null,
                 resolvedDate: editStatus === 'resolved' ? editResolvedDate || null : null,
             });
-            toast.success(`${editing.icd10Code} updated successfully`);
+            toast.success(`${editing.icd10Code ?? editing.icd10Description} updated successfully`);
             closeEdit();
             if (editStatus === 'active') setListTab('active');
             else if (editStatus === 'inactive' || editStatus === 'resolved') setListTab('history');
@@ -303,7 +303,7 @@ const Diagnoses: React.FC = () => {
         setUpdatingId(problem.id);
         try {
             await updateProblem(problem.id, { status: actionToStatus(action) });
-            toast.success(actionSuccessMessage(action, problem.icd10Code));
+            toast.success(actionSuccessMessage(action, problem.icd10Code ?? problem.icd10Description));
             await fetchProblems();
         } catch (err: unknown) {
             const msg =
@@ -442,7 +442,11 @@ const Diagnoses: React.FC = () => {
                                         }`}
                                     >
                                         <td className="whitespace-nowrap px-3 py-2 font-semibold text-primary">
-                                            {p.icd10Code}
+                                            {p.icd10Code ?? (
+                                                <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-200" title="Migrated from the History tab without an ICD-10 code. Mark it Entered in Error and add a coded problem to code it.">
+                                                    Uncoded · from History
+                                                </span>
+                                            )}
                                         </td>
                                         <td className="max-w-[280px] px-3 py-2 text-gray-900 dark:text-gray-100">
                                             <span className="line-clamp-2" title={p.icd10Description}>
@@ -551,10 +555,12 @@ const Diagnoses: React.FC = () => {
                             </button>
                         </div>
                         <div className="mb-4 rounded border border-white-light p-3 dark:border-[#191e3a]">
-                            <div className="font-semibold text-primary">{editing.icd10Code}</div>
+                            <div className="font-semibold text-primary">{editing.icd10Code ?? 'Uncoded · from History'}</div>
                             <div className="text-sm text-gray-700 dark:text-gray-300">{editing.icd10Description}</div>
                             <p className="mt-1 text-xs text-gray-500">
-                                ICD-10 code cannot be changed. Use Entered in Error and add a new problem if needed.
+                                {editing.icd10Code
+                                    ? 'ICD-10 code cannot be changed. Use Entered in Error and add a new problem if needed.'
+                                    : 'This condition came from the History tab without a code. To code it, mark it Entered in Error and add it as a coded problem.'}
                             </p>
                         </div>
                         <form onSubmit={(e) => void handleEditSave(e)} className="space-y-4">

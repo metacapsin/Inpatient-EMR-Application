@@ -20,8 +20,11 @@ export interface PatientProblem {
     tenantId: string;
     patientId: string;
     encounterId?: string | null;
-    icd10Code: string;
+    /** null for a condition migrated from the History tab (K4: uncoded, `source === 'history'`). */
+    icd10Code: string | null;
     icd10Description: string;
+    /** 'clinical' = entered on the problem list with an ICD-10 code; 'history' = migrated free-text condition. */
+    source?: 'clinical' | 'history';
     status: ProblemStatus;
     chronicity?: ProblemChronicity | null;
     onsetDate?: string | null;
@@ -66,9 +69,11 @@ function coerceProblem(raw: unknown): PatientProblem | null {
     const r = asRecord(raw);
     if (!r) return null;
     const id = String(r.id ?? r._id ?? '').trim();
-    const icd10Code = String(r.icd10Code ?? r.icd10_code ?? '').trim();
+    const codeRaw = String(r.icd10Code ?? r.icd10_code ?? '').trim();
+    const icd10Code = codeRaw || null;
     const icd10Description = String(r.icd10Description ?? r.icd10_description ?? '').trim();
-    if (!id || !icd10Code) return null;
+    const source: 'clinical' | 'history' = String(r.source ?? 'clinical') === 'history' ? 'history' : 'clinical';
+    if (!id || (!icd10Code && !icd10Description)) return null;
     const statusRaw = String(r.status ?? 'active').toLowerCase();
     const status: ProblemStatus =
         statusRaw === 'inactive' || statusRaw === 'resolved' || statusRaw === 'entered_in_error'
@@ -86,6 +91,7 @@ function coerceProblem(raw: unknown): PatientProblem | null {
         encounterId: (r.encounterId ?? r.encounter_id ?? null) as string | null,
         icd10Code,
         icd10Description,
+        source,
         status,
         chronicity,
         onsetDate: (r.onsetDate ?? r.onset_date ?? null) as string | null,

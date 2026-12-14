@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
-import { h, notFound, ok, created, parse } from '../lib/http.js';
+import { badRequest, h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { documentScopeForRole, BILLING_DOCUMENT_TYPE_PATTERNS } from '../lib/permissions.js';
 import { assertLabTransition } from './labs.js';
@@ -338,8 +338,11 @@ recordsRouter.get('/Patient/getAllHistoryCategories', h(async (req, res) => {
     ok(res, r.rows.map((c) => ({ id: c.id, _id: c.id, name: c.name })));
 }));
 
+// K4 (UI-06): medical conditions live on the problem list now. Rows migrated there (migration 043,
+// `migrated_problem_id` set) are excluded here, so the History tab shows surgical / family / social /
+// obstetric history only.
 recordsRouter.get('/Patient/getAllPatientHistory/:patientId', historyReaders, h(async (req, res) => {
-    const r = await query(`${HIST_SELECT} WHERE x.tenant_id = $1 AND x.patient_id = $2 ORDER BY x.diagnosis_date DESC NULLS LAST, x.created_at DESC`, [req.user.tenantId, req.params.patientId]);
+    const r = await query(`${HIST_SELECT} WHERE x.tenant_id = $1 AND x.patient_id = $2 AND x.migrated_problem_id IS NULL ORDER BY x.diagnosis_date DESC NULLS LAST, x.created_at DESC`, [req.user.tenantId, req.params.patientId]);
     ok(res, r.rows.map(histOut));
 }));
 
@@ -362,7 +365,12 @@ recordsRouter.post('/Patient/createPatientHistory', historyWriters, h(async (req
         req.body,
     );
     await assertPatient(req, b.patientId);
-    if (b.categoryId && !(await query('SELECT 1 FROM history_categories WHERE id = $1 AND tenant_id = $2', [b.categoryId, req.user.tenantId])).rowCount) throw notFound('Category not found');
+    if (b.categoryId) {
+        const cat = (await query('SELECT name FROM history_categories WHERE id = $1 AND tenant_id = $2', [b.categoryId, req.user.tenantId])).rows[0];
+        if (!cat) throw notFound('Category not found');
+        // K4: a medical condition is a problem-list entry (POST /api/patients/:id/problems), not a history row.
+        if (String(cat.name).toLowerCase() === 'medical') throw badRequest('Medical conditions are recorded on the problem list (Diagnoses tab), not in History');
+    }
     const r = await query(
         `INSERT INTO patient_history (tenant_id, patient_id, category_id, conditions, diagnosis_date, notes) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
         [req.user.tenantId, b.patientId, b.categoryId || null, b.conditions, b.diagonosisDate ?? b.diagnosisDate ?? null, b.notes || null],

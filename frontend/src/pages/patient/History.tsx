@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
 import { patientDataAPI } from '../../services/api';
@@ -190,6 +191,10 @@ const History: React.FC = () => {
 
         {/* Card View */}
         <div>
+          {/* K4 (UI-06): medical conditions live on the Diagnoses tab (problem list); History keeps surgical, family, social and obstetric history. */}
+          <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100" role="note">
+            Medical conditions are recorded on the <Link to={patientId ? `/app/facesheet/${encodeURIComponent(patientId)}/diagnoses` : '/app/patients/list'} className="font-semibold underline">Diagnoses</Link> tab (the problem list). This tab holds surgical, family, social and obstetric history.
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {loadError ? (
               <ModuleErrorState message={loadError} onRetry={() => void fetchHistory()} retrying={loading} />

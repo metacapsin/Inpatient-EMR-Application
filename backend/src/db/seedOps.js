@@ -144,10 +144,16 @@ export async function seedOpsDemo(db, tenantId, { password }) {
     for (const n of ['Medical', 'Surgical', 'Family', 'Social', 'Obstetric']) {
         cat[n] = (await one('INSERT INTO history_categories (tenant_id, name) VALUES ($1,$2) ON CONFLICT (tenant_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id', [t, n])).id;
     }
+    // K4: medical conditions are problem-list rows (uncoded, source='history' — the ICD-10 catalog is
+    // seeded separately by db:seed:icd10); History keeps the surgical row only.
     await db.query(
-        `INSERT INTO patient_history (tenant_id, patient_id, category_id, conditions, diagnosis_date, notes) VALUES
-         ($1,$2,$3,'Hypertension','2010-06-15','Controlled on lisinopril'), ($1,$2,$3,'Type 2 diabetes','2014-02-20','Diet + metformin'), ($1,$2,$4,'Cholecystectomy','2003-11-05','Uncomplicated')`,
-        [t, p0, cat.Medical, cat.Surgical],
+        `INSERT INTO problems (tenant_id, patient_id, icd10_code, icd10_description, status, chronicity, onset_date, source) VALUES
+         ($1,$2,NULL,'Hypertension','active','chronic','2010-06-15','history'), ($1,$2,NULL,'Type 2 diabetes','active','chronic','2014-02-20','history')`,
+        [t, p0],
+    );
+    await db.query(
+        `INSERT INTO patient_history (tenant_id, patient_id, category_id, conditions, diagnosis_date, notes) VALUES ($1,$2,$3,'Cholecystectomy','2003-11-05','Uncomplicated')`,
+        [t, p0, cat.Surgical],
     );
     await db.query(
         `INSERT INTO lab_orders (tenant_id, patient_id, encounter_id, lab_tests, order_status, priority, ordering_provider_name, office_notes)
