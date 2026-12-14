@@ -209,6 +209,11 @@ problemsRouter.patch('/api/problems/:id', clinicalWriters, h(async (req, res) =>
     if ((poa || isPrincipal) && !encounterId) {
         throw badRequest('poa and isPrincipal require encounterId');
     }
+    // K4: a principal diagnosis / POA indicator is a coded concept — an uncoded row migrated from
+    // History must be re-entered with an ICD-10 code first.
+    if ((poa || isPrincipal) && !existing.icd10_code) {
+        throw badRequest('An uncoded condition cannot be the principal diagnosis or carry a POA indicator — add it as a coded problem first');
+    }
 
     if (nextStatus === 'resolved') {
         if (!resolvedDate) resolvedDate = new Date().toISOString().slice(0, 10);
@@ -243,7 +248,7 @@ problemsRouter.patch('/api/problems/:id', clinicalWriters, h(async (req, res) =>
             throw conflict('This encounter already has a principal diagnosis');
         }
         if (e.code === '23505') {
-            throw conflict('An active problem with this ICD-10 code already exists for this patient');
+            throw conflict(existing.icd10_code ? 'An active problem with this ICD-10 code already exists for this patient' : 'An active problem with this description already exists for this patient');
         }
         throw e;
     }

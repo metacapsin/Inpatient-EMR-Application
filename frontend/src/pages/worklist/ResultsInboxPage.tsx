@@ -30,12 +30,13 @@ export default function ResultsInboxPage() {
     const q = useWorklist<ResultsInboxRow, ResultsInboxPayload>(['results', tab], () => getResultsInbox(tab));
     // Phase D2: say which scope the server applied (nurses: assigned beds / department wards / unit / all).
     const scopeText = (() => {
-        const sc = q.data?.scope;
-        const dept = q.data?.department?.name;
+        if (!q.data) return '';
+        const sc = q.data.scope;
+        const dept = q.data.department?.name;
         if (sc === 'mine') return 'Scope: your patients and your orders.';
         if (sc === 'assigned') return 'Scope: your assigned beds today.';
+        if (sc === 'charge') return 'Scope: the unit you are charging today.';
         if (sc === 'department') return `Scope: ${dept ? `${dept}'s wards` : "your department's wards"}.`;
-        if (sc === 'unit') return 'Scope: the selected unit.';
         return 'Scope: the whole facility.';
     })();
     const tiles = useMemo(() => q.data?.tiles ?? [], [q.data?.tiles]);
@@ -91,7 +92,7 @@ export default function ResultsInboxPage() {
         <DepartmentWorklist<ResultsInboxRow>
             eyebrow="Clinical"
             title="Results inbox"
-            subtitle={`Critical lab results to acknowledge, final results to review, and what's already been cleared. ${scopeText}`}
+            subtitle={`Critical lab results to acknowledge, final results to review, and what's already been cleared.${scopeText ? ` ${scopeText}` : ''}`}
             tiles={tiles}
             columns={columns}
             rows={rows}

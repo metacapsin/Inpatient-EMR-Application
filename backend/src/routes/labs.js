@@ -4,6 +4,7 @@ import { query, withTx } from '../db/pool.js';
 import { badRequest, conflict, forbidden, h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { userHas } from '../lib/permissions.js';
+import { nursingScope, scopeWhere } from '../lib/worklists/nursingScope.js';
 import { resolveCriticalNotifyTargets } from '../lib/criticalNotify.js';
 import { notify } from '../lib/notifications.js';
 import { insertPatientDocument, sendPatientDocument } from '../lib/documentUpload.js';
@@ -153,7 +154,7 @@ async function notifyCritical(db, req, order, results) {
         // Phase C5: no patient identity in the message (the link + metadata carry the id; the
         // signed-in viewer's own chart resolves a display name) — was `for <name> (<mrn>)`.
         const msg = `CRITICAL ${r.test_name}: ${r.value_num ?? r.value_text ?? ''} ${r.unit ?? ''} — acknowledgement required`.replace(/\s+/g, ' ').trim();
-        const metadata = { labOrderId: order.id, labResultId: r.id, patientId: order.patient_id, link: `/lab-results/critical` };
+        const metadata = { labOrderId: order.id, labResultId: r.id, patientId: order.patient_id, link: `/app/worklist/results?tab=critical` };
         await notify(db, {
             tenantId: req.user.tenantId,
             ...(targets ? { userIds: targets } : { roles: ['physician', 'nurse'] }),
@@ -289,7 +290,12 @@ labsRouter.get('/lab-results/critical', readers, h(async (req, res) => {
     const q = parse(z.object({ unitId: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }), req.query);
     const params = [req.user.tenantId];
     let where = 'lr.tenant_id = $1 AND lr.is_critical AND lr.acknowledged_at IS NULL';
-    if (q.unitId) { params.push(q.unitId); where += ` AND w.id = $${params.length}`; }
+    // Phase D hardening: nurses get the same scope chain as their worklist (assigned beds → charge
+    // ward → department wards → all; `unitId` outside the department is refused). Other roles may
+    // still narrow to a unit.
+    if (req.user.role === 'nurse' || req.user.role === 'charge_nurse') {
+        where += scopeWhere(await nursingScope(req, q.unitId), params);
+    } else if (q.unitId) { params.push(q.unitId); where += ` AND w.id = $${params.length}`; }
     params.push(q.limit);
     const r = await query(
         `SELECT lr.*, ru.first_name || ' ' || ru.last_name AS resulted_by_name, NULL AS acknowledged_by_name,
@@ -327,13 +333,20 @@ labsRouter.put('/lab-orders/:id/results/:rid', resulters, h(async (req, res) => 
         // actually acknowledged.
         const valueChanged = valueNum !== num(r.value_num) || (valueText ?? null) !== (r.value_text ?? null);
         const clearAck = flags.isCritical && (!r.is_critical || valueChanged);
+        // Phase D hardening: a critical corrected to a normal value is no longer escalating — clear
+        // both escalation markers (not only on clearAck) so no "Escalated" pill outlives the
+        // criticality; and only a changed VALUE restarts the result clock (`resulted_at`, which the
+        // escalation windows and "unacknowledged for" are measured from) — a comment/unit edit
+        // must not delay an attending escalation by another hour.
+        const clearEscalation = clearAck || !flags.isCritical;
         const upd = (await db.query(
             `UPDATE lab_results SET value_num = $1, value_text = $2, unit = COALESCE($3, unit), ref_low = $4, ref_high = $5, abnormal_flag = $6, is_critical = $7,
-                    status = 'corrected', comment = $8, resulted_at = now(), resulted_by = $9, acknowledged_by = CASE WHEN $11 THEN NULL ELSE acknowledged_by END,
-                    acknowledged_at = CASE WHEN $11 THEN NULL ELSE acknowledged_at END, escalated_at = CASE WHEN $11 THEN NULL ELSE escalated_at END,
-                    escalated_attending_at = CASE WHEN $11 THEN NULL ELSE escalated_attending_at END
+                    status = 'corrected', comment = $8, resulted_at = CASE WHEN $13 THEN now() ELSE resulted_at END, resulted_by = $9,
+                    acknowledged_by = CASE WHEN $11 THEN NULL ELSE acknowledged_by END,
+                    acknowledged_at = CASE WHEN $11 THEN NULL ELSE acknowledged_at END, escalated_at = CASE WHEN $12 THEN NULL ELSE escalated_at END,
+                    escalated_attending_at = CASE WHEN $12 THEN NULL ELSE escalated_attending_at END
              WHERE id = $10 RETURNING *`,
-            [valueNum, valueText ?? null, b.unit ?? null, refLow, refHigh, flags.abnormalFlag, flags.isCritical, comment, req.user.id, r.id, clearAck],
+            [valueNum, valueText ?? null, b.unit ?? null, refLow, refHigh, flags.abnormalFlag, flags.isCritical, comment, req.user.id, r.id, clearAck, clearEscalation, valueChanged],
         )).rows[0];
         if (upd.is_critical && clearAck) await notifyCritical(db, req, o, [upd]);
         // A correction can be the result that finally makes every ordered test final/corrected —

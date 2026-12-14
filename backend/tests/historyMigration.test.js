@@ -81,12 +81,15 @@ test('history migration: Medical history rows become inactive uncoded problem-li
 
     // The problem list carries them as inactive, uncoded, source='history'.
     const problems = (await call('GET', `/api/patients/${p.id}/problems?includeResolved=1`, { token: md.token })).body.data;
-    const htn = problems.find((x) => x.icd10Description === 'Hypertension');
+    const htn = problems.find((x) => x.icd10Description.startsWith('Hypertension'));
     assert.ok(htn, JSON.stringify(problems));
     assert.equal(htn.icd10Code, null);
     assert.equal(htn.status, 'inactive');
     assert.equal(htn.source, 'history');
     assert.equal(String(htn.onsetDate).slice(0, 10), '2010-06-15');
+    assert.equal(htn.icd10Description, 'Hypertension — Controlled', 'history notes are folded into the description');
+    const t2dm = problems.find((x) => x.icd10Description === 'Type 2 diabetes');
+    assert.ok(t2dm, 'no notes → description only');
     assert.ok(!(await call('GET', `/api/patients/${p.id}/problems`, { token: md.token })).body.data.some((x) => x.id === htn.id), 'inactive: not in the active-only default list');
 
     // Editable like any other problem: reactivate it with a chronicity.
@@ -100,6 +103,18 @@ test('history migration: Medical history rows become inactive uncoded problem-li
     assert.equal(refused.status, 400, JSON.stringify(refused.body));
     assert.match(refused.body.message, /problem list/i);
     assert.equal((await call('POST', '/Patient/createPatientHistory', { token: md.token, body: { patientId: p.id, categoryId: cat('Social'), conditions: 'Former smoker' } })).status, 201);
+
+    // Hardening: an uncoded row cannot be the principal diagnosis; a migrated history row cannot be
+    // deleted; two uncoded rows with the same description cannot both be active.
+    const enc = (await call('POST', '/api/admissions', { token: t.token, body: { patientId: p.id, bedId: (await (async () => { const w = (await call('POST', '/Wards/CreateWard', { token: t.token, body: { name: `W-${suffix}` } })).body.data; const r = (await call('POST', '/Rooms/CreateRoom', { token: t.token, body: { wardId: w.id, roomNumber: '1' } })).body.data; return (await call('POST', '/Beds/CreateBed', { token: t.token, body: { roomId: r.id, bedLabel: 'A' } })).body.data.id; })()), admissionType: 'emergency', diagnosis: 'x' } })).body.data.encounter.id;
+    assert.equal((await call('PATCH', `/api/problems/${htn.id}`, { token: md.token, body: { encounterId: enc, isPrincipal: true } })).status, 400);
+    const migratedRow = (await pool.query('SELECT id FROM patient_history WHERE patient_id = $1 AND migrated_problem_id IS NOT NULL LIMIT 1', [p.id])).rows[0];
+    assert.equal((await call('DELETE', `/Patient/deletePatientHistory/${migratedRow.id}`, { token: md.token })).status, 409);
+    await pool.query(`INSERT INTO problems (tenant_id, patient_id, icd10_code, icd10_description, status, source) VALUES ($1,$2,NULL,'Hypertension — Controlled','inactive','history')`, [t.tenantId, p.id]);
+    const dupId = (await pool.query(`SELECT id FROM problems WHERE patient_id = $1 AND status = 'inactive' AND source = 'history' AND icd10_description = 'Hypertension — Controlled'`, [p.id])).rows[0].id;
+    const dup = await call('PATCH', `/api/problems/${dupId}`, { token: md.token, body: { status: 'active' } });
+    assert.equal(dup.status, 409, JSON.stringify(dup.body));
+    assert.match(dup.body.message, /description/);
 
     // The schema guard: a clinical (coded) problem can never be uncoded.
     await assert.rejects(

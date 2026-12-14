@@ -86,7 +86,7 @@ Tenant setup; Patient search; Allergies (one failing test to fix); Bed managemen
 Staff management; Authentication; RBAC; Patient registration; Patient details; Immunizations; Consent; Admission; Transfers; Vital signs; Problem list; Care plans; I/O; CPOE; Medication orders; e-Prescribing; CDS; Drug database; Laboratory; Consultations; Infection control; Discharge; ADT notifications; Insurance; In-app notifications; Reporting; FHIR API; SMART/portal; Staff scheduling (backend); Database architecture.
 
 ### UI Only (7)
-Nursing assessments (risk scores); Allied health notes; Dietary; Prior authorization; Quality measures; Invoices tab; Triage / symptom assessment / daily log / health alerts / chronic dashboard (dead-endpoint pages).
+Nursing assessments (risk scores); Allied health notes; Dietary; Prior authorization; Quality measures; Invoices tab; Triage / symptom assessment / daily log / health alerts / chronic dashboard (dead-endpoint pages). *(Removed 2026-12-14 — dead-code cleanup, see `rbac/09-phase-d-completed.md` §Step K.)*
 
 ### Backend Only (3)
 Patient documents (no upload UI); Staff scheduling (UI on fixtures); ADT recipient directory (no UI).

@@ -70,6 +70,9 @@ facilityRouter.delete('/Wards/deleteWardById/:id', admin, h(async (req, res) => 
     await assertNoActiveEncounters('r.ward_id = $1', [req.params.id]);
     const r = await query('DELETE FROM wards WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('Ward not found');
+    // Phase D: departments.ward_ids is JSONB (no FK) — drop the id so no nursing department keeps a
+    // dead ward in its scope.
+    await query(`UPDATE departments SET ward_ids = ward_ids - $1::text WHERE tenant_id = $2 AND ward_ids ? $1`, [req.params.id, req.user.tenantId]);
     res.json({ status: 'success', message: 'Ward deleted' });
 }));
 

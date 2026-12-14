@@ -356,20 +356,10 @@ export const dashboardAPI = {
 // Patient / registration API - separate axios instance (no auth interceptor)
 // const PATIENT_API_BASE_URL = import.meta.env.VITE_PATIENT_API_BASE_URL || 'https://devapi.mdcareproviders.com';
 
-const patientApi: AxiosInstance = axios.create({
-  baseURL: BASE_URL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-  withCredentials: false,
-});
-
 // Patient API
-// The legacy /Patient-Portal/* self-registration, login and reset clients were removed (K2): the
-// patient portal authenticates through /patient-auth/* (services/patientAuth) instead.
+// The legacy /Patient-Portal/* self-registration, login, reset and forgot-password clients were
+// removed (K2): the patient portal authenticates through /patient-auth/* (services/patientApi.ts).
 export const patientAPI = {
-  forgotPassword: (email: string) =>
-    patientApi.post('/forgotPassword', { email }),
 
   // Get patient by ID. Pass token when calling right after login. Use cacheBust to force fresh data (e.g. after profile picture update).
   getPatientByID: (id: string, token?: string, cacheBust?: boolean) =>

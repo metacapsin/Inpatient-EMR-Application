@@ -2,7 +2,7 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { ApiError } from '../lib/http.js';
-import { effectivePermissions, userHas } from '../lib/permissions.js';
+import { effectivePermissions, roleHas, userHas } from '../lib/permissions.js';
 import { loadOverrides } from '../lib/permissionOverrides.js';
 
 /**
@@ -72,7 +72,10 @@ export const requirePermission =
         next(
             new ApiError(
                 403,
-                role === 'admin'
+                // The SEC-17 wording only when the registry itself withholds every key from admin (a
+                // clinical act); an admin refused a key the hospital revoked by override gets the
+                // generic message.
+                role === 'admin' && keys.length > 0 && keys.every((k) => !roleHas('admin', k))
                     ? 'This action requires a clinical role — an administrator account cannot perform it.'
                     : 'You do not have permission to perform this action',
                 { permission: keys[0] ?? null, permissions: keys },

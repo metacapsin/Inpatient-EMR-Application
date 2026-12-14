@@ -37,7 +37,9 @@ export function toFhirCondition(row) {
             row.status === 'entered_in_error' ? 'entered-in-error' : 'confirmed',
         ),
         category: [codeable('http://terminology.hl7.org/CodeSystem/condition-category', 'problem-list-item', 'Problem List Item')],
-        code: codeable(SYSTEMS.icd10, code, display, display),
+        // K4: a condition migrated from the History tab has no ICD-10 code — emit `text` only (a
+        // Coding with an empty `code` is not valid FHIR).
+        code: code ? codeable(SYSTEMS.icd10, code, display, display) : { text: display },
         subject: patientRef('Patient', String(row.patient_id)),
         onsetDateTime: row.onset_date ? String(row.onset_date) : undefined,
         abatementDateTime: row.resolved_date ? String(row.resolved_date) : undefined,

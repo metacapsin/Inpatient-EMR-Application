@@ -56,7 +56,9 @@ export async function seedNursingDepartment(db, tenantId) {
         dept = await one(`INSERT INTO departments (tenant_id, name, type, ward_ids) VALUES ($1, 'Inpatient Nursing', 'nursing', $2::jsonb) RETURNING id`, [t, JSON.stringify(wardIds)]);
         created = true;
     }
-    const nurse = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'nurse' AND department_id IS NULL ORDER BY created_at LIMIT 1`, [t]);
+    // nurse@ by address (not "first nurse without a department" — on a re-run that would pull one
+    // more nurse into the department each time).
+    const nurse = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'nurse' AND (department_id IS NULL OR department_id = $2) ORDER BY (lower(username) = 'nurse' OR lower(email) LIKE 'nurse@%') DESC, created_at LIMIT 1`, [t, dept.id]);
     const charge = await one(`SELECT id FROM users WHERE tenant_id = $1 AND role = 'charge_nurse' ORDER BY created_at LIMIT 1`, [t]);
     if (nurse) await db.query('UPDATE users SET department_id = $1 WHERE id = $2 AND department_id IS NULL', [dept.id, nurse.id]);
     if (charge) await db.query('UPDATE users SET department_id = $1 WHERE id = $2 AND department_id IS NULL', [dept.id, charge.id]);

@@ -100,7 +100,15 @@ export const config = {
     // RBAC Phase D3: second escalation step — still unacknowledged after this many minutes, the
     // encounter's attending physician is notified (fallback: the ordering physician, then every
     // physician). Must be later than the charge-nurse step to mean anything.
-    criticalResultEscalationAttendingMinutes: Number(process.env.CRITICAL_RESULT_ESCALATION_ATTENDING_MINUTES || 60),
+    criticalResultEscalationAttendingMinutes: (() => {
+        const charge = Number(process.env.CRITICAL_RESULT_ESCALATION_MINUTES || 30);
+        const attending = Number(process.env.CRITICAL_RESULT_ESCALATION_ATTENDING_MINUTES || 60);
+        if (attending <= charge) {
+            console.warn(`[config] CRITICAL_RESULT_ESCALATION_ATTENDING_MINUTES (${attending}) must exceed CRITICAL_RESULT_ESCALATION_MINUTES (${charge}); using ${charge + 1}`);
+            return charge + 1;
+        }
+        return attending;
+    })(),
     // Stedi healthcare APIs (payer directory + 270/271 eligibility). No key = integration disabled and
     // every check reports status 'skipped'. Tests never talk to Stedi unless STEDI_TEST_LIVE=1.
     stedi: {

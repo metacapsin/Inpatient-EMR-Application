@@ -352,8 +352,15 @@ export function permissionsForRole(role) {
 export function isOverridable(role, key) {
     if (!isRole(role) || !PERMISSIONS.includes(key)) return false;
     if (role === 'admin' && ADMIN_EXCLUDED_CLINICAL_KEYS.includes(key)) return false;
+    if (role === 'admin' && ADMIN_LOCKED_KEYS.includes(key)) return false;
     return true;
 }
+
+/**
+ * Keys the administrator role must always keep, so a hospital cannot lock itself out of the screens
+ * that manage access (there is no platform-side recovery path for role_permission_overrides).
+ */
+export const ADMIN_LOCKED_KEYS = Object.freeze(['settings.roles', 'settings.users']);
 
 /**
  * Effective permission set for a role under a tenant's overrides: registry ∪ grants − revokes.

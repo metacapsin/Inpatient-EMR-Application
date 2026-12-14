@@ -20,7 +20,7 @@ Sound Express 5 + Postgres core with three separated JWT spaces, transactional w
 
 ## 2. Frontend structure: Needs Improvement
 
-~560 components, consistent design system (Tailwind + lucide, brown "Codavia" theme), lazy routes, error boundary. Problems: (a) silent mock fallbacks on care plan, I/O, code events, HAI, radiology (4.5-5s timeout then fabricated data, session pinned to mock); (b) CDI/denials/staffing UIs default to mock stores though their backends are complete; (c) ~30 dead endpoints in `services/api.ts` and `healthMonitoringService.ts`; (d) no shared patient cache; (e) six facesheet modules hidden from navigation; (f) orphaned files (`RiskAssessments.tsx`, `PatientSteps.tsx`, `LabAIHighlightsSidebar.tsx`, `NextVisitPrepCard.tsx`, `AIChatAssistant/*`, six `pages/reports/*` stubs, `SignupPage.tsx` unrouted).
+~560 components, consistent design system (Tailwind + lucide, brown "Codavia" theme), lazy routes, error boundary. Problems: (a) silent mock fallbacks on care plan, I/O, code events, HAI, radiology (4.5-5s timeout then fabricated data, session pinned to mock); (b) CDI/denials/staffing UIs default to mock stores though their backends are complete; (c) ~30 dead endpoints in `services/api.ts` and `healthMonitoringService.ts`; (d) no shared patient cache; (e) six facesheet modules hidden from navigation; (f) orphaned files (`RiskAssessments.tsx`, `PatientSteps.tsx`, `LabAIHighlightsSidebar.tsx`, `NextVisitPrepCard.tsx`, `AIChatAssistant/*`, six `pages/reports/*` stubs, `SignupPage.tsx` unrouted). *(Removed 2026-12-14 — dead-code cleanup, see `rbac/09-phase-d-completed.md` §Step K.)*
 
 ## 3. Backend structure: Completed and Verified (with gaps)
 

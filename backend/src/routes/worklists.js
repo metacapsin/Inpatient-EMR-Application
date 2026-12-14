@@ -10,10 +10,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
-import { ApiError, h, ok as okHttp, parse } from '../lib/http.js';
+import { h, ok as okHttp, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { userHas } from '../lib/permissions.js';
-import { currentShift } from '../lib/criticalNotify.js';
+import { assignmentDateOffset, currentShift } from '../lib/criticalNotify.js';
+import { nursingScope, scopeWhere } from '../lib/worklists/nursingScope.js';
 import { REQUIRED_DISCHARGE_CONSENTS } from './consent.js';
 import { LOCATION_COLUMNS, PRIORITY_ORDER, activeLocationJoin, ageMinutes, encounterLocationJoin, iso, patientDisplay, tile } from '../lib/worklists/common.js';
 
@@ -51,7 +52,7 @@ worklistsRouter.get('/api/worklists', h(async (req, res) => {
 const todayStart = `date_trunc('day', now())`;
 
 /** Phase D3: 'attending' | 'charge' | null — the latest escalation step fired on an unacknowledged critical. */
-const escalationStep = (x) => (x.acknowledged_at ? null : x.escalated_attending_at ? 'attending' : x.escalated_at ? 'charge' : null);
+const escalationStep = (x) => (!x.is_critical || x.acknowledged_at ? null : x.escalated_attending_at ? 'attending' : x.escalated_at ? 'charge' : null);
 
 /** Count helper: `SELECT count(*)::int AS n FROM ... WHERE ...` with tenant as $1. */
 async function count(sql, params) {
@@ -130,15 +131,18 @@ worklistsRouter.get('/api/worklists/lab', requirePermission('labs.worklist'), h(
 // scope chain. Physician = my patients (attending) or my orders; nurse/charge nurse = the nursing
 // scope chain (assigned beds -> unit -> all); everyone else holding `labs.result.view` (pharmacist,
 // quality, admin) sees every result — pharmacist is read-only here (no verify/review permission).
-async function resultsInboxScope(req, unitId, params) {
+const isNursingRole = (req) => req.user.role === 'nurse' || req.user.role === 'charge_nurse';
+/** The nursing scope is resolved once per request and passed down (it costs two queries). */
+async function nursingScopeFor(req, unitId) {
+    return isNursingRole(req) ? nursingScope(req, unitId) : null;
+}
+function resultsInboxScope(req, scope, params) {
     if (req.user.role === 'physician') {
         const a = params.push(req.user.id);
         const b = params.push(req.user.id);
         return ` AND (e.attending_physician_id = $${a} OR lo.created_by = $${b})`;
     }
-    if (req.user.role === 'nurse' || req.user.role === 'charge_nurse') {
-        return scopeWhere(await nursingScope(req, unitId), params);
-    }
+    if (scope) return scopeWhere(scope, params);
     return '';
 }
 const RESULTS_INBOX_WHERE = {
@@ -150,22 +154,20 @@ const RESULTS_INBOX_WHERE = {
 /** Imaging scope mirrors resultsInboxScope but joins directly off `ro.encounter_id` (radiology_orders
  *  already carries it — no need to go via the patient's active encounter). Phase C C2: the 'final'
  *  tab unions imaging finals with a report attached. */
-async function imagingResultsScope(req, unitId, params) {
+function imagingResultsScope(req, scope, params) {
     if (req.user.role === 'physician') {
         const a = params.push(req.user.id);
         const b = params.push(req.user.id);
         return ` AND (e.attending_physician_id = $${a} OR ro.ordered_by = $${b})`;
     }
-    if (req.user.role === 'nurse' || req.user.role === 'charge_nurse') {
-        return scopeWhere(await nursingScope(req, unitId), params);
-    }
+    if (scope) return scopeWhere(scope, params);
     return '';
 }
 const IMAGING_FINAL_WHERE = `ro.status IN ('Final', 'Amended') AND ro.report_document_id IS NOT NULL`;
 
-async function countImagingFinal(req, unitId) {
+async function countImagingFinal(req, scope) {
     const params = [req.user.tenantId];
-    const scopeWhere = await imagingResultsScope(req, unitId, params);
+    const scopeWhere = imagingResultsScope(req, scope, params);
     return count(
         `SELECT count(*)::int AS n FROM radiology_orders ro
          LEFT JOIN encounters e ON e.id = ro.encounter_id
@@ -174,9 +176,9 @@ async function countImagingFinal(req, unitId) {
         params,
     );
 }
-async function imagingFinalRows(req, unitId) {
+async function imagingFinalRows(req, scope) {
     const params = [req.user.tenantId];
-    const scopeWhere = await imagingResultsScope(req, unitId, params);
+    const scopeWhere = imagingResultsScope(req, scope, params);
     const r = await query(
         `SELECT ro.*, p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS}
          FROM radiology_orders ro
@@ -212,9 +214,10 @@ async function imagingFinalRows(req, unitId) {
 worklistsRouter.get('/api/worklists/results', requirePermission('labs.result.view'), h(async (req, res) => {
     const q = parse(z.object({ tab: z.enum(['critical', 'final', 'reviewed']).default('critical'), unit: z.string().trim().min(1).optional() }), req.query);
     const t = req.user.tenantId;
+    const nursingScoped = await nursingScopeFor(req, q.unit);
     const countFor = async (tab) => {
         const params = [t];
-        const scopeWhere = await resultsInboxScope(req, q.unit, params);
+        const scopeWhere = resultsInboxScope(req, nursingScoped, params);
         return count(
             `SELECT count(*)::int AS n FROM lab_results lr JOIN lab_orders lo ON lo.id = lr.lab_order_id
              LEFT JOIN encounters e ON e.patient_id = lr.patient_id AND e.status <> 'discharged'
@@ -223,10 +226,10 @@ worklistsRouter.get('/api/worklists/results', requirePermission('labs.result.vie
             params,
         );
     };
-    const [critical, labFinal, reviewed, imgFinal] = await Promise.all([countFor('critical'), countFor('final'), countFor('reviewed'), countImagingFinal(req, q.unit)]);
+    const [critical, labFinal, reviewed, imgFinal] = await Promise.all([countFor('critical'), countFor('final'), countFor('reviewed'), countImagingFinal(req, nursingScoped)]);
     const final = labFinal + imgFinal;
     const params = [t];
-    const scopeWhere = await resultsInboxScope(req, q.unit, params);
+    const scopeWhere = resultsInboxScope(req, nursingScoped, params);
     const r = await query(
         `SELECT lr.*, p.first_name, p.last_name, p.mrn, lo.accession_number, lo.id AS lab_order_id,
                 ${LOCATION_COLUMNS}
@@ -260,9 +263,8 @@ worklistsRouter.get('/api/worklists/results', requirePermission('labs.result.vie
     }));
     // Only the 'final' tab unions imaging (plan §3 C2) — imaging has no separate "reviewed" step in
     // this phase, and its criticals are communicated through the chart, not this inbox's critical tab.
-    const rows = q.tab === 'final' ? [...labRows, ...(await imagingFinalRows(req, q.unit))].sort((a, b) => (b.resultedAt ?? '').localeCompare(a.resultedAt ?? '')).slice(0, ROW_LIMIT) : labRows;
+    const rows = q.tab === 'final' ? [...labRows, ...(await imagingFinalRows(req, nursingScoped))].sort((a, b) => (b.resultedAt ?? '').localeCompare(a.resultedAt ?? '')).slice(0, ROW_LIMIT) : labRows;
     // Phase D2: nurses see which scope applied (same chain as the nursing worklist); physicians 'mine'.
-    const nursingScoped = req.user.role === 'nurse' || req.user.role === 'charge_nurse' ? await nursingScope(req, q.unit) : null;
     ok(res, {
         scope: nursingScoped ? nursingScoped.scope : req.user.role === 'physician' ? 'mine' : 'all',
         department: nursingScoped?.department ?? null,
@@ -430,7 +432,7 @@ worklistsRouter.get('/api/worklists/provider', requirePermission('orders.cosign'
     } else if (q.tab === 'results') {
         const r = await query(
             `SELECT lr.id, lr.patient_id, lr.lab_order_id, lr.test_name, lr.value_num, lr.value_text, lr.unit, lr.abnormal_flag, lr.status AS result_status, lr.resulted_at,
-                    lr.escalated_at, lr.escalated_attending_at,
+                    lr.is_critical, lr.acknowledged_at, lr.escalated_at, lr.escalated_attending_at,
                     p.first_name, p.last_name, p.mrn, ${LOCATION_COLUMNS}
              FROM lab_results lr
              JOIN patients p ON p.id = lr.patient_id
@@ -528,61 +530,6 @@ worklistsRouter.get('/api/worklists/provider', requirePermission('orders.cosign'
 // never), critical results to acknowledge. Rows: one per patient.
 const MEDS_DUE_WINDOW = `BETWEEN now() - interval '60 minutes' AND now() + interval '60 minutes'`;
 
-/**
- * Nursing scope chain (Phase B, extended in Phase D2): beds assigned to me on today's staffing
- * assignment (current shift first) → the wards my department covers (`departments.ward_ids`) →
- * the requested `?unit=` → every active encounter. The applied step is reported back as `scope`
- * (`assigned` | `department` | `unit` | `all`) so the page can say which applied.
- *
- * A nurse whose department covers wards may only ask for a unit inside them; a caller holding
- * `beds.manage` (charge nurse, bed manager) may look across wards (plan §7 decision 2, read-only).
- * Physicians never pass through here (attending relationship instead); lab, imaging, pharmacy, HIM
- * and billing are facility-wide.
- */
-async function nursingScope(req, unitId) {
-    const t = req.user.tenantId;
-    const shift = currentShift();
-    const base = { shift, bedIds: null, wardIds: null, department: null, allowedWardIds: null };
-    const dept = (
-        await query(
-            `SELECT d.id, d.name, d.ward_ids FROM users u JOIN departments d ON d.id = u.department_id
-             WHERE u.id = $1 AND u.tenant_id = $2`,
-            [req.user.id, t],
-        )
-    ).rows[0];
-    const deptWards = dept && Array.isArray(dept.ward_ids) ? dept.ward_ids : [];
-    const crossWard = userHas(req.user, 'beds.manage');
-    if (dept) base.department = { id: dept.id, name: dept.name, wardIds: deptWards };
-    if (deptWards.length && !crossWard) base.allowedWardIds = deptWards;
-
-    const mine = await query(
-        `SELECT DISTINCT jsonb_array_elements_text(na.assigned_bed_ids) AS bed_id, a.shift
-         FROM staffing_nurse_assignments na JOIN staffing_assignments a ON a.id = na.assignment_id
-         WHERE a.tenant_id = $1 AND a.assignment_date = CURRENT_DATE AND na.nurse_id = $2`,
-        [t, req.user.id],
-    );
-    if (mine.rowCount && !unitId) {
-        const onShift = mine.rows.filter((r) => r.shift === shift);
-        const picked = onShift.length ? onShift : mine.rows;
-        return { ...base, scope: 'assigned', bedIds: [...new Set(picked.map((r) => r.bed_id))] };
-    }
-    if (unitId) {
-        if (base.allowedWardIds && !base.allowedWardIds.includes(unitId)) {
-            throw new ApiError(403, 'That unit is outside your department. A charge nurse can view other wards.', { unitId }, 'UNIT_OUT_OF_SCOPE');
-        }
-        return { ...base, scope: 'unit', wardIds: [unitId] };
-    }
-    if (deptWards.length) return { ...base, scope: 'department', wardIds: deptWards };
-    return { ...base, scope: 'all' };
-}
-
-/** `AND ...` fragment for the scope, pushing params; `wardAlias` is the wards table alias in the query. */
-function scopeWhere(scope, params, { bedCol = 'e.bed_id', wardCol = 'w.id' } = {}) {
-    if (scope.bedIds) { params.push(scope.bedIds); return ` AND ${bedCol} = ANY($${params.length}::text[])`; }
-    if (scope.wardIds) { params.push(scope.wardIds); return ` AND ${wardCol} = ANY($${params.length}::text[])`; }
-    return '';
-}
-
 worklistsRouter.get('/api/worklists/nursing', requirePermission('mar.administer'), h(async (req, res) => {
     const q = parse(z.object({ unit: z.string().trim().min(1).optional() }), req.query);
     const t = req.user.tenantId;
@@ -648,7 +595,7 @@ worklistsRouter.get('/api/worklists/nursing', requirePermission('mar.administer'
         wards: wards.map((w) => ({ id: w.id, name: w.name, code: w.code ?? null })),
         canViewAnyWard: !scope.allowedWardIds,
         tiles: [
-            tile('patients', scope.scope === 'assigned' ? 'Assigned patients' : scope.scope === 'unit' ? 'Patients on unit' : scope.scope === 'department' ? 'Patients on my wards' : 'Active patients', rows.length, 'info'),
+            tile('patients', scope.scope === 'assigned' ? 'Assigned patients' : scope.scope === 'charge' ? 'Patients on my unit' : scope.scope === 'unit' ? 'Patients on unit' : scope.scope === 'department' ? 'Patients on my wards' : 'Active patients', rows.length, 'info'),
             tile('meds_due', 'Meds due this hour', rows.reduce((n, x) => n + x.medsDue, 0), rows.some((x) => x.medsDue) ? 'warning' : undefined),
             tile('vitals_overdue', 'Vitals overdue', rows.filter((x) => x.vitalsOverdue).length, rows.some((x) => x.vitalsOverdue) ? 'warning' : undefined),
             tile('critical', 'Critical to acknowledge', rows.reduce((n, x) => n + x.criticalOpen, 0), rows.some((x) => x.criticalOpen) ? 'danger' : undefined),
@@ -673,11 +620,15 @@ worklistsRouter.get('/api/worklists/unit', requirePermission('beds.manage'), h(a
         const mine = await query(
             `SELECT a.ward_id FROM staffing_assignments a
              LEFT JOIN staffing_nurse_assignments na ON na.assignment_id = a.id
-             WHERE a.tenant_id = $1 AND a.assignment_date = CURRENT_DATE AND (a.charge_nurse_id = $2 OR na.nurse_id = $2)
+             WHERE a.tenant_id = $1 AND a.assignment_date = CURRENT_DATE - $4::int AND (a.charge_nurse_id = $2 OR na.nurse_id = $2)
              ORDER BY (a.shift = $3) DESC LIMIT 1`,
-            [t, req.user.id, shift],
+            [t, req.user.id, shift, assignmentDateOffset()],
         );
-        wardId = mine.rows[0]?.ward_id ?? wards[0]?.id ?? null;
+        // Phase D hardening: no staffing row → the first ward of my department (the nursing list
+        // directly above is scoped to those wards, so the two views agree) → the first ward.
+        const dept = (await query(`SELECT d.ward_ids FROM users u JOIN departments d ON d.id = u.department_id WHERE u.id = $1 AND u.tenant_id = $2`, [req.user.id, t])).rows[0];
+        const deptWard = (Array.isArray(dept?.ward_ids) ? dept.ward_ids : []).find((id) => wards.some((w) => w.id === id));
+        wardId = mine.rows[0]?.ward_id ?? deptWard ?? wards[0]?.id ?? null;
     }
     if (!wardId) return ok(res, { ward: null, wards: [], shift, tiles: [], rows: [] });
     const ward = wards.find((w) => w.id === wardId);
@@ -689,7 +640,7 @@ worklistsRouter.get('/api/worklists/unit', requirePermission('beds.manage'), h(a
                     p.first_name, p.last_name, p.mrn,
                     au.first_name || ' ' || au.last_name AS attending_name,
                     (SELECT u.first_name || ' ' || u.last_name FROM staffing_nurse_assignments na JOIN staffing_assignments a ON a.id = na.assignment_id JOIN users u ON u.id = na.nurse_id
-                      WHERE a.tenant_id = $1 AND a.ward_id = $2 AND a.assignment_date = CURRENT_DATE AND na.assigned_bed_ids ? b.id ORDER BY (a.shift = $3) DESC LIMIT 1) AS nurse_name,
+                      WHERE a.tenant_id = $1 AND a.ward_id = $2 AND a.assignment_date = CURRENT_DATE - $4::int AND na.assigned_bed_ids ? b.id ORDER BY (a.shift = $3) DESC LIMIT 1) AS nurse_name,
                     (SELECT q.status FROM evs_queue q WHERE q.bed_id = b.id AND q.status <> 'clean' ORDER BY q.created_at DESC LIMIT 1) AS evs_status,
                     (SELECT count(*)::int FROM transfer_requests tr WHERE tr.encounter_id = e.id AND tr.status = 'open') AS open_transfer,
                     (SELECT count(*)::int FROM lab_results lr WHERE lr.patient_id = e.patient_id AND lr.is_critical AND lr.acknowledged_at IS NULL) AS critical_open
@@ -701,7 +652,7 @@ worklistsRouter.get('/api/worklists/unit', requirePermission('beds.manage'), h(a
              LEFT JOIN users au ON au.id = e.attending_physician_id
              WHERE b.tenant_id = $1 AND w.id = $2
              ORDER BY rm.room_number, b.label`,
-            [t, wardId, shift],
+            [t, wardId, shift, assignmentDateOffset()],
         ),
         count(
             `SELECT count(*)::int AS n FROM transfer_requests tr
@@ -713,8 +664,8 @@ worklistsRouter.get('/api/worklists/unit', requirePermission('beds.manage'), h(a
             `SELECT count(DISTINCT na.nurse_id)::int AS assigned,
                     (SELECT count(DISTINCT s.staff_id)::int FROM staff_shifts s WHERE s.tenant_id = $1 AND s.ward_id = $2 AND s.status = 'scheduled' AND s.start_at <= now() AND s.end_at > now()) AS scheduled
              FROM staffing_assignments a JOIN staffing_nurse_assignments na ON na.assignment_id = a.id
-             WHERE a.tenant_id = $1 AND a.ward_id = $2 AND a.assignment_date = CURRENT_DATE AND a.shift = $3`,
-            [t, wardId, shift],
+             WHERE a.tenant_id = $1 AND a.ward_id = $2 AND a.assignment_date = CURRENT_DATE - $4::int AND a.shift = $3`,
+            [t, wardId, shift, assignmentDateOffset()],
         ),
     ]);
     const rows = beds.rows.map((x) => {

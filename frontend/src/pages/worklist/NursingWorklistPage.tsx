@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, FlaskConical, Pill } from 'lucide-react';
 import { usePermissions } from '../../auth/usePermissions';
@@ -32,12 +32,18 @@ export default function NursingWorklistPage() {
     const wards = useMemo(() => q.data?.wards ?? [], [q.data?.wards]);
     const department = q.data?.department ?? null;
     const canViewAnyWard = q.data?.canViewAnyWard ?? true;
+    // A unit that is no longer offered (removed from the department meanwhile) would 403 on every
+    // poll — fall back to the default scope instead of sticking on the error.
+    useEffect(() => {
+        if (unit && wards.length && !wards.some((w) => w.id === unit)) setUnit(undefined);
+    }, [unit, wards]);
 
     // Phase D2: say which step of the scope chain applied (assigned beds → department wards → unit → all).
     const scopeText = useMemo(() => {
         const wardName = (id: string) => wards.find((w) => w.id === id)?.name ?? 'selected unit';
         if (scope === 'assigned') return `Scope: your assigned beds · ${SHIFT_LABEL[shift]}`;
-        if (scope === 'unit') return `Scope: ${wardName(q.data?.unitId ?? '')}${department ? ` · ${department.name}` : ''} · no bed assignment for you today`;
+        if (scope === 'charge') return `Scope: ${(q.data?.wardIds ?? []).map(wardName).join(', ')} (the unit you are charging today) · ${SHIFT_LABEL[shift]}`;
+        if (scope === 'unit') return `Scope: ${wardName(q.data?.unitId ?? '')}${department ? ` · ${department.name}` : ''} (selected unit)`;
         if (scope === 'department') {
             const names = (q.data?.wardIds ?? []).map(wardName).join(', ');
             return `Scope: ${names || 'your department\'s wards'} (${department?.name ?? 'your department'}) · no bed assignment for you today`;
@@ -92,7 +98,7 @@ export default function NursingWorklistPage() {
     return (
         <DepartmentWorklist<NursingWorklistRow>
             eyebrow="Nursing"
-            title={scope === 'assigned' ? 'My patients' : 'Nursing worklist'}
+            title={scope === 'assigned' ? 'My patients' : scope === 'charge' ? 'My unit' : 'Nursing worklist'}
             subtitle={scopeText}
             tiles={tiles}
             columns={columns}

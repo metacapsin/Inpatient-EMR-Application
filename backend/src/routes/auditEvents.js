@@ -29,10 +29,16 @@ const filterSchema = z.object({
 });
 const isDenied = (f) => f.denied === '1' || f.denied === 'true';
 
-/** Builds `WHERE tenant_id = $1 AND ...` plus the matching params array for the filters above. */
+/** Builds `WHERE tenant_id = $1 AND ...` plus the matching params array for the filters above.
+ *  `tenantId` null (platform branch) means no tenant clause unless `f.tenantId` is given. */
 function buildWhere(f, tenantId) {
-    const clauses = ['tenant_id = $1'];
-    const params = [tenantId];
+    const clauses = [];
+    const params = [];
+    const scopeTenant = tenantId ?? f.tenantId ?? null;
+    if (scopeTenant) {
+        params.push(scopeTenant);
+        clauses.push(`tenant_id = $${params.length}`);
+    }
     if (f.patientId) {
         params.push(f.patientId);
         clauses.push(`patient_id = $${params.length}`);
@@ -63,7 +69,7 @@ function buildWhere(f, tenantId) {
         params.push(f.status);
         clauses.push(`status = $${params.length}`);
     }
-    return { where: clauses.join(' AND '), params };
+    return { where: clauses.length ? clauses.join(' AND ') : 'TRUE', params };
 }
 
 // GET /api/audit-events/denied/summary — the Audit Trail's "Denied access" tile: 403s in the last
@@ -117,13 +123,14 @@ auditEventsRouter.get(
         const f = parse(filterSchema.omit({ limit: true, skip: true }), req.query);
         const { where, params } = buildWhere(f, req.user.tenantId);
         const r = await query(`SELECT * FROM audit_events WHERE ${where} ORDER BY at DESC LIMIT 5000`, params);
-        const header = ['at', 'actorType', 'actorId', 'actorRole', 'action', 'resource', 'resourceId', 'patientId', 'encounterId', 'method', 'path', 'status', 'latencyMs', 'ip'];
+        // Phase D4: `permission` = the key a 403 was refused on (details.permission); keys only, no PHI.
+        const header = ['at', 'actorType', 'actorId', 'actorRole', 'action', 'resource', 'resourceId', 'patientId', 'encounterId', 'method', 'path', 'status', 'permission', 'latencyMs', 'ip'];
         const lines = [header.join(',')];
         for (const raw of rows(r.rows)) {
             lines.push(
                 header
                     .map((k) => {
-                        const v = raw[k];
+                        const v = k === 'permission' ? raw.details?.permission ?? null : raw[k];
                         if (v == null) return '';
                         const s = String(v).replace(/"/g, '""');
                         return /[",\n]/.test(s) ? `"${s}"` : s;
@@ -143,32 +150,11 @@ platformAuditEventsRouter.get(
     requirePlatformAuth,
     h(async (req, res) => {
         const f = parse(filterSchema.extend({ tenantId: z.string().trim().min(1).optional() }), req.query);
-        const clauses = [];
-        const params = [];
-        if (f.tenantId) {
-            params.push(f.tenantId);
-            clauses.push(`tenant_id = $${params.length}`);
-        }
-        if (f.actorId) {
-            params.push(f.actorId);
-            clauses.push(`actor_id = $${params.length}`);
-        }
-        if (f.action) {
-            params.push(f.action);
-            clauses.push(`action = $${params.length}`);
-        }
-        if (f.from) {
-            params.push(f.from);
-            clauses.push(`at >= $${params.length}`);
-        }
-        if (f.to) {
-            params.push(f.to);
-            clauses.push(`at <= $${params.length}`);
-        }
+        // Same filter set as the tenant route (patientId, resource, status, denied now apply here too).
+        const { where, params } = buildWhere(f, null);
         params.push(f.limit, f.skip);
-        const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
         const r = await query(
-            `SELECT * FROM audit_events ${where} ORDER BY at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
+            `SELECT * FROM audit_events WHERE ${where} ORDER BY at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
             params,
         );
         ok(res, rows(r.rows));

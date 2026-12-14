@@ -193,11 +193,12 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
 
     const load = async () => {
         setLoading(true);
-        const [u, d, w] = await Promise.all([listStaffUsers(), listDepartments(), getWards().catch(() => [] as FacilityWard[])]);
+        const [u, d, w] = await Promise.all([listStaffUsers(), listDepartments(), getWards().catch(() => null)]);
         if (!u.ok) toast.error(u.message);
         else setUsers(u.data);
         if (d.ok) setDepartments(d.data);
-        setWards(w);
+        if (w) setWards(w);
+        else toast.error('Ward list unavailable — department wards cannot be edited right now');
         setLoading(false);
     };
     useEffect(() => {
@@ -585,7 +586,7 @@ export const UsersRolesCard = forwardRef<HTMLElement>(function UsersRolesCard(_,
                                             </div>
                                         ) : null}
                                     </div>
-                                    {d.type === 'nursing' && deptEdit?.id !== d.id ? (
+                                    {d.type === 'nursing' && deptEdit?.id !== d.id && wards.length ? (
                                         <button type="button" className={settingsGhostButtonClass} onClick={() => setDeptEdit({ id: d.id, wardIds: [...d.wardIds] })}>
                                             <Pencil className="h-3.5 w-3.5" aria-hidden /> Wards
                                         </button>

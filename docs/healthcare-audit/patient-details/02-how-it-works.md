@@ -23,7 +23,7 @@ flowchart LR
 
 ## 2. Module list and gating
 
-`FACESHEET_PREVIEW_MODULE_PATHS` = `dietary`, `prior-auth`, `invoices`, `preventive-screening`. These have no server module. `isFacesheetModuleEnabled(path)` returns `false` for them unless `VITE_FACESHEET_PREVIEW_TABS=true`, which removes them from both navigation and `<Routes>` so a direct URL falls through to the Demographics redirect.
+`FACESHEET_PREVIEW_MODULE_PATHS` = `dietary`, `prior-auth`, `invoices`, `preventive-screening`. These have no server module. `isFacesheetModuleEnabled(path)` returns `false` for them unless `VITE_FACESHEET_PREVIEW_TABS=true`, which removes them from both navigation and `<Routes>` so a direct URL falls through to the Demographics redirect. *(Removed 2026-12-14 — dead-code cleanup, see `rbac/09-phase-d-completed.md` §Step K.)*
 
 Every other module is real and visible: Demographics, Vitals, Location, ADT, History, Diagnoses, Medications, Prescriptions, Allergies, Immunizations, Nursing Flowsheet, Care Plan, Infection Control, Orders, Labs, Lab Orders, Radiology, Documents, Consents, Notes, Visitors & Contacts.
 

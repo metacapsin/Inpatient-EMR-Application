@@ -7,7 +7,7 @@ import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { pool } from '../src/db/pool.js';
-import { currentShift } from '../src/lib/criticalNotify.js';
+import { assignmentDateOffset, currentShift } from '../src/lib/criticalNotify.js';
 
 let server;
 let base;
@@ -288,8 +288,8 @@ test('worklists: nursing — assigned nurse sees only her beds with meds due / v
     const t = fx.tenant.tenantId;
     // Today's staffing assignment on the fixture ward, current shift: fx.rn owns the admitted bed.
     const a = await pool.query(
-        `INSERT INTO staffing_assignments (tenant_id, ward_id, assignment_date, shift, charge_nurse_id) VALUES ($1,$2,CURRENT_DATE,$3,$4) RETURNING id`,
-        [t, fx.ward.id, currentShift(), fx.charge.id],
+        `INSERT INTO staffing_assignments (tenant_id, ward_id, assignment_date, shift, charge_nurse_id) VALUES ($1,$2,CURRENT_DATE - $5::int,$3,$4) RETURNING id`,
+        [t, fx.ward.id, currentShift(), fx.charge.id, assignmentDateOffset()],
     );
     fx.assignmentId = a.rows[0].id;
     await pool.query(`INSERT INTO staffing_nurse_assignments (assignment_id, nurse_id, assigned_bed_ids) VALUES ($1,$2,$3::jsonb)`, [fx.assignmentId, fx.rn.id, JSON.stringify([fx.bed.id])]);
@@ -717,8 +717,11 @@ test('worklists: nursing — a nurse with no assignment is scoped to her departm
 
     // The charge nurse (beds.manage) in the same department may look across wards.
     assert.equal((await call('PUT', `/auth/users/${fx.charge.id}`, { token: tk, body: { departmentId: dept.body.data.id } })).status, 200);
+    // fx.charge is charge_nurse_id on today's ward-A assignment (nursing test above) → the 'charge'
+    // step applies before the department step; she still sees every ward in the selector.
     const chargeDept = await call('GET', '/api/worklists/nursing', { token: fx.charge.token });
-    assert.equal(chargeDept.body.data.scope, 'department');
+    assert.equal(chargeDept.body.data.scope, 'charge');
+    assert.deepEqual(chargeDept.body.data.wardIds, [fx.ward.id]);
     assert.equal(chargeDept.body.data.canViewAnyWard, true);
     assert.ok(chargeDept.body.data.wards.length >= 2, 'every ward is offered to a charge nurse');
     const chargeB = await call('GET', `/api/worklists/nursing?unit=${wardB.id}`, { token: fx.charge.token });
@@ -743,4 +746,29 @@ test('worklists: nursing — a nurse with no assignment is scoped to her departm
     assert.equal((await call('GET', `/api/worklists/nursing?unit=${wardB.id}`, { token: rnDept.token })).status, 200);
     // Only a facility administrator edits departments.
     assert.equal((await call('PUT', `/api/departments/${dept.body.data.id}`, { token: rnDept.token, body: { wardIds: [] } })).status, 403);
+
+    // Hardening: the critical-results worklist and the dashboard strip follow the same scope.
+    await call('PUT', `/api/departments/${dept.body.data.id}`, { token: tk, body: { wardIds: [fx.ward.id] } });
+    const critList = await call('GET', '/lab-results/critical', { token: rnDept.token });
+    assert.equal(critList.status, 200, JSON.stringify(critList.body));
+    assert.ok(critList.body.data.every((x) => x.patientId !== p3.id), 'ward-B critical hidden from the department nurse');
+    assert.equal((await call('GET', `/lab-results/critical?unitId=${wardB.id}`, { token: rnDept.token })).status, 403, 'unitId outside the department is refused');
+    const dash = await call('GET', '/dashboard/ipd', { token: rnDept.token });
+    assert.equal(dash.status, 200, JSON.stringify(dash.body));
+    assert.ok(dash.body.data.criticalResults.every((x) => x.patientId !== p3.id), 'dashboard criticals scoped too');
+    assert.ok((await call('GET', '/dashboard/ipd', { token: fx.admin.token })).body.data.criticalResults.some((x) => x.patientId === p3.id), 'a non-nursing role still sees the facility');
+
+    // Hardening: a charge nurse listed as charge_nurse_id today (no beds of her own) is scoped to that ward.
+    const chargeOnly = await addUser(fx.tenant, 'chOnlyWl', 'charge_nurse');
+    await pool.query(`INSERT INTO staffing_assignments (tenant_id, ward_id, assignment_date, shift, charge_nurse_id) VALUES ($1,$2,CURRENT_DATE - $4::int,$3,$5)`, [fx.tenant.tenantId, wardB.id, currentShift(), assignmentDateOffset(), chargeOnly.id]);
+    const charging = await call('GET', '/api/worklists/nursing', { token: chargeOnly.token });
+    assert.equal(charging.body.data.scope, 'charge', JSON.stringify(charging.body.data));
+    assert.deepEqual(charging.body.data.rows.map((x) => x.patientId), [p3.id]);
+
+    // Hardening: deleting a ward drops it from every department, so its nurses are not scoped to nothing.
+    const wardC = (await call('POST', '/Wards/CreateWard', { token: tk, body: { name: `W-C-${suffix}` } })).body.data;
+    await call('PUT', `/api/departments/${dept.body.data.id}`, { token: tk, body: { wardIds: [wardC.id] } });
+    assert.equal((await call('DELETE', `/Wards/deleteWardById/${wardC.id}`, { token: tk })).status, 200);
+    assert.deepEqual((await call('GET', '/api/departments', { token: tk })).body.data.find((d) => d.id === dept.body.data.id).wardIds, []);
+    assert.equal((await call('GET', '/api/worklists/nursing', { token: rnDept.token })).body.data.scope, 'all', 'no live wards left → everything, not nothing');
 });

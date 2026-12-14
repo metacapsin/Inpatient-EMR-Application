@@ -1,12 +1,11 @@
 import { forwardRef, useCallback, useEffect, useState } from 'react';
-import { useSelector } from 'react-redux';
 import { toast } from '@/lib/toast';
 import { Download, ShieldAlert } from 'lucide-react';
 import { SettingsCardHeader } from './SettingsCardHeader';
 import { settingsFieldLabelClass, settingsGhostButtonClass, settingsMetricLabelClass, settingsMetricValueClass, settingsSecondaryCardClass } from '../../../styles/settingsPageClasses';
 import { downloadAuditEventsCsv, getDeniedAccessSummary, listAiRequests, listAuditEvents, type AiRequestRow } from '../../../services/auditEvents.service';
 import { AUDIT_ACTIONS, type AuditEvent, type DeniedAccessSummary } from '../../../types/auditEvents';
-import type { IRootState } from '../../../store';
+import { usePermissions } from '../../../auth/usePermissions';
 
 const INPUT = 'h-9 w-full rounded-lg border border-emr-border/90 bg-white px-2.5 text-[13px] text-emr-text outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 dark:border-white/10 dark:bg-[#1c1916] dark:text-gray-100';
 
@@ -24,8 +23,10 @@ interface AuditTrailCardProps {
 }
 
 export const AuditTrailCard = forwardRef<HTMLElement, AuditTrailCardProps>(function AuditTrailCard({ initialPatientId }, ref) {
-    const role = useSelector((s: IRootState) => s.auth.role || s.auth.user?.role);
-    const isAdmin = role === 'admin';
+    // Same gate as the nav entry and the API (settings.audit: admin, HIM, quality, or any role the
+    // hospital grants it to) — not a hard-coded role.
+    const { can } = usePermissions();
+    const isAdmin = can('settings.audit');
     const [tab, setTab] = useState<'events' | 'ai'>('events');
     const [patientId, setPatientId] = useState(initialPatientId ?? '');
     const [action, setAction] = useState('');
@@ -44,19 +45,15 @@ export const AuditTrailCard = forwardRef<HTMLElement, AuditTrailCardProps>(funct
         }
         setLoading(true);
         if (tab === 'events') {
-            const [res, sum] = await Promise.all([
-                listAuditEvents({
-                    patientId: patientId.trim() || undefined,
-                    action: action || undefined,
-                    resource: resource.trim() || undefined,
-                    denied: deniedOnly ? '1' : undefined,
-                }),
-                getDeniedAccessSummary(),
-            ]);
+            const res = await listAuditEvents({
+                patientId: patientId.trim() || undefined,
+                action: action || undefined,
+                resource: resource.trim() || undefined,
+                denied: deniedOnly ? '1' : undefined,
+            });
             setLoading(false);
             if (!res.ok) return toast.error(res.message);
             setEvents(res.data);
-            if (sum.ok) setDenied(sum.data);
         } else {
             const res = await listAiRequests({ patientId: patientId.trim() || undefined });
             setLoading(false);
@@ -68,6 +65,11 @@ export const AuditTrailCard = forwardRef<HTMLElement, AuditTrailCardProps>(funct
     useEffect(() => {
         void load();
     }, [load]);
+    // The 24 h denied summary is independent of the text filters — one fetch per mount / tab change.
+    useEffect(() => {
+        if (!isAdmin || tab !== 'events') return;
+        void getDeniedAccessSummary().then((sum) => { if (sum.ok) setDenied(sum.data); });
+    }, [isAdmin, tab]);
 
     async function exportCsv() {
         const res = await downloadAuditEventsCsv({
@@ -98,7 +100,7 @@ export const AuditTrailCard = forwardRef<HTMLElement, AuditTrailCardProps>(funct
             </h2>
             <div className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
                 {!isAdmin ? (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">The audit trail is visible to admin accounts only.</p>
+                    <p className="text-xs text-amber-700 dark:text-amber-300">The audit trail needs the settings.audit permission.</p>
                 ) : (
                     <>
                 <div className="flex gap-1 border-b border-emr-border/70 dark:border-white/10">

@@ -82,7 +82,6 @@ export const authService = {
     localStorage.removeItem('role');
     localStorage.removeItem('user');
     localStorage.removeItem('patientData');
-    localStorage.removeItem('premiumSubscription');
     localStorage.removeItem('patientLoginResponse');
     localStorage.removeItem('patientEmail');
     delete axios.defaults.headers.common['Authorization'];

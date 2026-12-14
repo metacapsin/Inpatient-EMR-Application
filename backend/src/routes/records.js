@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
-import { badRequest, h, notFound, ok, created, parse } from '../lib/http.js';
+import { badRequest, conflict, h, notFound, ok, created, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { documentScopeForRole, BILLING_DOCUMENT_TYPE_PATTERNS } from '../lib/permissions.js';
 import { assertLabTransition } from './labs.js';
@@ -379,6 +379,9 @@ recordsRouter.post('/Patient/createPatientHistory', historyWriters, h(async (req
 }));
 
 recordsRouter.delete('/Patient/deletePatientHistory/:id', historyWriters, h(async (req, res) => {
+    // K4: a row moved to the problem list is the audit link back from that problem — not deletable.
+    const moved = await query('SELECT 1 FROM patient_history WHERE id = $1 AND tenant_id = $2 AND migrated_problem_id IS NOT NULL', [req.params.id, req.user.tenantId]);
+    if (moved.rowCount) throw conflict('This history record was moved to the problem list; manage it from the Diagnoses tab');
     const r = await query('DELETE FROM patient_history WHERE id = $1 AND tenant_id = $2', [req.params.id, req.user.tenantId]);
     if (!r.rowCount) throw notFound('History record not found');
     res.json({ status: 'success', message: 'History record deleted' });

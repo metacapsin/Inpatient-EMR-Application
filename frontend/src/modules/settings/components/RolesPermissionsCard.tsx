@@ -62,7 +62,9 @@ export const RolesPermissionsCard = forwardRef<HTMLElement>(function RolesPermis
     const revokes = useMemo(() => [...defaults].filter((k) => !draft.has(k)).sort(), [draft, defaults]);
     const savedGrants = view?.grants ?? [];
     const savedRevokes = view?.revokes ?? [];
-    const dirty = grants.join() !== savedGrants.join() || revokes.join() !== savedRevokes.join() || (reason || '') !== (view?.reason ?? '');
+    const keysDirty = grants.join() !== savedGrants.join() || revokes.join() !== savedRevokes.join();
+    // The reason is stored with the override rows, so on its own (no overrides) there is nothing to save.
+    const dirty = keysDirty || ((grants.length > 0 || revokes.length > 0) && (reason || '') !== (view?.reason ?? ''));
     const hasOverrides = savedGrants.length > 0 || savedRevokes.length > 0;
 
     const groups = useMemo(() => {
@@ -146,7 +148,10 @@ export const RolesPermissionsCard = forwardRef<HTMLElement>(function RolesPermis
                             <button
                                 key={r}
                                 type="button"
-                                onClick={() => setRole(r)}
+                                onClick={() => {
+                                    if (r !== role && dirty && !window.confirm('Discard the unsaved changes for this role?')) return;
+                                    setRole(r);
+                                }}
                                 aria-current={r === role ? 'true' : undefined}
                                 className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] ${r === role ? 'bg-emr-active text-emr-text dark:bg-primary/15 dark:text-white' : 'text-emr-muted hover:bg-emr-active/60 dark:text-gray-400'}`}
                             >
@@ -183,6 +188,7 @@ export const RolesPermissionsCard = forwardRef<HTMLElement>(function RolesPermis
                             <label className="block">
                                 <span className={settingsFieldLabelClass}>Reason for this hospital's overrides (recorded in the audit trail)</span>
                                 <input className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Verbal orders are not permitted on this site" maxLength={500} />
+                                {!grants.length && !revokes.length ? <span className="mt-0.5 block text-[11px] text-emr-muted dark:text-gray-400">Saved together with the role's overrides — grant or revoke a key first.</span> : null}
                             </label>
 
                             <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">

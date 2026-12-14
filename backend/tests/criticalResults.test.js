@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { pool } from '../src/db/pool.js';
 import { sweepUnacknowledgedCriticals } from '../src/jobs/criticalResultEscalation.js';
+import { assignmentDateOffset } from '../src/lib/criticalNotify.js';
 
 let server;
 let base;
@@ -74,8 +75,8 @@ function currentShift() {
 
 async function seedStaffing({ tenantId, wardId, bedId, nurseId, chargeNurseId }) {
     const a = await pool.query(
-        `INSERT INTO staffing_assignments (tenant_id, ward_id, assignment_date, shift, charge_nurse_id) VALUES ($1,$2,CURRENT_DATE,$3,$4) RETURNING id`,
-        [tenantId, wardId, currentShift(), chargeNurseId ?? null],
+        `INSERT INTO staffing_assignments (tenant_id, ward_id, assignment_date, shift, charge_nurse_id) VALUES ($1,$2,CURRENT_DATE - $5::int,$3,$4) RETURNING id`,
+        [tenantId, wardId, currentShift(), chargeNurseId ?? null, assignmentDateOffset()],
     );
     if (nurseId) {
         await pool.query(
@@ -346,6 +347,41 @@ test('escalation: two steps — charge nurse at T+30, attending at T+60, each ex
     assert.equal((await call('POST', `/lab-results/${rid}/acknowledge`, { token: attending.token, body: { readBackValue: '2.4' } })).status, 200);
     const after = await call('GET', '/api/worklists/results?tab=reviewed', { token: attending.token });
     assert.equal(after.body.data.rows.find((x) => x.id === rid)?.escalation, null);
+});
+
+test('escalation hardening: correcting a critical to a normal value clears the escalation markers; a comment-only correction keeps the result clock', async () => {
+    const t = await newTenant('escalate4');
+    const md = await addUser(t, 'mdescalate4', 'physician');
+    const lt = await addUser(t, 'mdescalate4-lt', 'lab_tech');
+    const { patient, encounterId } = await admitPatient(t.token, 'Escalate4');
+    const order = await call('POST', '/api/orders', { token: md.token, body: { orderType: 'lab', patientId: patient.id, encounterId, labTests: [{ name: 'BMP' }], priority: 'STAT' } });
+    const orderId = order.body.data.refId;
+    await call('POST', `/lab-orders/${orderId}/collect`, { token: lt.token, body: {} });
+    const res = await call('POST', `/lab-orders/${orderId}/results`, { token: lt.token, body: { results: [{ testName: 'BMP', testCode: 'K', valueNum: 6.9, unit: 'mmol/L', refLow: 3.5, refHigh: 5.1 }] } });
+    const rid = res.body.data.results[0].id;
+    await pool.query(`UPDATE lab_results SET resulted_at = now() - interval '61 minutes' WHERE id = $1`, [rid]);
+    await sweepUnacknowledgedCriticals();
+    const before = (await pool.query('SELECT resulted_at, escalated_at, escalated_attending_at FROM lab_results WHERE id = $1', [rid])).rows[0];
+    assert.ok(before.escalated_at && before.escalated_attending_at);
+
+    // Comment-only correction: value unchanged → resulted_at and the markers stay.
+    const c1 = await call('PUT', `/lab-orders/${orderId}/results/${rid}`, { token: lt.token, body: { valueNum: 6.9, comment: 'haemolysed? repeat sent' } });
+    assert.equal(c1.status, 200, JSON.stringify(c1.body));
+    const mid = (await pool.query('SELECT resulted_at, escalated_at FROM lab_results WHERE id = $1', [rid])).rows[0];
+    assert.equal(String(mid.resulted_at), String(before.resulted_at), 'the escalation clock does not restart on a comment');
+    assert.ok(mid.escalated_at, 'still escalated');
+
+    // Corrected to a normal value: no longer critical → no pill anywhere.
+    const c2 = await call('PUT', `/lab-orders/${orderId}/results/${rid}`, { token: lt.token, body: { valueNum: 4.2 } });
+    assert.equal(c2.status, 200, JSON.stringify(c2.body));
+    const after = (await pool.query('SELECT is_critical, escalated_at, escalated_attending_at FROM lab_results WHERE id = $1', [rid])).rows[0];
+    assert.equal(after.is_critical, false);
+    assert.equal(after.escalated_at, null);
+    assert.equal(after.escalated_attending_at, null);
+    const inbox = await call('GET', '/api/worklists/results?tab=final', { token: md.token });
+    const row = inbox.body.data.rows.find((x) => x.id === rid);
+    assert.ok(row, 'corrected normal value sits on the final tab');
+    assert.equal(row.escalation, null);
 });
 
 test('escalation: with no attending on the encounter the ordering physician is notified; with neither, every physician is', async () => {

@@ -30,7 +30,9 @@ export function hasAllPermissions(granted: readonly string[] | null | undefined,
  * generated role map so the UI never flashes a nav it will immediately hide.
  */
 export function resolvePermissions(stored: readonly string[] | null | undefined, role: string | null | undefined): readonly string[] {
-    if (stored && stored.length > 0) return stored;
+    // An array from the server is authoritative even when empty (Phase D overrides can revoke every
+    // key); the registry fallback is only for "not loaded yet".
+    if (Array.isArray(stored)) return stored;
     return permissionsForRole(role);
 }
 

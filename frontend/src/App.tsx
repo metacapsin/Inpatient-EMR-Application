@@ -23,13 +23,17 @@ function App({ children }: PropsWithChildren) {
     // services/api.ts) — so a revoked control disappears without a re-login, and a restored one
     // comes back the same way.
     const lastSyncRef = useRef(0);
+    const inFlightRef = useRef<Promise<unknown> | null>(null);
     useEffect(() => {
         if (!token) return;
         const sync = (force: boolean) => {
             const now = Date.now();
             if (!force && now - lastSyncRef.current < 30_000) return;
+            // A screen that fires several gated requests after a revoke must not fetch the profile
+            // once per 403 — one in-flight profile read at a time, and at most one per 3 s when forced.
+            if (inFlightRef.current || (force && now - lastSyncRef.current < 3_000)) return;
             lastSyncRef.current = now;
-            void dispatch(hydrateStaffSession());
+            inFlightRef.current = dispatch(hydrateStaffSession()).finally(() => { inFlightRef.current = null; });
         };
         const onFocus = () => sync(false);
         const onVisible = () => { if (document.visibilityState === 'visible') sync(false); };

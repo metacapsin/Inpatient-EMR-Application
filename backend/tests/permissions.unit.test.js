@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     ADMIN_EXCLUDED_CLINICAL_KEYS,
+    ADMIN_LOCKED_KEYS,
     PERMISSIONS,
     ROLES,
     ROLE_HOME,
@@ -122,6 +123,9 @@ test('permissions: effectivePermissions applies grants and revokes for the role 
 test('permissions: isOverridable — false for admin × SEC-17 keys, unknown keys and unknown roles; true otherwise', () => {
     for (const k of ADMIN_EXCLUDED_CLINICAL_KEYS) assert.equal(isOverridable('admin', k), false, k);
     assert.equal(isOverridable('physician', 'notes.physician.sign'), true);
+    // Hardening: the keys that manage access can never be revoked from admin (no recovery path otherwise).
+    for (const k of ADMIN_LOCKED_KEYS) assert.equal(isOverridable('admin', k), false, k);
+    assert.ok(!effectivePermissions('admin', [{ role: 'admin', permission: 'settings.roles', effect: 'revoke' }]).includes('settings.roles') === false, 'a stale revoke row is ignored');
     assert.equal(isOverridable('admin', 'orders.place'), true);
     assert.equal(isOverridable('nurse', 'not.a.key'), false);
     assert.equal(isOverridable('ghost', 'patients.view'), false);

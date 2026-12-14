@@ -89,7 +89,9 @@ const initialState: AuthState = {
 function accessFromPayload(p: Record<string, unknown> | null | undefined, role: string | null | undefined): { permissions: string[] | null; landingRoute: string | null } {
     const permissions = Array.isArray(p?.permissions) ? (p!.permissions as unknown[]).filter((x): x is string => typeof x === 'string') : null;
     const landingRoute = typeof p?.landingRoute === 'string' ? (p!.landingRoute as string) : role ? landingRouteForRole(role) : null;
-    return { permissions: permissions && permissions.length ? permissions : role ? [...permissionsForRole(role)] : null, landingRoute };
+    // A server-issued array — even an empty one — is authoritative (Phase D: a hospital may revoke
+    // every default key from a role); only a payload with no array at all falls back to the registry.
+    return { permissions: permissions ?? (role ? [...permissionsForRole(role)] : null), landingRoute };
 }
 
 /** The staff profile (role, permissions, landing route) is GET /auth/profile on this backend. */

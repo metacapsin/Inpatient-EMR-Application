@@ -1,8 +1,31 @@
 # RBAC Phase D + Dead-Code Cleanup: Completed Work
 
-Date: 2026-12-14. Implements `08-phase-d-and-cleanup-plan.md` Step D (D1–D5) and Step K (K1–K4) on branch `feature/rbac-phase-d`, cut from `main` at `1272c4b`. One commit per task: plan `00b5f46`, D1 `83be078`, D2 `f55e895`, D3 `cb5f10c`, D4 `9ef0591`, D5 `47938c7`, K1 `9737bb6`, K2 `796fee1`, K3 `ec3b70d`, K4 `18fbca9`, plus this docs commit. The branch was not merged or opened as a PR — that is the next step for you (see §Next).
+Date: 2026-12-14. Implements `08-phase-d-and-cleanup-plan.md` Step D (D1–D5) and Step K (K1–K4) on branch `feature/rbac-phase-d`, cut from `main` at `1272c4b`. One commit per task: plan `00b5f46`, D1 `83be078`, D2 `f55e895`, D3 `cb5f10c`, D4 `9ef0591`, D5 `47938c7`, K1 `9737bb6`, K2 `796fee1`, K3 `ec3b70d`, K4 `18fbca9`, docs `bc2471a`, then a hardening pass (see below; migration 044). The branch was not merged or opened as a PR — that is the next step for you (see §Next).
 
 Baseline before any change (reported at kickoff): backend 202/203 (the one failure is the pre-existing environment-only "Patient Access #64" flake, which needs the frontend dev server reachable), backend lint 0 errors, frontend lint 0 errors / 344 warnings.
+
+## Hardening pass (2026-12-14, after K4)
+
+A four-angle gap-finding review of the whole branch (overrides/audit security, unit scoping and escalation, cleanup and the K4 migration, frontend state) found real defects, all fixed in the hardening commit with tests:
+
+- **A hospital could lock every administrator out of access management.** `settings.roles` and `settings.users` were overridable for `admin`; revoking either left no in-app recovery. They are now `ADMIN_LOCKED_KEYS`: locked in the screen, refused with a 400 by the API, ignored if a row exists.
+- **The override cache could re-cache pre-commit rows.** A read in flight during an admin's write stored the old rows after `invalidate()` ran, giving up to 60 s of stale permissions in that process. The loader now snapshots the cache generation and does not cache a result that a write overtook.
+- **An empty effective set fell back to the registry on the frontend**, so a role whose every key was revoked still saw its full default UI. A server-issued array is now authoritative even when empty.
+- **Two patient lists bypassed the nurse scope chain:** `GET /lab-results/critical?unitId=` (any ward, caller-chosen) and the dashboard's critical strip. Both now run the same `nursingScope` (moved to `lib/worklists/nursingScope.js`) for nurse roles; a `unitId` outside the department is a 403 like the worklist.
+- **A deleted ward stayed in `departments.ward_ids`** and scoped a department's nurses to nothing with no way out. Ward delete now removes the id, and the scope ignores ids that no longer exist.
+- **The night shift was lost after midnight.** Staffing lookups used `CURRENT_DATE`, but the 23:00–07:00 assignment is dated on the day it starts; between 00:00 and 07:00 the on-duty nurse was not found (worklist fell to department/all, the escalation re-broadcast). Every lookup now uses `CURRENT_DATE - assignmentDateOffset()`. Pre-existing from Phase B/SAF-06, inherited here.
+- **A charge nurse listed only as `charge_nurse_id`** (no beds of her own) got "no bed assignment for you today" while the unit overview said it was her unit. A `charge` scope step (her charged ward) now sits between assigned beds and the department, and the unit overview's default ward falls back to the department's first ward so the two views agree.
+- **A critical corrected to a normal value kept its "Escalated" pill** (markers were cleared only when a new acknowledgement was needed), and **any correction restarted the escalation clock** (`resulted_at = now()` even for a comment edit, delaying the attending step by another hour). Markers now clear whenever the row is no longer critical; only a changed value moves `resulted_at`.
+- **The sweep claimed rows after notifying.** Two processes, or an acknowledgement landing between SELECT and notify, could double- or stale-notify. Each step now claims with an atomic `UPDATE … WHERE acknowledged_at IS NULL AND <marker> IS NULL RETURNING` before notifying.
+- **Attending minutes ≤ charge minutes** would fire the attending first and hide the charge step; config now clamps with a warning. **Escalation and critical-result notification links** pointed at `/lab-results/critical`, a route that does not exist in the SPA; they now open `/app/worklist/results?tab=critical`.
+- **Uncoded (migrated) problems produced an invalid FHIR Condition** (`coding.code: ""`); they now emit `code.text` only. **History notes were dropped by the migration** — folded into the description now (migration 044 repairs rows already moved). **Two uncoded rows with the same description could both be active** (the unique index is on the code) — a second partial index covers uncoded rows. **A migrated history row could be deleted** (orphaning the problem's audit link) — now 409. **An uncoded row could be made the principal diagnosis** — now 400.
+- Frontend: the Audit Trail card gated on `role === 'admin'` while the nav and API gate on `settings.audit` (HIM and quality were sent to a dead end) — now the permission; the 403-driven profile re-sync had no in-flight dedupe (N refused requests → N profile reads) — one at a time, at most one per 3 s; the nursing page kept a stale `unit` after the ward was removed from the department (every poll 403) and said "no bed assignment" for a chosen unit; the results inbox showed "whole facility" before data arrived; the Roles & Permissions card let a reason be "saved" with no overrides (silently dropped) and switched roles without confirming unsaved edits; the ward picker rendered with an empty list when wards failed to load; the denied summary was refetched on every keystroke.
+- Cleanup leftovers: Stripe variables still documented in `frontend/.env.example`, a dead `patientApi` axios instance and `forgotPassword` client, a stale `premiumSubscription` localStorage removal, and `issues-and-fixes.md` / module docs still listing the deleted pages — all corrected (BUG-04, BUG-17, BUG-18, UI-06 marked fixed).
+- Also fixed in passing: the platform audit route accepted but ignored `status`/`denied`/`patientId`/`resource`; the CSV export had no `permission` column; `requirePermission` told an admin refused a revoked non-clinical key that it "requires a clinical role"; the seed pulled one more nurse into the department on every re-run.
+
+Not changed, by design: a few pre-existing hard-coded role checks (`assertReviewerRole` in labs, clinical-notes co-sign, discharge confirm, the EVS housekeeper list) are not widened by overrides — they fail closed, so an override can only ever narrow those paths. The Roles & Permissions screen should not promise more than that; noted here rather than reworked.
+
+Backend suite after the pass: 216/217 (the known flake only); both lints 0 errors; tsc, vitest and build clean.
 
 ## Summary for stakeholders
 
@@ -78,7 +101,7 @@ Migration `043`: `problems.source`, `icd10_code` nullable **only** for `source='
 
 ## Verification
 
-- Backend suite: 202/203 at baseline → **214/215** after K4 (13 new tests across `permissionOverrides`, `permissions.unit`, `worklists`, `criticalResults`, `audit`, `historyMigration`); the one failure is the pre-existing "Patient Access #64" environment flake every time. Note: running the suite while the isolated preview backend is also attached to the dev database makes the ADT-notifications test flaky (its pg-boss worker delivers the queued webhook before the test asserts "queued"); re-run with no other backend process and it passes — recorded here so the next session does not chase it.
+- Backend suite: 202/203 at baseline → 214/215 after K4 → **216/217 after the hardening pass** (two more tests: FHIR uncoded condition, escalation correction semantics; the department-scope, overrides and migration tests grew) (13 new tests across `permissionOverrides`, `permissions.unit`, `worklists`, `criticalResults`, `audit`, `historyMigration`); the one failure is the pre-existing "Patient Access #64" environment flake every time. Note: running the suite while the isolated preview backend is also attached to the dev database makes the ADT-notifications test flaky (its pg-boss worker delivers the queued webhook before the test asserts "queued"); re-run with no other backend process and it passes — recorded here so the next session does not chase it.
 - Both lints 0 errors at every commit (frontend warnings 344 → 294 from the deletions); frontend `tsc`, `vitest` 30/30 and `vite build` clean at every commit; `sync-permissions --check` clean.
 - Browser acceptance walks on the isolated preview (backend 4100 / frontend 5273) for D1, D2, D4, K1 and K4 as described above; D3 is test-driven plus the seed.
 
@@ -105,7 +128,7 @@ Migration `043`: `problems.source`, `icd10_code` nullable **only** for `source='
 
 ## Open items
 
-- Merge: open the PR `feature/rbac-phase-d` → `main`; run `npm run db:migrate` on deploy (040–043). Migration 043 moves existing History "Medical" rows on every tenant — tell customers before deploying.
+- Merge: open the PR `feature/rbac-phase-d` → `main`; run `npm run db:migrate` on deploy (040–044). Migration 043 moves existing History "Medical" rows on every tenant — tell customers before deploying.
 - `role-walk.mjs` skips the nurse Documents capture (no chart links on the patient list); give the patient list real anchor links or point the script at a known patient id.
 - The two seed demo usernames `nurse.lee` / `nurse.float` are still global (unchanged from Phase C) — a fresh tenant seed on a database that already has them fails; the rolled-back check parks them for the transaction.
 - `HealthTrends` (`/app/health-trends`) works against a real route but has no nav entry; decide whether to link it from Vitals or remove it.

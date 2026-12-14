@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { nursingScope, scopeWhere } from '../lib/worklists/nursingScope.js';
 import { query } from '../db/pool.js';
 import { requirePermission } from '../middleware/auth.js';
 import { h, notFound, ok } from '../lib/http.js';
@@ -39,11 +40,17 @@ dashboardRouter.get('/dashboard/ipd', requirePermission('adt.view'), h(async (re
         [t],
     );
 
+    // Phase D hardening: a nurse's dashboard strip follows her worklist scope (assigned beds → charge
+    // ward → department wards → all); every other role sees the tenant's criticals.
+    const critParams = [t];
+    const critScope = req.user.role === 'nurse' || req.user.role === 'charge_nurse' ? scopeWhere(await nursingScope(req, undefined), critParams) : '';
     const criticals = await query(
         `SELECT lr.id, lr.test_name, lr.value_num, lr.value_text, lr.unit, lr.resulted_at, p.first_name || ' ' || p.last_name AS patient_name, p.mrn, lr.patient_id, lr.lab_order_id
          FROM lab_results lr JOIN patients p ON p.id = lr.patient_id
-         WHERE lr.tenant_id = $1 AND lr.is_critical AND lr.acknowledged_at IS NULL ORDER BY lr.resulted_at DESC LIMIT 20`,
-        [t],
+         LEFT JOIN encounters e ON e.patient_id = lr.patient_id AND e.status <> 'discharged'
+         LEFT JOIN beds b ON b.id = e.bed_id LEFT JOIN rooms rm ON rm.id = b.room_id LEFT JOIN wards w ON w.id = rm.ward_id
+         WHERE lr.tenant_id = $1 AND lr.is_critical AND lr.acknowledged_at IS NULL${critScope} ORDER BY lr.resulted_at DESC LIMIT 20`,
+        critParams,
     );
     const rows = board.rows.map((x) => ({
         rowId: x.bed_id,

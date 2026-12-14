@@ -135,7 +135,7 @@ Thirteen `VITE_*_MOCK` style flags exist. `frontend/.env` sets only `VITE_UNIFIE
 | `VITE_MEDICATION_API_MOCK` | off | opt-in only |
 | `VITE_UNIFIED_ORDERS_MOCK` | **off** (set in .env) | real |
 
-Pure mock with no backend at all: prior auth, dietary, allied-health notes, invoices, quality measures, risk assessments, triage, daily log, health alerts, chronic dashboard, preventive screening.
+Pure mock with no backend at all: prior auth, dietary, allied-health notes, invoices, quality measures, risk assessments, triage, daily log, health alerts, chronic dashboard, preventive screening. *(Removed 2026-12-14 — dead-code cleanup, see `rbac/09-phase-d-completed.md` §Step K.)*
 
 ### 4.2 Patient data flow
 

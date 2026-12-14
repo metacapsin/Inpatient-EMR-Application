@@ -145,6 +145,13 @@ test('overrides: SEC-17 — admin can never be granted a clinical attestation ke
     const adminRow = list.body.data.roles.find((r) => r.role === 'admin');
     assert.ok(adminRow.locked.includes('notes.physician.sign'), 'the UI gets the locked list');
     assert.deepEqual(adminRow.grants, []);
+    // Hardening: the access-management keys cannot be revoked from admin (a hospital could lock itself out).
+    for (const k of ['settings.roles', 'settings.users']) {
+        const r = await call('PUT', '/api/settings/role-permissions/admin', { token: t.token, body: { revokes: [k] } });
+        assert.equal(r.status, 400, `${k}: ${JSON.stringify(r.body)}`);
+        assert.match(r.body.message, /must stay with the administrator/);
+    }
+    assert.ok(adminRow.locked.includes('settings.roles'));
     // Admin CAN be given a non-clinical key it lacks by default (e.g. orders.view is a default; orders.place is not).
     const okGrant = await call('PUT', '/api/settings/role-permissions/admin', { token: t.token, body: { grants: ['orders.place'] } });
     assert.equal(okGrant.status, 200, JSON.stringify(okGrant.body));

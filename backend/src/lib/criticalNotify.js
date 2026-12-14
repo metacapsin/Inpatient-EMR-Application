@@ -22,6 +22,16 @@ export function currentShift(now = new Date()) {
     return 'night';
 }
 
+/**
+ * The night shift (23:00–07:00) is dated on the day it STARTS, so between midnight and 07:00 the
+ * current assignment row carries yesterday's `assignment_date`. Every lookup of "today's staffing
+ * assignment" must use `CURRENT_DATE - assignmentDateOffset()` (Phase D hardening; the Phase B/SAF-06
+ * lookups used CURRENT_DATE and lost the on-duty nurse after midnight).
+ */
+export function assignmentDateOffset(now = new Date()) {
+    return currentShift(now) === 'night' && facilityHour(now) < 7 ? 1 : 0;
+}
+
 /** @param {string} tenantId @param {string} patientId */
 async function currentBedAndWard(tenantId, patientId) {
     const bed = (
@@ -58,8 +68,8 @@ export async function resolveCriticalNotifyTargets({ tenantId, patientId, orderi
         const shift = currentShift();
         const assignment = (
             await query(
-                `SELECT id FROM staffing_assignments WHERE tenant_id = $1 AND ward_id = $2 AND assignment_date = CURRENT_DATE AND shift = $3`,
-                [tenantId, location.wardId, shift],
+                `SELECT id FROM staffing_assignments WHERE tenant_id = $1 AND ward_id = $2 AND assignment_date = CURRENT_DATE - $4::int AND shift = $3`,
+                [tenantId, location.wardId, shift, assignmentDateOffset()],
             )
         ).rows[0];
         if (assignment) {
@@ -92,8 +102,8 @@ export async function resolveChargeNurse({ tenantId, patientId }) {
     const r = await query(
         `SELECT sa.charge_nurse_id FROM staffing_assignments sa
          JOIN users u ON u.id = sa.charge_nurse_id AND u.tenant_id = $1 AND u.is_active
-         WHERE sa.tenant_id = $1 AND sa.ward_id = $2 AND sa.assignment_date = CURRENT_DATE AND sa.shift = $3`,
-        [tenantId, location.wardId, currentShift()],
+         WHERE sa.tenant_id = $1 AND sa.ward_id = $2 AND sa.assignment_date = CURRENT_DATE - $4::int AND sa.shift = $3`,
+        [tenantId, location.wardId, currentShift(), assignmentDateOffset()],
     );
     return r.rows[0]?.charge_nurse_id ?? null;
 }

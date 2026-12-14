@@ -32,7 +32,7 @@ WHAT CHANGED THIS PASS (2026-12-14)
    family, social and obstetric history.
 
 QUALITY
-- Automated backend tests: 214 of 215 pass (the one failure is a known local-environment flake).
+- Automated backend tests: 216 of 217 pass (the one failure is a known local-environment flake).
 - Both lint gates at zero errors; frontend type-check, unit tests and production build clean.
 
 DECISIONS WE TOOK BY DEFAULT (tell us if you want them changed)
@@ -42,7 +42,7 @@ DECISIONS WE TOOK BY DEFAULT (tell us if you want them changed)
 - No hospital-level permission overrides pre-configured at go-live.
 
 NEXT
-- Merge and deploy (database migrations 040–043 run on deploy).
+- Merge and deploy (database migrations 040–044 run on deploy).
 - Medication safety / electronic MAR (proposal awaiting your approval), then nursing documentation.
 - Your open actions: Gemini key and BAA decision for the AI assistant; antivirus/object storage for
   uploads; enable CI on the repository.

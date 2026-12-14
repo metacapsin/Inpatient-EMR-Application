@@ -13,7 +13,7 @@ import { badRequest, h, ok, parse } from '../lib/http.js';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAuditEvent } from '../lib/audit.js';
 import { invalidate, loadOverrides } from '../lib/permissionOverrides.js';
-import { ADMIN_EXCLUDED_CLINICAL_KEYS, PERMISSIONS, ROLES, ROLE_LABELS, effectivePermissions, isOverridable, permissionsForRole } from '../lib/permissions.js';
+import { ADMIN_EXCLUDED_CLINICAL_KEYS, ADMIN_LOCKED_KEYS, PERMISSIONS, ROLES, ROLE_LABELS, effectivePermissions, isOverridable, permissionsForRole } from '../lib/permissions.js';
 
 export const permissionOverridesRouter = Router();
 
@@ -68,7 +68,9 @@ permissionOverridesRouter.put('/api/settings/role-permissions/:role', admins, h(
             throw badRequest(
                 role === 'admin' && ADMIN_EXCLUDED_CLINICAL_KEYS.includes(k)
                     ? `${k} is a clinical attestation — an administrator account can never hold it (SEC-17)`
-                    : `${k} cannot be overridden for ${role}`,
+                    : role === 'admin' && ADMIN_LOCKED_KEYS.includes(k)
+                      ? `${k} must stay with the administrator role so access can always be managed`
+                      : `${k} cannot be overridden for ${role}`,
             );
         }
     }

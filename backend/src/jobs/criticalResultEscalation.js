@@ -35,10 +35,14 @@ async function escalateToChargeNurse() {
     );
     let escalated = 0;
     for (const r of due.rows) {
+        // Claim first (atomic, re-checking the acknowledgement): a second process sweeping at the
+        // same time, or an acknowledgement that landed since the SELECT, must not produce a notification.
+        const claimed = await query(`UPDATE lab_results SET escalated_at = now() WHERE id = $1 AND acknowledged_at IS NULL AND escalated_at IS NULL RETURNING id`, [r.id]);
+        if (!claimed.rowCount) continue;
         const chargeNurseId = await resolveChargeNurse({ tenantId: r.tenant_id, patientId: r.patient_id });
         // Phase C5: no patient identity in the message — was `for <name> (<mrn>)`.
         const msg = `ESCALATED — unacknowledged ${minutes}+ min: CRITICAL ${r.test_name}`;
-        const metadata = { labOrderId: r.lab_order_id, labResultId: r.id, patientId: r.patient_id, link: `/lab-results/critical`, step: 'charge_nurse' };
+        const metadata = { labOrderId: r.lab_order_id, labResultId: r.id, patientId: r.patient_id, link: `/app/worklist/results?tab=critical`, step: 'charge_nurse' };
         // No `req.user` in a background job — `createdBy` stays null (notify() defaults it).
         await notify({ query }, {
             tenantId: r.tenant_id,
@@ -47,7 +51,6 @@ async function escalateToChargeNurse() {
             ...(chargeNurseId ? { userIds: [chargeNurseId] } : { roles: ['physician', 'nurse', 'charge_nurse'] }),
             type: 'lab', action: 'critical_result_escalated', message: msg, metadata,
         });
-        await query('UPDATE lab_results SET escalated_at = now() WHERE id = $1', [r.id]);
         escalated++;
     }
     return escalated;
@@ -78,16 +81,17 @@ async function escalateToAttending() {
     );
     let escalated = 0;
     for (const r of due.rows) {
+        const claimed = await query(`UPDATE lab_results SET escalated_attending_at = now() WHERE id = $1 AND acknowledged_at IS NULL AND escalated_attending_at IS NULL RETURNING id`, [r.id]);
+        if (!claimed.rowCount) continue;
         const attendingId = await resolveAttending({ tenantId: r.tenant_id, patientId: r.patient_id, encounterId: r.encounter_id });
         const targetId = attendingId ?? r.ordering_physician_id ?? null;
         const msg = `ESCALATED to attending — unacknowledged ${minutes}+ min: CRITICAL ${r.test_name}`;
-        const metadata = { labOrderId: r.lab_order_id, labResultId: r.id, patientId: r.patient_id, link: `/lab-results/critical`, step: 'attending' };
+        const metadata = { labOrderId: r.lab_order_id, labResultId: r.id, patientId: r.patient_id, link: `/app/worklist/results?tab=critical`, step: 'attending' };
         await notify({ query }, {
             tenantId: r.tenant_id,
             ...(targetId ? { userIds: [targetId] } : { roles: ['physician'] }),
             type: 'lab', action: 'critical_result_escalated_attending', message: msg, metadata,
         });
-        await query('UPDATE lab_results SET escalated_attending_at = now() WHERE id = $1', [r.id]);
         escalated++;
     }
     return escalated;
