@@ -28,7 +28,6 @@ const LabOrders = lazy(() => import('../patient/LabOrders'));
 const Documents = lazy(() => import('../patient/Documents'));
 const Notes = lazy(() => import('../patient/Notes'));
 const CreateProgressNotePage = lazy(() => import('../patient/CreateProgressNotePage'));
-const PreventiveScreening = lazy(() => import('../patient/PreventiveScreening'));
 const VisitorsContacts = lazy(() => import('../patient/VisitorsContacts'));
 const PatientLocation = lazy(() => import('../patient/PatientLocation'));
 const Adt = lazy(() => import('../patient/Adt'));
@@ -185,7 +184,6 @@ const FacesheetPage = () => {
                             />
                         ) : null}
                         {allowed('notes') ? <Route path="notes/:noteId" element={<CreateProgressNotePage />} /> : null}
-                        {allowed('preventive-screening') ? <Route path="preventive-screening" element={<PreventiveScreening />} /> : null}
                         {allowed('visitors-contacts') ? <Route path="visitors-contacts" element={<VisitorsContacts />} /> : null}
                         <Route path="*" element={<Navigate to={firstTab} replace />} />
                     </Routes>

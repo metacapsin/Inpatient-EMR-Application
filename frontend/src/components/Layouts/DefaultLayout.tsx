@@ -18,8 +18,7 @@ function DefaultLayoutInner({ children }: PropsWithChildren) {
     const location = useLocation();
     const { variant } = useAppLayout();
     const isFacesheet = variant === 'facesheet';
-    const isSymptomAssessmentPage = location.pathname === '/app/symptom-assessment';
-    const isFullViewportPage = ['/app/health-trends', '/app/daily-log'].includes(location.pathname);
+    const isFullViewportPage = location.pathname === '/app/health-trends';
     const isPatientListPage = location.pathname === '/app/patients/list';
     const isBedBoardPage = location.pathname === '/app/bed-board';
     const isAppointmentsListPage = location.pathname === '/app/appointments';
@@ -87,7 +86,7 @@ function DefaultLayoutInner({ children }: PropsWithChildren) {
 
                     <div
                         className={`main-content flex flex-col ${
-                            isSymptomAssessmentPage || isFullViewportPage
+                            isFullViewportPage
                                 ? 'h-screen overflow-hidden'
                                 : isFacesheet
                                   ? 'h-[100dvh] max-h-[100dvh] min-h-0 overflow-hidden'
@@ -104,7 +103,7 @@ function DefaultLayoutInner({ children }: PropsWithChildren) {
                         <Suspense>
                             <div
                                 className={`flex min-w-0 flex-1 flex-col ${
-                                    isSymptomAssessmentPage || isFullViewportPage
+                                    isFullViewportPage
                                         ? 'min-h-0 h-full overflow-hidden'
                                         : isFacesheet
                                           ? 'min-h-0 overflow-x-hidden overflow-y-hidden'
@@ -119,7 +118,7 @@ function DefaultLayoutInner({ children }: PropsWithChildren) {
                                             ? 'min-h-0 overflow-x-hidden overflow-y-hidden'
                                             : 'min-h-0 overflow-y-auto overflow-x-hidden'
                                 } ${
-                                    isSymptomAssessmentPage
+                                    isFullViewportPage
                                         ? 'py-4 sm:py-6 ltr:pl-4 ltr:pr-6 rtl:pr-4 rtl:pl-6'
                                         : isFacesheet
                                           ? 'p-0'

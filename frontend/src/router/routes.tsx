@@ -4,7 +4,6 @@ import ProtectedRoute from '../components/auth/ProtectedRoute';
 import PermissionGuard from '../components/auth/PermissionGuard';
 import RoleLandingRedirect from '../components/auth/RoleLandingRedirect';
 import PlatformProtectedRoute from '../components/platform/PlatformProtectedRoute';
-import { ErrorBoundary } from '../components/ErrorBoundary';
 
 const LoginPage = lazy(() => import('../pages/auth/LoginPage'));
 const ForgotPasswordPage = lazy(() => import('../pages/auth/ForgotPasswordPage'));
@@ -28,7 +27,6 @@ const MedicationManagementPage = lazy(() => import('../pages/inpatient/medicatio
 const CodeEventPage = lazy(() => import('../pages/inpatient/CodeEventPage'));
 const CarePlanPage = lazy(() => import('../pages/inpatient/CarePlanPage'));
 const FacesheetPage = lazy(() => import('../pages/facesheet/FacesheetPage'));
-const HealthMonitoring = lazy(() => import('../pages/patient/HealthSummary'));
 const StaffSchedulingPage = lazy(() => import('../pages/staff-scheduling/StaffSchedulingPage'));
 const AppointmentList = lazy(() => import('../pages/appointments/AppointmentList'));
 const AppointmentCalendarPage = lazy(() => import('../pages/appointments/AppointmentCalendarPage'));
@@ -58,10 +56,6 @@ const Labs = lazy(() => import('../pages/patient/Labs'));
 const LabOrders = lazy(() => import('../pages/patient/LabOrders'));
 const Notes = lazy(() => import('../pages/patient/Notes'));
 const Immunizations = lazy(() => import('../pages/patient/Immunizations'));
-const PreventiveScreening = lazy(() => import('../pages/patient/PreventiveScreening'));
-const PatientAssessment = lazy(() => import('../pages/patient/PatientAssessment'));
-const DailyLog = lazy(() => import('../pages/patient/DailyLog'));
-const HealthAlerts = lazy(() => import('../pages/patient/HealthAlerts'));
 const HealthTrends = lazy(() => import('../pages/patient/HealthTrends'));
 const AIAssistantPage = lazy(() => import('../pages/AIAssistantPage'));
 const SubscriptionPage = lazy(() => import('../pages/subscription/SubscriptionPage'));
@@ -221,16 +215,6 @@ const routes = [
     {
         path: '/app/inpatient/code-event/:eventId',
         element: guard(<CodeEventPage />, 'codeevent.manage'),
-        layout: 'default' as const,
-    },
-    {
-        path: '/app/health-monitoring',
-        element: guard(<HealthMonitoring />, 'vitals.view'),
-        layout: 'default' as const,
-    },
-    {
-        path: '/app/health-summary',
-        element: guard(<Navigate to="/app/health-monitoring" replace />),
         layout: 'default' as const,
     },
     {
@@ -394,30 +378,6 @@ const routes = [
     {
         path: '/app/immunizations',
         element: guard(<Immunizations />, 'history.view'),
-        layout: 'default' as const,
-    },
-    {
-        path: '/app/preventive-screening',
-        element: guard(<PreventiveScreening />, 'notes.view'),
-        layout: 'default' as const,
-    },
-    {
-        path: '/app/symptom-assessment',
-        element: guard(
-            <ErrorBoundary fallbackTitle="Assessment error" fallbackMessage="Something went wrong with the symptom assessment. Please try again or go back to the dashboard.">
-                <PatientAssessment />
-            </ErrorBoundary>
-        , 'notes.view'),
-        layout: 'default' as const,
-    },
-    {
-        path: '/app/daily-log',
-        element: guard(<DailyLog />, 'vitals.view'),
-        layout: 'default' as const,
-    },
-    {
-        path: '/app/health-alerts',
-        element: guard(<HealthAlerts />, 'vitals.view'),
         layout: 'default' as const,
     },
     {

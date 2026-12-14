@@ -9,7 +9,6 @@ import {
     ClipboardPenLine,
     FileSignature,
     FileStack,
-    FileText,
     Receipt,
     FlaskConical,
     History,
@@ -97,7 +96,6 @@ export const FACESHEET_MODULES: FacesheetModuleDef[] = [
     { path: 'consents', label: 'Consents', icon: FileSignature, group: 'labs', permission: 'consents.view' },
     // The Notes tab lists patient_chart_notes (facesheet chart notes), gated like its API (chartnotes.view).
     { path: 'notes', label: 'Notes', icon: NotebookPen, group: 'care', permission: 'chartnotes.view' },
-    { path: 'preventive-screening', label: 'Preventive', icon: FileText, group: 'care', permission: 'notes.view' },
     { path: 'visitors-contacts', label: 'Visitors & Contacts', icon: UsersRound, group: 'social', permission: 'patients.contacts.view' },
 ];
 
@@ -111,7 +109,6 @@ export const FACESHEET_PREVIEW_MODULE_PATHS: ReadonlySet<string> = new Set([
     'dietary',
     'prior-auth',
     'invoices',
-    'preventive-screening',
 ]);
 
 export const FACESHEET_PREVIEW_TABS_ENABLED = import.meta.env.VITE_FACESHEET_PREVIEW_TABS === 'true';

@@ -732,9 +732,6 @@ export const patientDataAPI = {
   getInvoicesByPatientId: (patientId: string) =>
     api.get(`/Invoice/getInvoicesByPatientId/${patientId}`),
 
-  // Preventive Screening
-  getScreeningsByPatientId: (patientId: string) =>
-    api.get(`/screening/getScreeningsByPatientId/${patientId}`),
 
   // FaceSheet
   getFaceSheet: (patientId: string) =>
@@ -795,51 +792,6 @@ export const notificationsAPI = {
   
   deleteNotification: (notificationId: string) =>
     api.delete(`/notifications/${notificationId}`),
-};
-
-// AI Triage – symptom assessment and routing
-export interface TriageCompletionPayload {
-  userContent: string;
-  patientId: string | null;
-  sessionId: string | null;
-  resetConversation?: boolean;
-  /** When true, backend returns final triage guidance (skip remaining questions). */
-  forceComplete?: boolean;
-}
-
-export interface TriageCompletionData {
-  symptomsIdentified?: string[];
-  riskLevel?: string;
-  guidance?: string;
-  followUpQuestion?: string | null;
-  disclaimer?: string;
-}
-
-export interface TriageCompletionResponse {
-  success: boolean;
-  data?: TriageCompletionData;
-  sessionId?: string;
-  conversationLength?: number;
-  isNewSession?: boolean;
-  model?: string;
-  timestamp?: string;
-  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
-  patientHistoryIncluded?: boolean;
-  error?: string;
-  message?: string;
-}
-
-const TRIAGE_TIMEOUT_MS = 60000;
-
-export const triageAPI = {
-  completion: (
-    payload: TriageCompletionPayload,
-    config?: { signal?: AbortSignal }
-  ) =>
-    api.post<TriageCompletionResponse>('/triage/completion', payload, {
-      timeout: TRIAGE_TIMEOUT_MS,
-      ...config,
-    }),
 };
 
 // Risk Assessment API
