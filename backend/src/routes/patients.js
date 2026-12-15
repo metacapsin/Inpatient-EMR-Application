@@ -463,10 +463,10 @@ const createPatientBody = patientBody.extend({
     // it a hard server requirement would reject every other internal/legacy caller that creates a
     // patient without one (ADT inbound, test fixtures, quick-add flows) for no real safety benefit.
     if (b.registrationType !== 'unknown') {
-        if (!b.firstName) ctx.addIssue({ code: 'custom', path: ['firstName'], message: 'firstName is required' });
-        if (!b.lastName) ctx.addIssue({ code: 'custom', path: ['lastName'], message: 'lastName is required' });
-        if (!b.dOB) ctx.addIssue({ code: 'custom', path: ['dOB'], message: 'dOB is required' });
-        if (!b.sex) ctx.addIssue({ code: 'custom', path: ['sex'], message: 'sex is required' });
+        if (!b.firstName) ctx.addIssue({ code: 'custom', path: ['firstName'], message: 'First name is required' });
+        if (!b.lastName) ctx.addIssue({ code: 'custom', path: ['lastName'], message: 'Last name is required' });
+        if (!b.dOB) ctx.addIssue({ code: 'custom', path: ['dOB'], message: 'Date of birth is required' });
+        if (!b.sex) ctx.addIssue({ code: 'custom', path: ['sex'], message: 'Sex is required' });
     }
 });
 

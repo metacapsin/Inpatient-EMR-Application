@@ -10,6 +10,8 @@ interface AddPatientModalProps {
     onCreated: () => void;
 }
 
+const FIELD_LABELS: Partial<Record<string, string>> = { firstName: 'First name', lastName: 'Last name', dOB: 'Date of birth', sex: 'Sex' };
+
 const EMPTY = {
     firstName: '',
     middleName: '',
@@ -45,9 +47,13 @@ export default function AddPatientModal({ open, onClose, onCreated }: AddPatient
         const next: Partial<Record<keyof FormState, string>> = {};
         // Unknown/unidentified patient (trauma, unresponsive arrival): name is a server-generated
         // placeholder, not collected here.
+        // Date of birth and sex are required by the server for every standard registration (they key
+        // age ranges, dosing and CMS code sets) — only the unidentified-patient path may omit them.
         if (!form.unknownPatient) {
             if (!form.firstName.trim()) next.firstName = 'First name is required.';
             if (!form.lastName.trim()) next.lastName = 'Last name is required.';
+            if (!form.dOB) next.dOB = 'Date of birth is required.';
+            if (!form.sex) next.sex = 'Sex is required.';
         }
         if (form.email.trim() && !/^\S+@\S+\.\S+$/.test(form.email.trim())) next.email = 'Enter a valid email.';
         if (form.dOB && new Date(form.dOB) > new Date()) next.dOB = 'Date of birth cannot be in the future.';
@@ -79,6 +85,21 @@ export default function AddPatientModal({ open, onClose, onCreated }: AddPatient
             onCreated();
             onClose();
         } catch (err: any) {
+            // A 400 from the server's own validation names the fields — show them inline, not as a
+            // "dOB: dOB is required" toast.
+            const details = err?.response?.data?.details;
+            if (Array.isArray(details) && details.length) {
+                const next: Partial<Record<keyof FormState, string>> = {};
+                for (const d of details as { path?: string; message?: string }[]) {
+                    const key = String(d.path ?? '') as keyof FormState;
+                    if (key in form) next[key] = FIELD_LABELS[key] ? `${FIELD_LABELS[key]} is required.` : d.message ?? 'Invalid value.';
+                }
+                if (Object.keys(next).length) {
+                    setErrors(next);
+                    toast.error('Please fix the highlighted fields.');
+                    return;
+                }
+            }
             toast.error(err?.response?.data?.message || 'Failed to add patient.');
         } finally {
             setSaving(false);
@@ -138,18 +159,19 @@ export default function AddPatientModal({ open, onClose, onCreated }: AddPatient
                             {field('lastName', 'Last name *', { maxLength: 100 })}
                         </>
                     ) : null}
-                    {field('dOB', 'Date of birth', { type: 'date', max: new Date().toISOString().slice(0, 10) })}
+                    {field('dOB', form.unknownPatient ? 'Date of birth' : 'Date of birth *', { type: 'date', max: new Date().toISOString().slice(0, 10) })}
                     <div>
                         <label className={LABEL} htmlFor="add-patient-sex">
-                            Gender
+                            {form.unknownPatient ? 'Sex' : 'Sex *'}
                         </label>
-                        <select id="add-patient-sex" className={INPUT} value={form.sex} onChange={set('sex')}>
+                        <select id="add-patient-sex" className={INPUT} value={form.sex} onChange={set('sex')} aria-invalid={errors.sex ? true : undefined}>
                             <option value="">Select</option>
                             <option value="M">Male</option>
                             <option value="F">Female</option>
                             <option value="O">Other</option>
                             <option value="U">Unknown</option>
                         </select>
+                        {errors.sex ? <p className="mt-1 text-xs font-medium text-red-600">{errors.sex}</p> : null}
                     </div>
                     {field('mobilePhone', 'Phone', { type: 'tel', maxLength: 30 })}
                     <div className="sm:col-span-3">{field('email', 'Email', { type: 'email', maxLength: 200 })}</div>
